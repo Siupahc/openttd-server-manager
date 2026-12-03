@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.svg" width="72" height="72" alt="OpenTTD Server Manager logo">
+  <img src="assets/logo.png" width="112" height="112" alt="OpenTTD Server Manager logo">
 </p>
 
 <h1 align="center">OpenTTD Server Manager</h1>
