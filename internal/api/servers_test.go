@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
@@ -42,6 +43,14 @@ type fakeServers struct {
 	meta     saves.SaveFile
 	// onContext observes the context of lifecycle operations.
 	onContext func(context.Context)
+
+	bans     []string // returned by the ban list operations
+	bannedIP string
+	economy  server.EconomyResponse
+	chat     []server.ChatMessage
+	sent     server.SendChatRequest // of the last SendChat
+	activity []activity.Entry
+	filter   activity.ListFilter // of the last ListActivity
 }
 
 func (f *fakeServers) record(format string, args ...any) error {
@@ -186,6 +195,67 @@ func (f *fakeServers) LoadSave(_ context.Context, id, savePath string) error {
 	return f.record("load %s %s", id, savePath)
 }
 
+func (f *fakeServers) KickPlayer(ctx context.Context, id string, clientID uint32, reason string) error {
+	f.observe(ctx)
+	return f.record("kick %s %d %q", id, clientID, reason)
+}
+
+func (f *fakeServers) BanPlayer(ctx context.Context, id string, clientID uint32, reason string) (string, error) {
+	f.observe(ctx)
+	err := f.record("ban %s %d %q", id, clientID, reason)
+	return f.bannedIP, err
+}
+
+func (f *fakeServers) BanIP(ctx context.Context, id, ip, reason string) ([]string, error) {
+	f.observe(ctx)
+	err := f.record("ban-ip %s %s %q", id, ip, reason)
+	return f.bans, err
+}
+
+func (f *fakeServers) Unban(ctx context.Context, id, ip string) ([]string, error) {
+	f.observe(ctx)
+	err := f.record("unban %s %s", id, ip)
+	return f.bans, err
+}
+
+func (f *fakeServers) ListBans(_ context.Context, id string) ([]string, error) {
+	err := f.record("bans %s", id)
+	return f.bans, err
+}
+
+func (f *fakeServers) MovePlayer(ctx context.Context, id string, clientID uint32, companyID uint8) error {
+	f.observe(ctx)
+	return f.record("move %s %d %d", id, clientID, companyID)
+}
+
+func (f *fakeServers) ResetCompany(ctx context.Context, id string, companyID uint8) error {
+	f.observe(ctx)
+	return f.record("reset %s %d", id, companyID)
+}
+
+func (f *fakeServers) GetEconomy(id string) (server.EconomyResponse, error) {
+	err := f.record("economy %s", id)
+	return f.economy, err
+}
+
+func (f *fakeServers) ChatHistory(id string) ([]server.ChatMessage, error) {
+	err := f.record("chat-history %s", id)
+	return f.chat, err
+}
+
+func (f *fakeServers) SendChat(ctx context.Context, id string, req server.SendChatRequest) (server.ChatMessage, error) {
+	f.observe(ctx)
+	f.sent = req
+	err := f.record("chat %s %s", id, req.Message)
+	return server.ChatMessage{ID: 1, Scope: req.Scope, SenderName: server.ActorFromContext(ctx), Message: req.Message}, err
+}
+
+func (f *fakeServers) ListActivity(_ context.Context, filter activity.ListFilter) ([]activity.Entry, error) {
+	f.filter = filter
+	err := f.record("activity %q %q %d %d", filter.ServerID, filter.Action, filter.BeforeID, filter.Limit)
+	return f.activity, err
+}
+
 func TestServerRoutes(t *testing.T) {
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
@@ -247,6 +317,13 @@ func TestServerRoutes(t *testing.T) {
 	}
 }
 
+// missing is a server.ErrNotFound about something else than a server.
+type missing string
+
+func (m missing) Error() string { return string(m) }
+
+func (missing) Unwrap() error { return server.ErrNotFound }
+
 func TestServerErrorMapping(t *testing.T) {
 	var logs syncBuffer
 	env := newTestEnv(t, testOptions{logger: newTextLogger(&logs)})
@@ -258,6 +335,9 @@ func TestServerErrorMapping(t *testing.T) {
 		message string
 	}{
 		{fmt.Errorf("%w: %q", server.ErrNotFound, "a"), 404, CodeNotFound, "server not found"},
+		// Anything else that is missing is named.
+		{fmt.Errorf("kick client 2 of server a: %w", missing("not found: OpenTTD: Invalid client-id.")), 404, CodeNotFound,
+			"kick client 2 of server a: not found: OpenTTD: Invalid client-id."},
 		{fmt.Errorf("%w: %w", server.ErrInvalidInput, errors.Join(errors.New("bad x"), errors.New("bad y"))), 400, CodeInvalidInput, "invalid input: bad x; bad y"},
 		{fmt.Errorf("%w: range full", server.ErrNoPortsAvailable), 409, CodeNoPortsAvailable, "no ports available: range full"},
 		{fmt.Errorf("%w: server a is stopped", server.ErrNotRunning), 409, CodeServerNotRunning, "server is not running"},
@@ -289,6 +369,18 @@ func TestServerErrorMapping(t *testing.T) {
 		{http.MethodPost, "/api/v1/servers/a/saves/rename", `{"path":"x.sav","newName":"y"}`},
 		{http.MethodPost, "/api/v1/servers/a/saves/load", `{"path":"x.sav"}`},
 		{http.MethodDelete, "/api/v1/servers/a/saves?path=x.sav", ""},
+		{http.MethodPost, "/api/v1/servers/a/players/2/kick", ""},
+		{http.MethodPost, "/api/v1/servers/a/players/2/ban", ""},
+		{http.MethodPost, "/api/v1/servers/a/players/2/move", `{"companyId":0}`},
+		{http.MethodGet, "/api/v1/servers/a/bans", ""},
+		{http.MethodPost, "/api/v1/servers/a/bans", `{"ip":"192.0.2.1"}`},
+		{http.MethodDelete, "/api/v1/servers/a/bans?ip=192.0.2.1", ""},
+		{http.MethodGet, "/api/v1/servers/a/economy", ""},
+		{http.MethodPost, "/api/v1/servers/a/companies/0/reset", ""},
+		{http.MethodGet, "/api/v1/servers/a/chat", ""},
+		{http.MethodPost, "/api/v1/servers/a/chat", `{"message":"hi"}`},
+		{http.MethodGet, "/api/v1/activity", ""},
+		{http.MethodGet, "/api/v1/servers/a/activity", ""},
 	}
 	for _, tc := range tests {
 		for _, route := range routes {

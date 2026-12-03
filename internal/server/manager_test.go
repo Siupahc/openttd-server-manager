@@ -545,9 +545,13 @@ func TestLifecycleWithAdminBridge(t *testing.T) {
 	if err != nil || session.cfg.Password != password || session.cfg.Addr != "127.0.0.1:14000" {
 		t.Errorf("dialled %s with the wrong settings (%v)", session.cfg.Addr, err)
 	}
-	eventually(t, "polls", func() bool { _, polls, _ := session.history(); return len(polls) == 2 })
-	subs, _, _ := session.history()
-	if !slices.Equal(subs, []admin.UpdateType{admin.UpdateConsole, admin.UpdateClientInfo, admin.UpdateDate}) {
+	eventually(t, "polls", func() bool { _, polls, _ := session.history(); return len(polls) == 5 })
+	subs, polls, _ := session.history()
+	if want := []admin.UpdateType{admin.UpdateClientInfo, admin.UpdateDate, admin.UpdateCompanyInfo, admin.UpdateCompanyEconomy, admin.UpdateCompanyStats}; !slices.Equal(polls, want) {
+		t.Errorf("polls = %v", polls)
+	}
+	if !slices.Equal(subs, []admin.UpdateType{admin.UpdateConsole, admin.UpdateClientInfo, admin.UpdateDate,
+		admin.UpdateCompanyInfo, admin.UpdateCompanyEconomy, admin.UpdateCompanyStats, admin.UpdateChat}) {
 		t.Errorf("subscriptions = %v", subs)
 	}
 	if err := h.m.Start(ctx, v.ID); !errors.Is(err, ErrConflict) {
@@ -576,7 +580,7 @@ func TestLifecycleWithAdminBridge(t *testing.T) {
 	)
 	r = h.await(t, v.ID, "players", func(r RuntimeState) bool { return r.PlayerCount == 2 && r.Players[1].Name == "zed2" })
 	date := admin.FormatDate(730000)
-	if want := []Player{{3, "amy", 0, date}, {7, "zed2", 1, date}}; !slices.Equal(r.Players, want) || r.GameDate != date {
+	if want := []Player{{3, "amy", 0, date, ""}, {7, "zed2", 1, date, ""}}; !slices.Equal(r.Players, want) || r.GameDate != date {
 		t.Errorf("players = %+v, date = %s", r.Players, r.GameDate)
 	}
 	h.awaitLog(t, v.ID, SourceConsole, "console line")
@@ -600,7 +604,7 @@ func TestLifecycleWithAdminBridge(t *testing.T) {
 	next.MapWidth = 512
 	session.send(admin.NewGameEvent{}, admin.WelcomeEvent{WelcomeInfo: next})
 	h.await(t, v.ID, "new map", func(r RuntimeState) bool { return r.MapWidth == 512 && r.PlayerCount == 0 })
-	eventually(t, "second poll", func() bool { _, polls, _ := session.history(); return len(polls) == 4 })
+	eventually(t, "second poll", func() bool { _, polls, _ := session.history(); return len(polls) == 10 })
 
 	lines, err := h.m.RunCommand(ctx, v.ID, "server_info")
 	if err != nil || len(lines) != 1 || lines[0].Output != "out: server_info" {

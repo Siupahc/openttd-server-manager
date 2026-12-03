@@ -5,6 +5,7 @@
 import { untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { Player, RuntimeState, ServerMetrics, ServerView } from './api';
+import { isCompany } from './companies';
 import { ws, type ServerMessage } from './ws.svelte';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -45,6 +46,7 @@ function normalizeRuntime(runtime: RuntimeState): RuntimeState {
   return {
     ...runtime,
     players: runtime.players ?? [],
+    companies: runtime.companies ?? [],
     metrics: runtime.metrics ?? { cpuPercent: 0, memoryBytes: 0 },
     pendingRestart: runtime.pendingRestart ?? [],
   };
@@ -189,6 +191,12 @@ class ServersStore {
           playerCount: data.playerCount,
           players: data.players ?? [],
         }));
+      }),
+      ws.on('server.companies_updated', (message) => {
+        const { data } = message;
+        if (!isRecord(data) || !Array.isArray(data.companies)) return;
+        const companies = data.companies.filter(isCompany);
+        this.#patch(message, (runtime) => ({ ...runtime, companies }));
       }),
       ws.on('server.date_changed', (message) => {
         const { data } = message;

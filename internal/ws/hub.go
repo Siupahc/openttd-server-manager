@@ -19,6 +19,9 @@ import (
 	"openttd-server-manager/internal/events"
 )
 
+// errInternal is all a client learns of a panicking handler.
+var errInternal = errors.New("internal error")
+
 // SnapshotProvider supplies the full state sent to every new connection.
 type SnapshotProvider interface {
 	GetSnapshot(ctx context.Context) (any, error)
@@ -48,12 +51,20 @@ type Options struct {
 	// Commands serves "console.command" messages. Without it they are
 	// answered with an UNSUPPORTED error.
 	Commands CommandHandler
+	// Chat serves "chat.send" messages. Without it they are answered with an
+	// UNSUPPORTED error.
+	Chat ChatHandler
 
 	// SessionExtractor identifies the login session behind an upgrade request,
 	// so that its connections can be closed by DisconnectSession and when it
 	// expires. An empty ID cannot be disconnected, a zero time never expires.
 	// Without an extractor connections are not tied to any session.
 	SessionExtractor func(r *http.Request) (sessionID string, expiresAt time.Time)
+
+	// ActorExtractor names the user behind an upgrade request, who is the actor
+	// of what its connection does, such as "chat.send". Empty or without an
+	// extractor, the actor is unknown.
+	ActorExtractor func(r *http.Request) string
 
 	// OriginPatterns lists additional allowed Origin hosts. By default only
 	// same-origin browser connections are accepted.
@@ -68,7 +79,7 @@ type Options struct {
 	PingInterval    time.Duration
 	PongTimeout     time.Duration
 	SnapshotTimeout time.Duration
-	// CommandTimeout bounds each console command.
+	// CommandTimeout bounds each console command and chat message.
 	CommandTimeout time.Duration
 }
 
@@ -85,7 +96,8 @@ const (
 	maxSubscriptions = 1024
 	maxServerIDLen   = 128
 	maxRequestIDLen  = 128
-	// maxInFlightCommands bounds the commands one client can have running.
+	// maxInFlightCommands bounds the commands one client can have running, and
+	// likewise, counted separately, its chat messages being sent.
 	maxInFlightCommands = 4
 
 	// revocationTTL is how long a revoked session is remembered, to refuse
@@ -299,8 +311,8 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(h.opts.ReadLimit)
 
-	// Commands run under their own context, so that ending the session aborts
-	// them without waiting for the close handshake.
+	// Commands and chat messages run under their own context, so that ending the
+	// session aborts them without waiting for the close handshake.
 	commandCtx, cancelCommands := context.WithCancel(r.Context())
 	defer cancelCommands()
 
@@ -311,11 +323,15 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		subs: make(map[subscription]struct{}),
 
 		commandSlots:   make(chan struct{}, maxInFlightCommands),
+		chatSlots:      make(chan struct{}, maxInFlightCommands),
 		commandCtx:     commandCtx,
 		cancelCommands: cancelCommands,
 	}
 	if h.opts.SessionExtractor != nil {
 		c.sessionID, c.expiresAt = h.opts.SessionExtractor(r)
+	}
+	if h.opts.ActorExtractor != nil {
+		c.actor = h.opts.ActorExtractor(r)
 	}
 	// Registering before the snapshot is built means no event published in
 	// the meantime gets lost; it is queued and sent after the snapshot.
@@ -342,7 +358,8 @@ func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	wg.Go(func() { h.writeLoop(ctx, c) })
 	wg.Go(func() { h.keepAlive(ctx, c) })
 
-	// Running commands join wg too; cancelling their context below aborts them.
+	// Running commands and chat messages join wg too; cancelling their context
+	// below aborts them.
 	err = h.readLoop(ctx, c, &wg)
 	h.opts.Logger.Debug("websocket connection ended", "error", err)
 
@@ -503,7 +520,7 @@ func (h *Hub) handle(c *client, tasks *sync.WaitGroup, data []byte) {
 	case ClientConsoleCommand:
 		h.consoleCommand(c, tasks, msg)
 	case ClientChatSend:
-		h.replyError(c, msg.ServerID, CodeUnsupported, fmt.Sprintf("%q is not supported yet", msg.Type))
+		h.chatSend(c, tasks, msg)
 	case "":
 		h.replyError(c, msg.ServerID, CodeInvalidMessage, `missing "type"`)
 	default:
@@ -564,7 +581,7 @@ func (h *Hub) execute(ctx context.Context, serverID string, request CommandData)
 		if v := recover(); v != nil {
 			h.opts.Logger.Error("panic while running console command",
 				"serverId", serverID, "panic", v, "stack", string(debug.Stack()))
-			result.Error = "internal error"
+			result.Error = errInternal.Error()
 		}
 	}()
 
@@ -669,10 +686,14 @@ type client struct {
 	// Both are optional and never change.
 	sessionID string
 	expiresAt time.Time
+	// actor names the user of the connection. It is optional and never changes.
+	actor string
 
-	// commandSlots holds one token per console command in progress.
+	// commandSlots holds one token per console command in progress, chatSlots
+	// one per chat message being sent.
 	commandSlots chan struct{}
-	// commandCtx is the context of those commands.
+	chatSlots    chan struct{}
+	// commandCtx is the context of both.
 	commandCtx     context.Context
 	cancelCommands context.CancelFunc
 }
@@ -698,7 +719,7 @@ func (c *client) active() bool {
 }
 
 // endSession stops a client that is no longer authorised and aborts its
-// commands. It never blocks.
+// commands and chat messages. It never blocks.
 func (c *client) endSession(reason string) {
 	// Stop first: the results of the aborted commands must not be sent.
 	c.stop(StatusSessionEnded, reason)

@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
 	"time"
 
+	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
 )
@@ -130,7 +132,7 @@ func (m *Manager) session(i *instance, x *execution, client AdminClient) bool {
 			welcomed = true
 			continue
 		}
-		m.onAdminEvent(i, x, event)
+		m.onAdminEvent(i, x, client, event)
 	}
 
 	x.mirrored.Store(false)
@@ -174,6 +176,10 @@ func subscribe(ctx context.Context, client AdminClient) error {
 		{admin.UpdateConsole, admin.FrequencyAutomatic},
 		{admin.UpdateClientInfo, admin.FrequencyAutomatic},
 		{admin.UpdateDate, admin.FrequencyDaily},
+		{admin.UpdateCompanyInfo, admin.FrequencyAutomatic},
+		{admin.UpdateCompanyEconomy, admin.FrequencyMonthly},
+		{admin.UpdateCompanyStats, admin.FrequencyMonthly},
+		{admin.UpdateChat, admin.FrequencyAutomatic},
 	} {
 		if err := client.Subscribe(ctx, s.typ, s.freq); err != nil {
 			return err
@@ -182,13 +188,15 @@ func subscribe(ctx context.Context, client AdminClient) error {
 	return client.Ping(ctx, 1)
 }
 
-// poll asks for the current players and date.
+// poll asks for the current players, date and companies. The date comes before
+// the economy, whose snapshots are filed under it.
 func (m *Manager) poll(ctx context.Context, i *instance, client AdminClient) {
 	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
 	if err := errors.Join(
 		client.Poll(ctx, admin.UpdateClientInfo, admin.PollAll),
 		client.Poll(ctx, admin.UpdateDate, 0),
+		pollCompanies(ctx, client),
 	); err != nil {
 		// The session is most likely ending, which the event stream tells.
 		m.logger.Debug("poll admin port", "serverId", i.id, "error", err)
@@ -201,6 +209,14 @@ func (i *instance) applyWelcomeLocked(w admin.WelcomeInfo) {
 	i.live.landscape = w.Landscape.String()
 	i.live.gameDate = admin.FormatDate(w.StartDate)
 	i.live.players = map[uint32]Player{}
+	// The companies are polled again. Their history survives a reconnect, but
+	// not another game.
+	game := gameIdentity{w.Seed, w.StartDate, w.MapWidth, w.MapHeight, i.live.landscape}
+	if game != i.live.game {
+		i.live.game = game
+		i.live.economy = nil
+	}
+	i.live.companies, i.live.founded = nil, nil
 }
 
 // onNewMap handles the welcome of a new or loaded game.
@@ -211,22 +227,40 @@ func (m *Manager) onNewMap(i *instance, x *execution, w admin.WelcomeInfo) {
 		return
 	}
 	i.applyWelcomeLocked(w)
+	i.clearCompaniesLocked()
 	m.publishStateLocked(i)
 	m.publishPlayersLocked(i)
+	m.publishCompaniesLocked(i)
 }
 
-func (m *Manager) onAdminEvent(i *instance, x *execution, event admin.Event) {
+func (m *Manager) onAdminEvent(i *instance, x *execution, client AdminClient, event admin.Event) {
 	if e, ok := event.(admin.ConsoleEvent); ok {
 		line := strings.TrimLeft(e.Message, directionMarks)
 		m.appendLog(i, events.TypeServerConsole, SourceConsole, e.Origin, line)
 		m.reportSaved(i, line)
 		return
 	}
+	for _, note := range m.applyAdminEvent(i, x, event) {
+		m.record(x.ctx, i.id, note)
+	}
+	if _, ok := event.(admin.CompanyNewEvent); ok {
+		m.goBackground(func() {
+			ctx, cancel := context.WithTimeout(x.ctx, setupTimeout)
+			defer cancel()
+			if err := pollCompanies(ctx, client); err != nil {
+				m.logger.Debug("poll new company", "serverId", i.id, "error", err)
+			}
+		})
+	}
+}
 
+// applyAdminEvent updates the live state and returns what to add to the
+// activity log, which must not be written while i.mu is held.
+func (m *Manager) applyAdminEvent(i *instance, x *execution, event admin.Event) []activityNote {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.run != x {
-		return
+		return nil
 	}
 	switch e := event.(type) {
 	case admin.DateEvent:
@@ -240,19 +274,39 @@ func (m *Manager) onAdminEvent(i *instance, x *execution, event admin.Event) {
 			Name:      e.Name,
 			CompanyID: e.CompanyID,
 			JoinDate:  admin.FormatDate(e.JoinDate),
+			Hostname:  e.Hostname,
 		})
 	case admin.ClientUpdateEvent:
 		p := i.live.players[e.ClientID]
 		p.ClientID, p.Name, p.CompanyID = e.ClientID, e.Name, e.CompanyID
 		m.setPlayerLocked(i, p)
+	// Joining and leaving are only announced as they happen, unlike the client
+	// list, which is also polled.
+	case admin.ClientJoinEvent:
+		if p, ok := i.live.players[e.ClientID]; ok {
+			return []activityNote{{p.Name, activity.ActionPlayerJoined, p.Name + " joined the game"}}
+		}
 	case admin.ClientQuitEvent:
-		m.removePlayerLocked(i, e.ClientID)
+		if p, ok := m.removePlayerLocked(i, e.ClientID); ok {
+			return []activityNote{{p.Name, activity.ActionPlayerLeft, p.Name + " left the game"}}
+		}
 	case admin.ClientErrorEvent:
-		m.removePlayerLocked(i, e.ClientID)
+		if p, ok := m.removePlayerLocked(i, e.ClientID); ok {
+			summary := fmt.Sprintf("%s was disconnected: %s", p.Name, e.ErrorCode)
+			return []activityNote{{p.Name, activity.ActionPlayerLeft, summary}}
+		}
 	case admin.NewGameEvent:
 		clear(i.live.players)
+		i.clearCompaniesLocked()
 		m.publishPlayersLocked(i)
+		m.publishCompaniesLocked(i)
+	case admin.CompanyNewEvent, admin.CompanyInfoEvent, admin.CompanyUpdateEvent,
+		admin.CompanyRemoveEvent, admin.CompanyEconomyEvent, admin.CompanyStatsEvent:
+		return m.onCompanyEventLocked(i, e)
+	case admin.ChatEvent:
+		m.onChatLocked(i, e)
 	}
+	return nil
 }
 
 func (m *Manager) setPlayerLocked(i *instance, p Player) {
@@ -260,17 +314,28 @@ func (m *Manager) setPlayerLocked(i *instance, p Player) {
 	if p.ClientID == admin.ServerClientID {
 		return
 	}
-	if old, ok := i.live.players[p.ClientID]; ok && old == p {
+	old, known := i.live.players[p.ClientID]
+	if known && old == p {
 		return
 	}
 	i.live.players[p.ClientID] = p
 	m.publishPlayersLocked(i)
+	moved := !known || old.CompanyID != p.CompanyID
+	if moved && (i.knownCompanyLocked(p.CompanyID) || known && i.knownCompanyLocked(old.CompanyID)) {
+		m.publishCompaniesLocked(i)
+	}
 }
 
-func (m *Manager) removePlayerLocked(i *instance, id uint32) {
-	if _, ok := i.live.players[id]; !ok {
-		return
+// removePlayerLocked removes a player and returns them, if known.
+func (m *Manager) removePlayerLocked(i *instance, id uint32) (Player, bool) {
+	p, ok := i.live.players[id]
+	if !ok {
+		return Player{}, false
 	}
 	delete(i.live.players, id)
 	m.publishPlayersLocked(i)
+	if i.knownCompanyLocked(p.CompanyID) {
+		m.publishCompaniesLocked(i)
+	}
+	return p, true
 }

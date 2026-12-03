@@ -1,9 +1,10 @@
 <script lang="ts">
+  import Building2 from '@lucide/svelte/icons/building-2';
   import Lock from '@lucide/svelte/icons/lock';
   import SquareTerminal from '@lucide/svelte/icons/square-terminal';
   import type { ServerView } from '../lib/api';
   import { link, serverHref } from '../lib/router.svelte';
-  import { gameTypeLabel, mapLabel } from '../lib/server-meta';
+  import { gameTypeLabel, isActive, mapLabel } from '../lib/server-meta';
   import LifecycleControls from './LifecycleControls.svelte';
   import PortBadge from './PortBadge.svelte';
   import ServerStatePill from './ServerStatePill.svelte';
@@ -11,6 +12,7 @@
   let { server }: { server: ServerView } = $props();
 
   const href = $derived(serverHref(server.id));
+  const companyCount = $derived(isActive(server.runtime.state) ? server.runtime.companies.length : 0);
 </script>
 
 <article class="flex min-w-0 flex-col rounded-xl border border-zinc-800 bg-zinc-900/60">
@@ -36,6 +38,12 @@
         </span>
       {/if}
       <span class="badge" title="Server visibility">{gameTypeLabel(server.config.serverGameType)}</span>
+      {#if companyCount > 0}
+        <span class="badge">
+          <Building2 class="size-3" />
+          {companyCount === 1 ? '1 company' : `${companyCount} companies`}
+        </span>
+      {/if}
     </div>
 
     <dl class="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-sm">

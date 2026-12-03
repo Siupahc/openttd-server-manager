@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/ini"
 	"openttd-server-manager/internal/process"
@@ -53,7 +54,7 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	i.cancelRestartLocked()
 	i.crashes = nil // a manual start gets a fresh set of automatic restarts
 	i.mu.Unlock()
-	return m.launch(context.WithoutCancel(ctx), i)
+	return m.launch(context.WithoutCancel(ctx), i, noteFrom(ctx, activity.ActionServerStarted, "Server started"))
 }
 
 // Stop ends a running server, politely if possible, and returns once the
@@ -65,7 +66,11 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 		return err
 	}
 	defer release()
-	return m.stopLocked(ctx, i)
+	if err := m.stopLocked(ctx, i); err != nil {
+		return err
+	}
+	m.record(ctx, id, noteFrom(ctx, activity.ActionServerStopped, "Server stopped"))
+	return nil
 }
 
 // Restart stops the server if it is active and starts it again.
@@ -87,11 +92,12 @@ func (m *Manager) Restart(ctx context.Context, id string) error {
 	i.mu.Lock()
 	i.crashes = nil
 	i.mu.Unlock()
-	return m.launch(context.WithoutCancel(ctx), i)
+	return m.launch(context.WithoutCancel(ctx), i, noteFrom(ctx, activity.ActionServerRestarted, "Server restarted"))
 }
 
-// launch starts the process of an inactive server. The caller holds i.op.
-func (m *Manager) launch(ctx context.Context, i *instance) error {
+// launch starts the process of an inactive server, recording note once it
+// runs. The caller holds i.op.
+func (m *Manager) launch(ctx context.Context, i *instance, note activityNote) error {
 	x := newExecution(m.ctx)
 	i.mu.Lock()
 	i.run = x
@@ -114,6 +120,7 @@ func (m *Manager) launch(ctx context.Context, i *instance) error {
 		m.publishStateLocked(i)
 		i.mu.Unlock()
 		close(x.handled)
+		m.record(ctx, i.id, systemNote(activity.ActionServerCrashed, "Server failed to start: "+err.Error()))
 		return err
 	}
 
@@ -124,6 +131,8 @@ func (m *Manager) launch(ctx context.Context, i *instance) error {
 	m.publishStateLocked(i)
 	i.mu.Unlock()
 	m.logger.Info("server process started", "serverId", i.id, "pid", runner.PID())
+	// Before anything that happens to the process can be recorded.
+	m.record(ctx, i.id, note)
 	m.wg.Go(func() { m.bridge(i, x, password) })
 	close(x.ready)
 	return nil
@@ -253,7 +262,13 @@ func (m *Manager) onExit(i *instance, x *execution, code int, exitErr error) {
 	defer close(x.handled)
 
 	m.systemLog(i, fmt.Sprintf("Server process exited with code %d", code))
+	// Recorded before x.handled is closed, and after mu is released.
+	m.record(m.ctx, i.id, m.settleExit(i, x, code, exitErr))
+}
 
+// settleExit updates the state of a server whose process has exited and returns
+// what to record about it. A requested stop is recorded by whoever asked for it.
+func (m *Manager) settleExit(i *instance, x *execution, code int, exitErr error) activityNote {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	// Exiting with code 0 is a deliberate quit (e.g. the "quit" command), but
@@ -266,7 +281,10 @@ func (m *Manager) onExit(i *instance, x *execution, code int, exitErr error) {
 		i.state, i.lastError = StateStopped, ""
 		m.logger.Info("server stopped", "serverId", i.id, "exitCode", code)
 		m.publishStateLocked(i)
-		return
+		if x.stopRequested {
+			return activityNote{}
+		}
+		return systemNote(activity.ActionServerStopped, "Server quit")
 	}
 
 	reason := fmt.Sprintf("process exited unexpectedly with code %d", code)
@@ -282,6 +300,7 @@ func (m *Manager) onExit(i *instance, x *execution, code int, exitErr error) {
 		m.scheduleRestartLocked(i, reason)
 	}
 	m.publishStateLocked(i)
+	return systemNote(activity.ActionServerCrashed, "Server crashed: "+i.lastError)
 }
 
 // scheduleRestartLocked counts a crash and arms the next automatic restart,
@@ -327,7 +346,8 @@ func (m *Manager) autoRestart(i *instance, generation uint64) {
 		return
 	}
 	m.logger.Info("restarting crashed server", "serverId", i.id)
-	if err := m.launch(m.ctx, i); err != nil {
+	restarted := systemNote(activity.ActionServerRestarted, "Server restarted automatically after a crash")
+	if err := m.launch(m.ctx, i, restarted); err != nil {
 		i.mu.Lock()
 		defer i.mu.Unlock()
 		m.scheduleRestartLocked(i, err.Error())
@@ -436,7 +456,10 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 			if !active {
 				return
 			}
-			if err := m.stopLocked(ctx, i); err != nil && !errors.Is(err, ErrNotRunning) {
+			switch err := m.stopLocked(ctx, i); {
+			case err == nil:
+				m.record(ctx, i.id, systemNote(activity.ActionServerStopped, "Server stopped as the manager shut down"))
+			case !errors.Is(err, ErrNotRunning):
 				mu.Lock()
 				defer mu.Unlock()
 				errs = append(errs, err)

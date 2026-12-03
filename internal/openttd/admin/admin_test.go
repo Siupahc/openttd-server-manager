@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"reflect"
 	"strings"
@@ -886,6 +887,152 @@ func TestTruncatedPacketEndsSession(t *testing.T) {
 	events := drain(t, c)
 	if d := events[len(events)-1].(DisconnectEvent); !errors.Is(d.Err, ErrProtocol) {
 		t.Fatalf("disconnect: %v", d.Err)
+	}
+}
+
+func economyPacket(e CompanyEconomyEvent) *packetBuilder {
+	p := newPacket(packetServerCompanyEconomy)
+	p.uint8(e.CompanyID)
+	p.int64(e.Money)
+	p.int64(e.Loan)
+	p.int64(e.Income)
+	p.uint16(e.DeliveredCargo)
+	for _, q := range e.History {
+		p.int64(q.CompanyValue)
+		p.uint16(q.Performance)
+		p.uint16(q.DeliveredCargo)
+	}
+	return p
+}
+
+func statsPacket(e CompanyStatsEvent) *packetBuilder {
+	p := newPacket(packetServerCompanyStats)
+	p.uint8(e.CompanyID)
+	for _, v := range []VehicleCounts{e.Vehicles, e.Stations} {
+		for _, n := range []uint16{v.Trains, v.Trucks, v.Buses, v.Planes, v.Ships} {
+			p.uint16(n)
+		}
+	}
+	return p
+}
+
+func TestCompanyEconomyAndStats(t *testing.T) {
+	economy := CompanyEconomyEvent{
+		CompanyID:      3,
+		Money:          -1_234_567_890_123,
+		Loan:           300_000,
+		Income:         math.MinInt64,
+		DeliveredCargo: math.MaxUint16,
+		History: [2]EconomyQuarter{
+			{CompanyValue: 5_000_000_000, Performance: 1000, DeliveredCargo: 321},
+			{CompanyValue: -42, Performance: 17, DeliveredCargo: 9},
+		},
+	}
+	stats := CompanyStatsEvent{
+		CompanyID: 14,
+		Vehicles:  VehicleCounts{Trains: 1, Trucks: 2, Buses: 3, Planes: 4, Ships: 5},
+		Stations:  VehicleCounts{Trains: 6, Trucks: 7, Buses: 8, Planes: 9, Ships: 0x0A0B},
+	}
+
+	// The economy packet is spelled out byte by byte so that a mistake shared
+	// by the builder and the reader cannot hide.
+	raw := newPacket(packetServerCompanyEconomy)
+	raw.bytes([]byte{
+		2,
+		0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // money -2
+		0x10, 0x27, 0, 0, 0, 0, 0, 0, // loan 10000
+		0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // income -256
+		0x01, 0x02, // delivered cargo
+		0x03, 0, 0, 0, 0, 0, 0, 0, 0x04, 0, 0x05, 0, // last quarter
+		0x06, 0, 0, 0, 0, 0, 0, 0, 0x07, 0, 0x08, 0, // the one before
+	})
+	rawWant := CompanyEconomyEvent{
+		CompanyID: 2, Money: -2, Loan: 10000, Income: -256, DeliveredCargo: 0x0201,
+		History: [2]EconomyQuarter{{3, 4, 5}, {6, 7, 8}},
+	}
+	// The same for the order of NetworkVehicleType.
+	rawStats := newPacket(packetServerCompanyStats)
+	rawStats.bytes([]byte{
+		2,
+		1, 0, 2, 0, 3, 0, 4, 0, 5, 0, // train, lorry, bus, plane, ship
+		6, 0, 7, 0, 8, 0, 9, 0, 10, 0,
+	})
+	rawStatsWant := CompanyStatsEvent{
+		CompanyID: 2,
+		Vehicles:  VehicleCounts{Trains: 1, Trucks: 2, Buses: 3, Planes: 4, Ships: 5},
+		Stations:  VehicleCounts{Trains: 6, Trucks: 7, Buses: 8, Planes: 9, Ships: 10},
+	}
+
+	addr := startMock(t, func(p *mockPeer) {
+		if !p.join() {
+			return
+		}
+		p.write(economyPacket(economy))
+		p.write(statsPacket(stats))
+		p.write(raw)
+		p.write(rawStats)
+		// Data appended by a future protocol version is ignored.
+		extended := statsPacket(stats)
+		extended.uint32(0xffffffff)
+		p.write(extended)
+	})
+	events := drain(t, connect(t, testConfig(addr)))
+	want := []Event{WelcomeEvent{mockWelcome}, economy, stats, rawWant, rawStatsWant, stats}
+	if len(events) != len(want)+1 {
+		t.Fatalf("got %d events: %#v", len(events), events)
+	}
+	for i := range want {
+		if !reflect.DeepEqual(events[i], want[i]) {
+			t.Errorf("event %d = %#v, want %#v", i, events[i], want[i])
+		}
+	}
+	if d := events[len(want)].(DisconnectEvent); errors.Is(d.Err, ErrProtocol) {
+		t.Errorf("disconnect: %v", d.Err)
+	}
+}
+
+func TestVehicleCountsTotal(t *testing.T) {
+	if got := (VehicleCounts{}).Total(); got != 0 {
+		t.Errorf("empty total %d", got)
+	}
+	if got := (VehicleCounts{Trains: 1, Trucks: 2, Buses: 3, Planes: 4, Ships: 5}).Total(); got != 15 {
+		t.Errorf("total %d, want 15", got)
+	}
+	// The sum does not wrap around at the width of the fields.
+	full := VehicleCounts{math.MaxUint16, math.MaxUint16, math.MaxUint16, math.MaxUint16, math.MaxUint16}
+	if got := full.Total(); got != 5*math.MaxUint16 {
+		t.Errorf("total %d, want %d", got, 5*math.MaxUint16)
+	}
+}
+
+func TestTruncatedCompanyPacketsEndSession(t *testing.T) {
+	for name, packet := range map[string]*packetBuilder{
+		"economy": economyPacket(CompanyEconomyEvent{CompanyID: 1}),
+		"stats":   statsPacket(CompanyStatsEvent{CompanyID: 1}),
+	} {
+		// Every proper prefix of the payload is rejected.
+		for n := range len(packet.body) - typeFieldLen {
+			t.Run(fmt.Sprintf("%s/%d bytes", name, n), func(t *testing.T) {
+				addr := startMock(t, func(p *mockPeer) {
+					if p.join() {
+						p.write(&packetBuilder{body: packet.body[:typeFieldLen+n]})
+						io.Copy(io.Discard, p.conn)
+					}
+				})
+				c := connect(t, testConfig(addr))
+				events := drain(t, c)
+				if len(events) != 2 {
+					t.Fatalf("a truncated packet produced an event: %#v", events)
+				}
+				if d := events[1].(DisconnectEvent); !errors.Is(d.Err, ErrProtocol) {
+					t.Fatalf("disconnect: %v", d.Err)
+				}
+				<-c.Done()
+				if err := c.Poll(testContext(t), UpdateDate, 0); !errors.Is(err, ErrClosed) {
+					t.Fatalf("poll after disconnect: %v", err)
+				}
+			})
+		}
 	}
 }
 

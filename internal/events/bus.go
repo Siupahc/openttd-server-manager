@@ -32,6 +32,8 @@ const (
 	TypeServerRconResult       EventType = "server.rcon_result"
 	TypeServerConfigChanged    EventType = "server.config_changed"
 	TypeServerSavesChanged     EventType = "server.saves_changed"
+	TypeServerActivity         EventType = "server.activity"
+	TypeServerBansChanged      EventType = "server.bans_changed"
 )
 
 // Event is a single message on the bus. Data is shared between all

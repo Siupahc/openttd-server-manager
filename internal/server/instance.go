@@ -16,10 +16,10 @@ import (
 
 // instance is the in-memory side of one managed server.
 //
-// Lock order: op before cfgMu before mu before logMu. The bus never blocks, so
-// events are published while mu or logMu is held, which keeps them in the order
-// of the changes they describe. mu is never held during disk I/O, database
-// calls or rcon commands.
+// Lock order: op before cfgMu before mu before logMu and chatMu, which are never
+// held together. The bus never blocks, so events are published while mu, logMu
+// or chatMu is held, which keeps them in the order of the changes they describe.
+// mu is never held during disk I/O, database calls or rcon commands.
 //
 // saveMu and listMu are taken before mu. saveMu is never combined with op or
 // cfgMu; listMu may be taken while cfgMu is held.
@@ -44,6 +44,10 @@ type instance struct {
 
 	logMu sync.Mutex // keeps log events in the order of their IDs
 	logs  *process.RingBuffer
+
+	chatMu  sync.Mutex // guards the chat and keeps its events in order
+	chat    []ChatMessage
+	chatSeq uint64 // ID of the newest message
 
 	mu      sync.Mutex // guards everything below
 	rec     record
@@ -73,8 +77,21 @@ type liveState struct {
 	mapHeight      uint16
 	landscape      string
 	players        map[uint32]Player
+	game           gameIdentity
+	companies      map[uint8]Company // without the derived fields
+	founded        map[uint8]bool    // new companies whose info is still to come
+	economy        []EconomySnapshot // oldest first
 	metrics        process.Metrics
 	pending        map[string]bool // see RuntimeState.PendingRestart
+}
+
+// gameIdentity tells the games a process may be running apart, as far as the
+// welcome of the admin port does.
+type gameIdentity struct {
+	seed          uint32
+	startDate     uint32
+	width, height uint16
+	landscape     string
 }
 
 // execution is one run of the OpenTTD process of a server.
@@ -209,6 +226,7 @@ func (i *instance) runtimeLocked() RuntimeState {
 		Landscape:      i.live.landscape,
 		PlayerCount:    len(players),
 		Players:        players,
+		Companies:      i.companiesLocked(),
 		Metrics:        i.live.metrics,
 		PendingRestart: i.pendingLocked(),
 	}

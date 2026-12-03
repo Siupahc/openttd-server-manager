@@ -5,9 +5,12 @@
 //	go test -tags integration -v ./internal/openttd/admin/
 //
 // By default every test starts, and removes, its own server container from the
-// image OPENTTD_TEST_IMAGE (default openttd-manager:m0-test). Set
+// image OPENTTD_TEST_IMAGE (default: the first available of defaultImages). Set
 // OPENTTD_ADMIN_ADDR and OPENTTD_ADMIN_PASSWORD to use a running server
 // instead; the parts that need control over the container are then skipped.
+//
+// Set OPENTTD_TEST_QUARTER=1 to also wait, for some minutes, until a game
+// quarter has passed and check the economic history against the server.
 package admin
 
 import (
@@ -19,6 +22,8 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +35,9 @@ const (
 	itPlayerName = "m1c-player"
 	itStartYear  = 1962
 )
+
+// defaultImages are tried in order when OPENTTD_TEST_IMAGE is not set.
+var defaultImages = []string{"openttd-server-manager-openttd-manager:latest", "openttd-manager:m0-test"}
 
 type itServer struct {
 	addr      string
@@ -62,13 +70,34 @@ func randomHex(t *testing.T, bytes int) string {
 // both, which leaves the admin port closed.
 func startContainer(t *testing.T, password string) itServer {
 	t.Helper()
-	image := os.Getenv("OPENTTD_TEST_IMAGE")
-	if image == "" {
-		image = "openttd-manager:m0-test"
+	return startContainerWith(t, password, "")
+}
+
+// testImage returns the server image to use, or skips the test.
+func testImage(t *testing.T) string {
+	t.Helper()
+	images := defaultImages
+	if image := os.Getenv("OPENTTD_TEST_IMAGE"); image != "" {
+		images = []string{image}
 	}
-	if out, err := docker(t, "image", "inspect", "--format", "{{.Id}}", image); err != nil {
-		t.Skipf("docker image %s is not available: %v: %s", image, err, out)
+	var failures []string
+	for _, image := range images {
+		out, err := docker(t, "image", "inspect", "--format", "{{.Id}}", image)
+		if err == nil {
+			return image
+		}
+		failures = append(failures, fmt.Sprintf("%s: %v: %s", image, err, out))
 	}
+	t.Skipf("no docker image is available: %s", strings.Join(failures, "; "))
+	return ""
+}
+
+// startContainerWith is startContainer with a shell fragment that runs in the
+// directory of openttd.cfg, whose last section is [game_creation], right before
+// the server starts.
+func startContainerWith(t *testing.T, password, setup string) itServer {
+	t.Helper()
+	image := testImage(t)
 
 	name := "ottd-admin-it-" + randomHex(t, 4)
 	script := fmt.Sprintf(`set -e
@@ -79,7 +108,8 @@ printf '[network]\nadmin_password = %%s\n' "$ADMIN_PASSWORD" > secrets.cfg
 printf '[network]\nserver_name = %s\n' > private.cfg
 printf '[version]\nini_version = 7\n' > /tmp/client/openttd.cfg
 printf '[network]\nclient_name = %s\n' > /tmp/client/private.cfg
-exec /usr/local/bin/openttd -D -x -c /tmp/ottd/openttd.cfg`, itStartYear, itServerName, itPlayerName)
+%s
+exec /usr/local/bin/openttd -D -x -c /tmp/ottd/openttd.cfg`, itStartYear, itServerName, itPlayerName, setup)
 
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -170,7 +200,13 @@ func (r *recorder) mark() int {
 // match.
 func await[T Event](t *testing.T, r *recorder, from int, what string, match func(T) bool) T {
 	t.Helper()
-	timeout := time.After(30 * time.Second)
+	return awaitWithin(t, r, from, 30*time.Second, what, match)
+}
+
+// awaitWithin is await with a custom patience.
+func awaitWithin[T Event](t *testing.T, r *recorder, from int, patience time.Duration, what string, match func(T) bool) T {
+	t.Helper()
+	timeout := time.After(patience)
 	next := from
 	for {
 		r.mu.Lock()
@@ -381,6 +417,19 @@ func TestIntegrationOpenTTD(t *testing.T) {
 		if polled.Name != info.Name || !polled.IsAI {
 			t.Errorf("polled company: %+v", polled)
 		}
+		// Economy and stats of a company that has not built anything.
+		from = events.mark()
+		must(t, c.Poll(ctx, UpdateCompanyEconomy, 0))
+		must(t, c.Poll(ctx, UpdateCompanyStats, 0))
+		economy := await(t, events, from, "company economy", func(e CompanyEconomyEvent) bool { return e.CompanyID == created.CompanyID })
+		if economy.Loan <= 0 || economy.Money <= 0 {
+			t.Errorf("economy of a new company: %+v", economy)
+		}
+		stats := await(t, events, from, "company stats", func(e CompanyStatsEvent) bool { return e.CompanyID == created.CompanyID })
+		if stats.Vehicles.Total() != 0 || stats.Stations.Total() != 0 {
+			t.Errorf("stats of a new company: %+v", stats)
+		}
+
 		from = events.mark()
 		rcon(t, fmt.Sprintf("stop_ai %d", created.CompanyID+1))
 		removed := await(t, events, from, "company remove", func(e CompanyRemoveEvent) bool { return e.CompanyID == created.CompanyID })
@@ -491,6 +540,287 @@ func TestIntegrationOpenTTD(t *testing.T) {
 			t.Logf("shutdown session: %T %+v", e, e)
 		}
 	})
+}
+
+// itBuilderInfo and itBuilderMain are an AI that builds a different number of
+// vehicles of every kind, so that SERVER_COMPANY_STATS can be checked field by
+// field, and then renames its company to itBuilderDone.
+const itBuilderInfo = `class ITBuilder extends AIInfo {
+	function GetAuthor()      { return "integration test"; }
+	function GetName()        { return "ITBuilder"; }
+	function GetShortName()   { return "ITBL"; }
+	function GetDescription() { return "Builds a known set of stations and vehicles"; }
+	function GetVersion()     { return 1; }
+	function GetDate()        { return "2026-12-03"; }
+	function CreateInstance() { return "ITBuilder"; }
+	function GetAPIVersion()  { return "15"; }
+}
+RegisterAI(ITBuilder());
+`
+
+const itBuilderMain = `class ITBuilder extends AIController {
+	function Start();
+}
+
+// Calls build(tile, neighbour) across the map until it has succeeded count times
+// and returns the successful tiles.
+function Place(count, build) {
+	local done = [];
+	for (local y = 1; y < AIMap.GetMapSizeY() - 8 && done.len() < count; y += 2) {
+		for (local x = 1; x < AIMap.GetMapSizeX() - 8 && done.len() < count; x += 2) {
+			local tile = AIMap.GetTileIndex(x, y);
+			foreach (offset in [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+				if (build(tile, AIMap.GetTileIndex(x + offset[0], y + offset[1]))) {
+					done.append(tile);
+					break;
+				}
+			}
+		}
+	}
+	if (done.len() < count) AILog.Error("placed only " + done.len() + " of " + count);
+	return done;
+}
+
+function Buy(count, depot, type, accept) {
+	local engines = AIEngineList(type);
+	foreach (engine, _ in engines) {
+		if (!AIEngine.IsBuildable(engine) || !accept(engine)) continue;
+		for (local i = 0; i < count; i++) {
+			if (!AIVehicle.IsValidVehicle(AIVehicle.BuildVehicle(depot, engine))) {
+				AILog.Error("buy failed: " + AIError.GetLastErrorString());
+			}
+		}
+		return;
+	}
+	AILog.Error("no engine of type " + type);
+}
+
+function IsPassengerEngine(engine) {
+	return AICargo.HasCargoClass(AIEngine.GetCargoType(engine), AICargo.CC_PASSENGERS);
+}
+
+function ITBuilder::Start() {
+	AICompany.SetLoanAmount(AICompany.GetMaxLoanAmount());
+
+	AIRail.SetCurrentRailType(AIRailTypeList().Begin());
+	Place(1, function(t, n) { return AIRail.BuildRailStation(t, AIRail.RAILTRACK_NE_SW, 1, 1, AIStation.STATION_NEW); });
+	local depot = Place(1, function(t, n) { return AIRail.BuildRailDepot(t, n); });
+	Buy(1, depot[0], AIVehicle.VT_RAIL, function(e) {
+		return !AIEngine.IsWagon(e) && AIEngine.HasPowerOnRail(e, AIRail.GetCurrentRailType());
+	});
+
+	AIRoad.SetCurrentRoadType(AIRoad.ROADTYPE_ROAD);
+	Place(2, function(t, n) { return AIRoad.BuildRoadStation(t, n, AIRoad.ROADVEHTYPE_TRUCK, AIStation.STATION_NEW); });
+	Place(3, function(t, n) { return AIRoad.BuildRoadStation(t, n, AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW); });
+	depot = Place(1, function(t, n) { return AIRoad.BuildRoadDepot(t, n); });
+	Buy(2, depot[0], AIVehicle.VT_ROAD, function(e) {
+		return AIEngine.GetRoadType(e) == AIRoad.ROADTYPE_ROAD && !IsPassengerEngine(e);
+	});
+	Buy(3, depot[0], AIVehicle.VT_ROAD, function(e) {
+		return AIEngine.GetRoadType(e) == AIRoad.ROADTYPE_ROAD && IsPassengerEngine(e);
+	});
+
+	local airport = Place(1, function(t, n) { return AIAirport.BuildAirport(t, AIAirport.AT_SMALL, AIStation.STATION_NEW); });
+	Buy(4, AIAirport.GetHangarOfAirport(airport[0]), AIVehicle.VT_AIR, function(e) {
+		return AIEngine.GetPlaneType(e) != AIAirport.PT_HELICOPTER;
+	});
+
+	Place(2, function(t, n) { return AIMarine.BuildDock(t, AIStation.STATION_NEW); });
+	depot = Place(1, function(t, n) { return AIMarine.BuildWaterDepot(t, n); });
+	Buy(5, depot[0], AIVehicle.VT_WATER, function(e) { return true; });
+
+	AICompany.SetName("ITBuilder done");
+	while (true) this.Sleep(1000);
+}
+`
+
+const itBuilderDone = "ITBuilder done" // as set by itBuilderMain
+
+var (
+	itBuilderVehicles = VehicleCounts{Trains: 1, Trucks: 2, Buses: 3, Planes: 4, Ships: 5}
+	itBuilderStations = VehicleCounts{Trains: 1, Trucks: 2, Buses: 3, Planes: 1, Ships: 2}
+)
+
+// itCompanyLine matches a line of the "companies" console command.
+var itCompanyLine = regexp.MustCompile(`Money: (-?\d+)\s+Loan: (\d+)\s+Value: -?\d+\s+\(T:(\d+), R:(\d+), P:(\d+), S:(\d+)\)`)
+
+func TestIntegrationCompanyData(t *testing.T) {
+	if os.Getenv("OPENTTD_ADMIN_ADDR") != "" {
+		t.Skip("needs to configure its own server")
+	}
+	// A flat map surrounded by sea, cheap prices, plenty of credit and the old
+	// small airport, so that the AI can build everything.
+	setup := `cat >> openttd.cfg <<'END'
+water_borders = 15
+
+[difficulty]
+max_loan = 2000000
+construction_cost = 0
+vehicle_costs = 0
+terrain_type = 0
+
+[station]
+never_expire_airports = true
+
+[script]
+script_max_opcode_till_suspend = 250000
+END
+mkdir -p ai/itbuilder
+cat > ai/itbuilder/info.nut <<'END'
+` + itBuilderInfo + `END
+cat > ai/itbuilder/main.nut <<'END'
+` + itBuilderMain + `END`
+	server := startContainerWith(t, randomHex(t, 16), setup)
+	c := connectWhenReady(t, server.config())
+	events := record(c)
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
+	defer cancel()
+
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	rcon := func(command string) string {
+		t.Helper()
+		lines, err := c.Rcon(ctx, command)
+		must(err)
+		out := output(lines)
+		t.Logf("rcon %q:\n%s", command, out)
+		return out
+	}
+
+	supported := c.SupportedFrequencies()
+	periodic := FrequencyPoll | FrequencyWeekly | FrequencyMonthly | FrequencyQuarterly | FrequencyAnnually
+	for _, want := range []struct {
+		name string
+		typ  UpdateType
+		freq UpdateFrequency
+	}{
+		{"company info", UpdateCompanyInfo, FrequencyPoll | FrequencyAutomatic},
+		{"company economy", UpdateCompanyEconomy, periodic},
+		{"company stats", UpdateCompanyStats, periodic},
+		{"chat", UpdateChat, FrequencyAutomatic},
+	} {
+		t.Logf("supported frequencies of %s (type %d): %#x", want.name, want.typ, supported[want.typ])
+		if supported[want.typ] != want.freq {
+			t.Errorf("%s: frequencies %#x, want %#x", want.name, supported[want.typ], want.freq)
+		}
+	}
+
+	must(c.Subscribe(ctx, UpdateConsole, FrequencyAutomatic))
+	must(c.Subscribe(ctx, UpdateCompanyInfo, FrequencyAutomatic))
+	must(c.Subscribe(ctx, UpdateCompanyEconomy, FrequencyWeekly))
+	must(c.Subscribe(ctx, UpdateCompanyStats, FrequencyWeekly))
+	must(c.Subscribe(ctx, UpdateChat, FrequencyAutomatic))
+	if err := c.Poll(ctx, UpdateChat, 0); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("poll chat: %v", err)
+	}
+	// Without a company a poll is answered with nothing at all.
+	must(c.Poll(ctx, UpdateCompanyInfo, PollAll))
+	must(c.Poll(ctx, UpdateCompanyEconomy, 0))
+	must(c.Poll(ctx, UpdateCompanyStats, 0))
+	must(c.Ping(ctx, 1))
+
+	from := events.mark()
+	rcon("script 4") // forward the AI log to the console
+	rcon("start_ai ITBuilder")
+	created := await[CompanyNewEvent](t, events, from, "company new", nil)
+	awaitWithin(t, events, from, 2*time.Minute, "builder done", func(e CompanyUpdateEvent) bool {
+		return e.CompanyID == created.CompanyID && e.Name == itBuilderDone
+	})
+
+	pause := func() {
+		t.Helper()
+		from := events.mark()
+		rcon("pause")
+		await(t, events, from, "pause notice", consoleContains("paused"))
+	}
+	company := func() []int64 {
+		t.Helper()
+		out := rcon("companies")
+		m := itCompanyLine.FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("cannot parse the company list: %q", out)
+		}
+		values := make([]int64, len(m)-1)
+		for i, s := range m[1:] {
+			v, err := strconv.ParseInt(s, 10, 64)
+			must(err)
+			values[i] = v
+		}
+		return values
+	}
+	// pollAndCheck polls both packets and compares them with what the AI built
+	// and what the console reports. The game must be paused.
+	pollAndCheck := func() CompanyEconomyEvent {
+		t.Helper()
+		from := events.mark()
+		must(c.Poll(ctx, UpdateCompanyEconomy, 0))
+		must(c.Poll(ctx, UpdateCompanyStats, 0))
+		economy := await(t, events, from, "polled economy", func(e CompanyEconomyEvent) bool { return e.CompanyID == created.CompanyID })
+		stats := await(t, events, from, "polled stats", func(e CompanyStatsEvent) bool { return e.CompanyID == created.CompanyID })
+		if stats.Vehicles != itBuilderVehicles || stats.Stations != itBuilderStations {
+			t.Errorf("stats %+v, want vehicles %+v and stations %+v", stats, itBuilderVehicles, itBuilderStations)
+		}
+		v := company()
+		road := int64(stats.Vehicles.Trucks) + int64(stats.Vehicles.Buses)
+		got := []int64{economy.Money, economy.Loan,
+			int64(stats.Vehicles.Trains), road, int64(stats.Vehicles.Planes), int64(stats.Vehicles.Ships)}
+		for i, name := range []string{"money", "loan", "trains", "road vehicles", "planes", "ships"} {
+			if got[i] != v[i] {
+				t.Errorf("%s: admin port says %d, console says %d", name, got[i], v[i])
+			}
+		}
+		return economy
+	}
+
+	// Freeze the game so that the console and the admin port see the same state.
+	pause()
+	// Building has cost more than the company has earned.
+	if economy := pollAndCheck(); economy.Income >= 0 {
+		t.Errorf("income %d, want a negative balance after construction", economy.Income)
+	}
+
+	// The weekly subscriptions push on their own.
+	from = events.mark()
+	rcon("unpause")
+	await(t, events, from, "weekly economy", func(e CompanyEconomyEvent) bool { return e.CompanyID == created.CompanyID })
+	await(t, events, from, "weekly stats", func(e CompanyStatsEvent) bool { return e.CompanyID == created.CompanyID })
+
+	// Chat cannot be polled. A line said on the console is pushed, unlike the
+	// messages an admin sends itself.
+	from = events.mark()
+	rcon(`say "company data check"`)
+	chat := await(t, events, from, "chat", func(e ChatEvent) bool { return e.Message == "company data check" })
+	if chat.ClientID != ServerClientID || chat.DestType != DestBroadcast {
+		t.Errorf("chat: %+v", chat)
+	}
+
+	if os.Getenv("OPENTTD_TEST_QUARTER") != "" {
+		from = events.mark()
+		must(c.Subscribe(ctx, UpdateDate, FrequencyDaily))
+		// A few days into the second quarter.
+		awaitWithin(t, events, from, 6*time.Minute, "second quarter", func(e DateEvent) bool {
+			return e.Time().Month() == time.April && e.Time().Day() >= 3
+		})
+		pause()
+		economy := pollAndCheck()
+		if last := economy.History[0]; last.CompanyValue == 0 || last.Performance == 0 || last.Performance > 1000 {
+			t.Errorf("last quarter: %+v", last)
+		}
+		if economy.History[1] != (EconomyQuarter{}) {
+			t.Errorf("a company of one quarter has a second one: %+v", economy.History[1])
+		}
+	}
+
+	must(c.Ping(ctx, 2)) // no packet upset either side
+	must(c.Close())
+	end := await[DisconnectEvent](t, events, 0, "disconnect", nil)
+	if errors.Is(end.Err, ErrProtocol) || c.Dropped() != 0 {
+		t.Fatalf("disconnect %v, %d events dropped", end.Err, c.Dropped())
+	}
 }
 
 // OpenTTD stores at most MaxPasswordLength bytes of admin_password, which is

@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/ini"
@@ -32,6 +33,27 @@ type UpdateServerRequest struct {
 	// StartupSave is a saves.SaveFile path; empty clears it.
 	StartupSave        *string `json:"startupSave,omitempty"`
 	LoadLatestAutosave *bool   `json:"loadLatestAutosave,omitempty"`
+}
+
+// fields names what the request changes.
+func (r UpdateServerRequest) fields() []string {
+	var names []string
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"name", r.Name != nil},
+		{"description", r.Description != nil},
+		{"auto restart", r.AutoRestart != nil},
+		{"auto start", r.AutoStart != nil},
+		{"startup save", r.StartupSave != nil},
+		{"load latest autosave", r.LoadLatestAutosave != nil},
+	} {
+		if f.set {
+			names = append(names, f.name)
+		}
+	}
+	return names
 }
 
 // SettingsResponse is the settings catalog together with the values of a server.
@@ -238,6 +260,8 @@ func serverName(configs *ini.ServerConfigs) string {
 // UpdateServer changes the metadata of a server. A new name is also written to
 // private.cfg and, if the server runs, applied live.
 func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerRequest) (ServerView, error) {
+	var note activityNote
+	defer func() { m.record(ctx, id, note) }() // after cfgMu is released
 	i, release, err := m.lockForChange(ctx, id)
 	if err != nil {
 		return ServerView{}, err
@@ -299,6 +323,9 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 		return ServerView{}, fmt.Errorf("update server %s: %w", id, err)
 	}
 	m.applyChanges(ctx, i, changes)
+	if changed := req.fields(); len(changed) > 0 {
+		note = noteFrom(ctx, activity.ActionConfigUpdated, "Updated server: "+strings.Join(changed, ", "))
+	}
 	return m.publishConfig(i), nil
 }
 
@@ -332,6 +359,8 @@ func (m *Manager) GetSettings(id string) (SettingsResponse, error) {
 // saved to the configuration files and, as far as possible, applied to a running
 // server.
 func (m *Manager) PatchSettings(ctx context.Context, id string, patch map[string]any) (PatchSettingsResult, error) {
+	var note activityNote
+	defer func() { m.record(ctx, id, note) }() // after cfgMu is released
 	i, release, err := m.lockForChange(ctx, id)
 	if err != nil {
 		return PatchSettingsResult{}, err
@@ -376,6 +405,12 @@ func (m *Manager) PatchSettings(ctx context.Context, id string, patch map[string
 		return PatchSettingsResult{}, fmt.Errorf("patch settings of server %s: %w", id, err)
 	}
 	applied, failed := m.applyChanges(ctx, i, changes)
+	// Only the names: values may be passwords.
+	changed := make([]string, len(changes))
+	for n, c := range changes {
+		changed[n] = c.Def.ID
+	}
+	note = noteFrom(ctx, activity.ActionConfigUpdated, "Changed settings: "+strings.Join(changed, ", "))
 	return result(applied, failed, m.publishConfig(i)), nil
 }
 
@@ -407,6 +442,8 @@ func (m *Manager) GetRawConfig(id string, file settings.ConfigFile) (RawConfigRe
 // PutRawConfig replaces openttd.cfg or private.cfg with a hand-edited version.
 // An active server only reads it when restarted.
 func (m *Manager) PutRawConfig(ctx context.Context, id string, file settings.ConfigFile, content string) (ServerView, error) {
+	var note activityNote
+	defer func() { m.record(ctx, id, note) }() // after cfgMu is released
 	i, release, err := m.lockForChange(ctx, id)
 	if err != nil {
 		return ServerView{}, err
@@ -445,5 +482,6 @@ func (m *Manager) PutRawConfig(ctx context.Context, id string, file settings.Con
 	}
 	x, _ := i.activeRun()
 	i.markPending(x, []string{rawPendingPrefix + string(file)}, nil)
+	note = noteFrom(ctx, activity.ActionConfigUpdated, "Replaced "+string(file))
 	return m.publishConfig(i), nil
 }

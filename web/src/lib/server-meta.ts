@@ -68,6 +68,15 @@ export function isActive(state: ServerState): boolean {
   return state === 'starting' || state === 'running' || state === 'stopping';
 }
 
+/** Why commands cannot be sent to the running game, or `null` if they can. */
+export function gameBlocker(server: ServerView): string | null {
+  const { state, adminConnected } = server.runtime;
+  if (state === 'starting') return 'The server is starting…';
+  if (state === 'stopping') return 'The server is stopping…';
+  if (state !== 'running') return 'The server is not running.';
+  return adminConnected ? null : 'Waiting for the Admin Port connection…';
+}
+
 /** `512×512 · Temperate`, preferring what the running game reports. */
 export function mapLabel(server: ServerView): string {
   const { config, runtime } = server;

@@ -5,10 +5,18 @@
     value: T;
     label: string;
     icon: IconComponent;
-    /** Count of items needing attention; hidden when zero. */
+    /** A count shown on the tab; hidden when zero. */
     badge?: number;
     badgeLabel?: string;
+    /** `warn` (default) needs attention, `new` is unread, `neutral` merely counts. */
+    badgeTone?: 'warn' | 'new' | 'neutral';
   }
+
+  const BADGE_CLASSES: Record<NonNullable<Tab['badgeTone']>, string> = {
+    warn: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+    new: 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200',
+    neutral: 'border-zinc-700 bg-zinc-800 text-zinc-300',
+  };
 
   interface Props {
     label: string;
@@ -20,6 +28,19 @@
   }
 
   let { label, idPrefix, tabs, value, onselect }: Props = $props();
+
+  let list = $state<HTMLDivElement>();
+
+  // On narrow screens the selected tab may be scrolled out of the bar. Only the
+  // bar is scrolled, never the page.
+  $effect(() => {
+    const tab = document.getElementById(`${idPrefix}-tab-${value}`);
+    if (!list || !tab) return;
+    const bar = list.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    if (box.left < bar.left) list.scrollLeft -= bar.left - box.left;
+    else if (box.right > bar.right) list.scrollLeft += box.right - bar.right;
+  });
 
   /** Arrow keys move between tabs, as the ARIA tabs pattern expects. */
   function navigate(event: KeyboardEvent, index: number): void {
@@ -38,6 +59,7 @@
 </script>
 
 <div
+  bind:this={list}
   role="tablist"
   aria-label={label}
   class="flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-zinc-800)]"
@@ -61,7 +83,9 @@
       {tab.label}
       {#if tab.badge}
         <span
-          class="rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 font-mono text-xs text-amber-300 tabular-nums"
+          class="rounded-full border px-1.5 font-mono text-xs tabular-nums {BADGE_CLASSES[
+            tab.badgeTone ?? 'warn'
+          ]}"
           title={tab.badgeLabel}
         >
           {tab.badge}<span class="sr-only"> {tab.badgeLabel}</span>

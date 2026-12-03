@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/process"
@@ -41,6 +42,18 @@ type ServerService interface {
 	RenameSave(ctx context.Context, id, savePath, newName string) (saves.SaveFile, error)
 	DeleteSave(ctx context.Context, id, savePath string) error
 	LoadSave(ctx context.Context, id, savePath string) error
+
+	KickPlayer(ctx context.Context, id string, clientID uint32, reason string) error
+	BanPlayer(ctx context.Context, id string, clientID uint32, reason string) (string, error)
+	BanIP(ctx context.Context, id, ip, reason string) ([]string, error)
+	Unban(ctx context.Context, id, ip string) ([]string, error)
+	ListBans(ctx context.Context, id string) ([]string, error)
+	MovePlayer(ctx context.Context, id string, clientID uint32, companyID uint8) error
+	ResetCompany(ctx context.Context, id string, companyID uint8) error
+	GetEconomy(id string) (server.EconomyResponse, error)
+	ChatHistory(id string) ([]server.ChatMessage, error)
+	SendChat(ctx context.Context, id string, req server.SendChatRequest) (server.ChatMessage, error)
+	ListActivity(ctx context.Context, filter activity.ListFilter) ([]activity.Entry, error)
 }
 
 var _ ServerService = (*server.Manager)(nil)
@@ -92,7 +105,12 @@ func DescribeServerError(err error) (status int, code, message string) {
 	case errors.Is(err, saves.ErrNotFound):
 		return http.StatusNotFound, CodeNotFound, saves.ErrNotFound.Error()
 	case errors.Is(err, server.ErrNotFound):
-		return http.StatusNotFound, CodeNotFound, server.ErrNotFound.Error()
+		// The error of a missing server only adds its ID to the sentinel. Others,
+		// such as that of a missing client, say what could not be found.
+		if strings.HasPrefix(err.Error(), server.ErrNotFound.Error()) {
+			return http.StatusNotFound, CodeNotFound, server.ErrNotFound.Error()
+		}
+		return http.StatusNotFound, CodeNotFound, detail()
 	case errors.Is(err, server.ErrInvalidInput):
 		return http.StatusBadRequest, CodeInvalidInput, detail()
 	case errors.Is(err, server.ErrForbidden):

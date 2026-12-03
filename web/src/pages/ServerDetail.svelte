@@ -1,17 +1,26 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import Building2 from '@lucide/svelte/icons/building-2';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
+  import History from '@lucide/svelte/icons/history';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import MessagesSquare from '@lucide/svelte/icons/messages-square';
   import SearchX from '@lucide/svelte/icons/search-x';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import SquareTerminal from '@lucide/svelte/icons/square-terminal';
   import Trash2 from '@lucide/svelte/icons/trash-2';
+  import Users from '@lucide/svelte/icons/users';
+  import { onMount, untrack } from 'svelte';
+  import ActivityFeed from '../components/ActivityFeed.svelte';
   import Alert from '../components/Alert.svelte';
+  import ChatPanel from '../components/ChatPanel.svelte';
+  import CompaniesPanel from '../components/CompaniesPanel.svelte';
   import ConfigCard from '../components/ConfigCard.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import ConsoleTerminal from '../components/ConsoleTerminal.svelte';
   import LifecycleControls from '../components/LifecycleControls.svelte';
   import PendingRestartBanner from '../components/PendingRestartBanner.svelte';
+  import PlayersModerationPanel from '../components/PlayersModerationPanel.svelte';
   import PlayersPanel from '../components/PlayersPanel.svelte';
   import PortBadge from '../components/PortBadge.svelte';
   import SavegamesPanel from '../components/SavegamesPanel.svelte';
@@ -19,6 +28,7 @@
   import SettingsPanel from '../components/SettingsPanel.svelte';
   import TabBar from '../components/TabBar.svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import { ChatSession } from '../lib/chat.svelte';
   import { now } from '../lib/clock';
   import { formatBytes, formatDateTime, formatDuration } from '../lib/format';
   import { lifecycle } from '../lib/lifecycle.svelte';
@@ -38,16 +48,47 @@
       awaitingRestart > 0,
   );
 
-  type Tab = 'console' | 'settings' | 'saves';
+  const TABS = ['console', 'chat', 'players', 'companies', 'settings', 'saves', 'activity'] as const;
+  type Tab = (typeof TABS)[number];
 
   function parseTab(search: string): Tab {
     const requested = new URLSearchParams(search).get('tab');
-    return requested === 'settings' || requested === 'saves' ? requested : 'console';
+    return TABS.find((candidate) => candidate === requested) ?? 'console';
   }
 
   const tab = $derived(parseTab(router.search));
+
+  // Owned by the page, so that unread messages are counted from any tab.
+  const chat = untrack(() => new ChatSession(id));
+  onMount(() => chat.start());
+  $effect(() => chat.setViewing(tab === 'chat'));
+
   const tabs = $derived([
     { value: 'console' as const, label: 'Console', icon: SquareTerminal },
+    {
+      value: 'chat' as const,
+      label: 'Chat',
+      icon: MessagesSquare,
+      badge: chat.unread,
+      badgeLabel: 'unread messages',
+      badgeTone: 'new' as const,
+    },
+    {
+      value: 'players' as const,
+      label: 'Players',
+      icon: Users,
+      badge: server?.runtime.playerCount,
+      badgeLabel: 'players online',
+      badgeTone: 'neutral' as const,
+    },
+    {
+      value: 'companies' as const,
+      label: 'Companies',
+      icon: Building2,
+      badge: server?.runtime.companies.length,
+      badgeLabel: 'companies',
+      badgeTone: 'neutral' as const,
+    },
     {
       value: 'settings' as const,
       label: 'Settings',
@@ -56,6 +97,7 @@
       badgeLabel: 'changes pending restart',
     },
     { value: 'saves' as const, label: 'Savegames', icon: HardDrive },
+    { value: 'activity' as const, label: 'Activity', icon: History },
   ]);
 
   // A panel is built on first use, then only hidden so that unsaved edits and
@@ -198,6 +240,24 @@
         </div>
       </div>
 
+      <div id="server-panel-chat" role="tabpanel" aria-labelledby="server-tab-chat" hidden={tab !== 'chat'}>
+        {#if tab === 'chat' || opened.has('chat')}
+          <ChatPanel {server} session={chat} />
+        {/if}
+      </div>
+
+      <div id="server-panel-players" role="tabpanel" aria-labelledby="server-tab-players" hidden={tab !== 'players'}>
+        {#if tab === 'players' || opened.has('players')}
+          <PlayersModerationPanel {server} />
+        {/if}
+      </div>
+
+      <div id="server-panel-companies" role="tabpanel" aria-labelledby="server-tab-companies" hidden={tab !== 'companies'}>
+        {#if tab === 'companies' || opened.has('companies')}
+          <CompaniesPanel {server} />
+        {/if}
+      </div>
+
       <div id="server-panel-settings" role="tabpanel" aria-labelledby="server-tab-settings" hidden={tab !== 'settings'}>
         {#if tab === 'settings' || opened.has('settings')}
           <SettingsPanel {server} />
@@ -207,6 +267,12 @@
       <div id="server-panel-saves" role="tabpanel" aria-labelledby="server-tab-saves" hidden={tab !== 'saves'}>
         {#if tab === 'saves' || opened.has('saves')}
           <SavegamesPanel {server} />
+        {/if}
+      </div>
+
+      <div id="server-panel-activity" role="tabpanel" aria-labelledby="server-tab-activity" hidden={tab !== 'activity'}>
+        {#if tab === 'activity' || opened.has('activity')}
+          <ActivityFeed serverId={server.id} />
         {/if}
       </div>
     </div>

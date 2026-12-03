@@ -32,6 +32,8 @@ func (p *packetBuilder) uint32(v uint32) { p.body = binary.LittleEndian.AppendUi
 
 func (p *packetBuilder) uint64(v uint64) { p.body = binary.LittleEndian.AppendUint64(p.body, v) }
 
+func (p *packetBuilder) int64(v int64) { p.uint64(uint64(v)) }
+
 func (p *packetBuilder) bool(v bool) {
 	if v {
 		p.uint8(1)
@@ -106,6 +108,10 @@ func (r *packetReader) uint64() uint64 {
 	}
 	return 0
 }
+
+// int64 reads a signed value such as OpenTTD's Money, which is sent as the two's
+// complement bits of a uint64.
+func (r *packetReader) int64() int64 { return int64(r.uint64()) }
 
 func (r *packetReader) bool() bool { return r.uint8() != 0 }
 

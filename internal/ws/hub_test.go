@@ -851,3 +851,275 @@ func TestRevocationsAreBounded(t *testing.T) {
 		t.Errorf("outdated revocations kept: %d", len(h.revoked))
 	}
 }
+
+// Chat, companies, bans and activity concern every client without it having to
+// subscribe, whatever else it subscribed to.
+func TestCommunityEventsReachAllClients(t *testing.T) {
+	f := newFixture(t, Options{})
+	subscribed, plain := dial(t, f.url), dial(t, f.url)
+	send(t, subscribed, `{"type":"subscribe","serverId":"other","topics":["logs"]}`)
+	roundTrip(t, subscribed)
+
+	types := []events.EventType{
+		events.TypeServerCompaniesUpdated,
+		events.TypeServerChat,
+		events.TypeServerBansChanged,
+		events.TypeServerActivity,
+	}
+	for _, typ := range types {
+		if topic, scoped := topicFor(typ); scoped {
+			t.Errorf("%s requires topic %q", typ, topic)
+		}
+		f.bus.Publish(events.Event{Type: typ, ServerID: "a", Data: map[string]any{"n": 1}})
+	}
+	for _, conn := range []*websocket.Conn{subscribed, plain} {
+		for _, typ := range types {
+			if msg := expect(t, conn, string(typ)); msg.ServerID != "a" || msg.Data["n"] != float64(1) {
+				t.Errorf("event = %+v", msg)
+			}
+		}
+	}
+}
+
+type chatFunc func(ctx context.Context, serverID, actor string, req ChatRequest) error
+
+func (f chatFunc) SendChat(ctx context.Context, serverID, actor string, req ChatRequest) error {
+	return f(ctx, serverID, actor, req)
+}
+
+func actorFromQuery(r *http.Request) string { return r.URL.Query().Get("user") }
+
+const chatMessage = `{"type":"chat.send","serverId":"a","data":{"message":"hi"}}`
+
+func TestChatSendSuccess(t *testing.T) {
+	type call struct {
+		serverID, actor string
+		req             ChatRequest
+	}
+	calls := make(chan call, 1)
+	var bus *events.Bus
+	ready := make(chan struct{})
+	f := newFixture(t, Options{ActorExtractor: actorFromQuery, Chat: chatFunc(
+		func(ctx context.Context, serverID, actor string, req ChatRequest) error {
+			<-ready
+			if _, ok := ctx.Deadline(); !ok {
+				return errors.New("no deadline")
+			}
+			calls <- call{serverID, actor, req}
+			// As the server manager does.
+			bus.Publish(events.Event{Type: events.TypeServerChat, ServerID: serverID,
+				Data: map[string]any{"senderName": actor, "message": req.Message}})
+			return nil
+		})})
+	bus = f.bus
+	close(ready)
+	sender, other := dial(t, f.url+"?user=alice"), dial(t, f.url+"?user=bob")
+
+	for _, tc := range []struct {
+		conn *websocket.Conn
+		raw  string
+		want call
+	}{
+		{sender, `{"type":"chat.send","serverId":"srv_a","data":{"scope":"company","targetId":3,"message":"hi"}}`,
+			call{"srv_a", "alice", ChatRequest{Scope: "company", TargetID: 3, Message: "hi"}}},
+		{other, `{"type":"chat.send","serverId":"srv_b","data":{"message":"yo"}}`,
+			call{"srv_b", "bob", ChatRequest{Message: "yo"}}},
+	} {
+		send(t, tc.conn, tc.raw)
+		for _, conn := range []*websocket.Conn{sender, other} {
+			msg := expect(t, conn, "server.chat")
+			if msg.ServerID != tc.want.serverID || msg.Data["senderName"] != tc.want.actor || msg.Data["message"] != tc.want.req.Message {
+				t.Errorf("chat = %+v", msg)
+			}
+		}
+		if got := <-calls; got != tc.want {
+			t.Errorf("handler called with %+v, want %+v", got, tc.want)
+		}
+	}
+	// Success is not answered otherwise.
+	roundTrip(t, sender)
+	roundTrip(t, other)
+}
+
+func TestChatSendWithoutActorExtractor(t *testing.T) {
+	actors := make(chan string, 1)
+	f := newFixture(t, Options{Chat: chatFunc(func(_ context.Context, _, actor string, _ ChatRequest) error {
+		actors <- actor
+		return nil
+	})})
+	send(t, dial(t, f.url+"?user=alice"), chatMessage)
+	if actor := <-actors; actor != "" {
+		t.Errorf("actor = %q", actor)
+	}
+}
+
+func TestChatSendUnsupported(t *testing.T) {
+	// Console commands do not bring chat with them.
+	f := newFixture(t, Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
+		return nil, nil
+	})})
+	conn := dial(t, f.url)
+	send(t, conn, chatMessage)
+	msg := expect(t, conn, "error")
+	if msg.Data["code"] != CodeUnsupported || msg.ServerID != "a" {
+		t.Errorf("error = %+v", msg)
+	}
+	roundTrip(t, conn)
+}
+
+func TestChatSendInvalid(t *testing.T) {
+	var calls atomic.Int32
+	f := newFixture(t, Options{Chat: chatFunc(func(context.Context, string, string, ChatRequest) error {
+		calls.Add(1)
+		return nil
+	})})
+	conn := dial(t, f.url)
+	long := strings.Repeat("x", maxServerIDLen+1)
+	for _, raw := range []string{
+		`{"type":"chat.send","data":{"message":"hi"}}`,
+		`{"type":"chat.send","serverId":"` + long + `","data":{"message":"hi"}}`,
+		`{"type":"chat.send","serverId":"a"}`,
+		`{"type":"chat.send","serverId":"a","data":null}`,
+		`{"type":"chat.send","serverId":"a","data":"hi"}`,
+		`{"type":"chat.send","serverId":"a","data":["hi"]}`,
+		`{"type":"chat.send","serverId":"a","data":{"message":5}}`,
+		`{"type":"chat.send","serverId":"a","data":{"targetId":-1,"message":"hi"}}`,
+		`{"type":"chat.send","serverId":"a","data":{"targetId":"3","message":"hi"}}`,
+		`{"type":"chat.send","serverId":"a","data":{"message":}}`,
+	} {
+		send(t, conn, raw)
+		if got := expect(t, conn, "error").Data["code"]; got != CodeInvalidMessage {
+			t.Errorf("%s: code = %v", raw, got)
+		}
+	}
+	roundTrip(t, conn)
+	if n := calls.Load(); n != 0 {
+		t.Errorf("handler called %d times", n)
+	}
+}
+
+func TestChatSendFailure(t *testing.T) {
+	for name, tc := range map[string]struct {
+		handler chatFunc
+		message string
+	}{
+		"error": {func(context.Context, string, string, ChatRequest) error {
+			return errors.New("server is not running")
+		}, "server is not running"},
+		"timeout": {func(ctx context.Context, _, _ string, _ ChatRequest) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}, context.DeadlineExceeded.Error()},
+		"panic": {func(context.Context, string, string, ChatRequest) error {
+			panic("secret detail")
+		}, "internal error"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, Options{Chat: tc.handler, CommandTimeout: 20 * time.Millisecond})
+			sender, other := dial(t, f.url), dial(t, f.url)
+			send(t, sender, chatMessage)
+			msg := expect(t, sender, "error")
+			if msg.ServerID != "a" || msg.Data["code"] != CodeChatFailed || msg.Data["message"] != tc.message {
+				t.Errorf("error = %+v", msg)
+			}
+			// Only the sender learns of it, and its connection survives.
+			roundTrip(t, other)
+			roundTrip(t, sender)
+		})
+	}
+}
+
+func TestChatSendConcurrencyLimit(t *testing.T) {
+	started := make(chan struct{}, 2*maxInFlightCommands)
+	release := make(chan struct{})
+	f := newFixture(t, Options{
+		Chat: chatFunc(func(ctx context.Context, _, _ string, _ ChatRequest) error {
+			started <- struct{}{}
+			select {
+			case <-release:
+				return errors.New("released")
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}),
+		Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) { return nil, nil }),
+	})
+	conn, other := dial(t, f.url), dial(t, f.url)
+	wait := func() {
+		t.Helper()
+		select {
+		case <-started:
+		case <-time.After(testTimeout):
+			t.Fatal("chat message was not handled")
+		}
+	}
+	for range maxInFlightCommands {
+		send(t, conn, chatMessage)
+		wait()
+	}
+	send(t, conn, chatMessage)
+	msg := expect(t, conn, "error")
+	if msg.ServerID != "a" || msg.Data["code"] != CodeLimitExceeded {
+		t.Errorf("rejection = %+v", msg)
+	}
+	// Neither the read loop, nor console commands, nor other clients are held up.
+	roundTrip(t, conn)
+	send(t, conn, statusCommand)
+	if result := expect(t, conn, "server.rcon_result"); result.Data["error"] != nil {
+		t.Errorf("result = %+v", result)
+	}
+	send(t, other, chatMessage)
+	wait()
+
+	close(release)
+	for range maxInFlightCommands {
+		if got := expect(t, conn, "error").Data["code"]; got != CodeChatFailed {
+			t.Errorf("code = %v", got)
+		}
+	}
+	expect(t, other, "error")
+	// The slots are free again.
+	send(t, conn, chatMessage)
+	if got := expect(t, conn, "error").Data["code"]; got != CodeChatFailed {
+		t.Errorf("code = %v", got)
+	}
+}
+
+// A disconnect, the end of the session and a hub shutdown all cancel chat
+// messages under way.
+func TestChatSendCancelled(t *testing.T) {
+	for name, end := range map[string]func(*testing.T, fixture, *websocket.Conn){
+		"disconnect": func(_ *testing.T, _ fixture, conn *websocket.Conn) { _ = conn.CloseNow() },
+		"logout": func(t *testing.T, f fixture, conn *websocket.Conn) {
+			f.hub.DisconnectSession("s")
+			expectClosed(t, conn, reasonSessionRevoked)
+		},
+		"shutdown": func(t *testing.T, f fixture, conn *websocket.Conn) {
+			readCtx := testContext(t)
+			go func() { _, _, _ = conn.Read(readCtx) }() // answers the close handshake
+			if err := f.hub.Shutdown(testContext(t)); err != nil {
+				t.Errorf("Shutdown: %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			started, cancelled := make(chan struct{}), make(chan error, 1)
+			f := newFixture(t, Options{
+				SessionExtractor: sessionFromQuery,
+				CommandTimeout:   time.Hour,
+				Chat: chatFunc(func(ctx context.Context, _, _ string, _ ChatRequest) error {
+					close(started)
+					<-ctx.Done()
+					cancelled <- ctx.Err()
+					return ctx.Err()
+				}),
+			})
+			conn := dial(t, f.url+"?session=s")
+			send(t, conn, chatMessage)
+			<-started
+			end(t, f, conn)
+			expectCancelled(t, cancelled)
+			waitFor(t, "unregistration", func() bool { return f.hub.ClientCount() == 0 })
+		})
+	}
+}

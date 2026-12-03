@@ -21,6 +21,7 @@ OpenTTD Server Manager is a self-hosted web control panel (inspired by Crafty Co
 ```text
 cmd/server/             # Go entrypoint
 internal/
+  activity/             # Persistent SQLite activity log (Milestone 3+)
   api/                  # HTTP handlers, middleware, SPA static serving
   auth/                 # Authentication & sessions (Milestone 1+)
   config/               # App configuration from environment variables
@@ -93,7 +94,7 @@ Standard event types:
 - `snapshot` — `{ "servers": [] }` (full initial state on connect)
 - `pong` — `{ "timestamp": string }`
 - `error` — `{ "code": string, "message": string }`
-- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`
+- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`, `server.activity`, `server.bans_changed`
 
 **Client -> Server**:
 ```json

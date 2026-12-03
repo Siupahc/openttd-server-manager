@@ -52,6 +52,7 @@ const (
 	CodeUnknownTopic   = "UNKNOWN_TOPIC"
 	CodeLimitExceeded  = "LIMIT_EXCEEDED"
 	CodeSnapshotFailed = "SNAPSHOT_FAILED"
+	CodeChatFailed     = "CHAT_FAILED"
 )
 
 // StatusSessionEnded is the close code of connections whose session was revoked
@@ -101,7 +102,9 @@ type ErrorData struct {
 
 // topicFor returns the topic a client must subscribe to in order to receive
 // events of type t. Events without a topic, such as "server.created",
-// "server.deleted" and "server.state_changed", are delivered to every client.
+// "server.deleted", "server.state_changed", "server.chat",
+// "server.companies_updated", "server.bans_changed" and "server.activity", are
+// delivered to every client.
 func topicFor(t events.EventType) (string, bool) {
 	switch t {
 	case events.TypeServerLog:

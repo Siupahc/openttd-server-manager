@@ -7,6 +7,7 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Users from '@lucide/svelte/icons/users';
   import { onMount } from 'svelte';
+  import ActivityFeed from '../components/ActivityFeed.svelte';
   import ServerCard from '../components/ServerCard.svelte';
   import StatCard from '../components/StatCard.svelte';
   import { formatLatency, formatVersion } from '../lib/format';
@@ -128,4 +129,6 @@
       </div>
     {/if}
   </section>
+
+  <ActivityFeed />
 </div>

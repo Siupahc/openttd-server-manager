@@ -15,9 +15,14 @@
 //	server.metrics          process.Metrics
 //	server.config_changed   ServerView
 //	server.saves_changed    SavesChangedData
+//	server.companies_updated CompaniesData
+//	server.chat             ChatMessage
+//	server.activity         activity.Entry
+//	server.bans_changed     BansChangedData
 //
-// Log entry IDs increase per server (not across manager restarts), so a client
-// can merge the history returned by Manager.Logs with live events.
+// Log entry and chat message IDs increase per server (not across manager
+// restarts), so a client can merge the histories returned by Manager.Logs and
+// Manager.ChatHistory with live events.
 package server
 
 import (
@@ -67,6 +72,7 @@ type Player struct {
 	Name      string `json:"name"`
 	CompanyID uint8  `json:"companyId"` // zero based; 254 joining, 255 spectator
 	JoinDate  string `json:"joinDate"`  // game date, YYYY-MM-DD; may be empty
+	Hostname  string `json:"hostname"`  // network address; may be empty
 }
 
 // ConfigSummary is the non-secret part of a server's configuration.
@@ -87,8 +93,8 @@ type ConfigSummary struct {
 }
 
 // RuntimeState is the live state of a server. Fields other than State,
-// ExitCode, LastError, Players and PendingRestart are zero or empty while no
-// process is running.
+// ExitCode, LastError, Players, Companies and PendingRestart are zero or empty
+// while no process is running.
 type RuntimeState struct {
 	State          State           `json:"state"`
 	AdminConnected bool            `json:"adminConnected"`
@@ -102,7 +108,8 @@ type RuntimeState struct {
 	MapHeight      uint16          `json:"mapHeight"`
 	Landscape      string          `json:"landscape"`
 	PlayerCount    int             `json:"playerCount"`
-	Players        []Player        `json:"players"` // never nil, sorted by client ID
+	Players        []Player        `json:"players"`   // never nil, sorted by client ID
+	Companies      []Company       `json:"companies"` // never nil, sorted by ID
 	Metrics        process.Metrics `json:"metrics"`
 	// PendingRestart lists what was changed while the process was active and
 	// needs a restart or a new game to take effect: setting IDs, and

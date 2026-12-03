@@ -17,6 +17,7 @@ import (
 
 	"openttd-server-manager/internal/auth"
 	"openttd-server-manager/internal/config"
+	"openttd-server-manager/internal/server"
 )
 
 // Version is the build version. Release builds override it with:
@@ -141,7 +142,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	}
 	requireAuth := s.auth.RequireAuth(unauthorized)
 	protected := func(method, pattern string, handler http.Handler) {
-		public(method, pattern, requireAuth(handler))
+		public(method, pattern, requireAuth(attributeActor(handler)))
 	}
 	f := func(h http.HandlerFunc) http.Handler { return h }
 
@@ -175,6 +176,18 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	protected(http.MethodGet, "/api/v1/servers/{id}/saves/download", f(s.handleDownloadSave))
 	protected(http.MethodPost, "/api/v1/servers/{id}/saves/rename", f(s.handleRenameSave))
 	protected(http.MethodPost, "/api/v1/servers/{id}/saves/load", f(s.handleLoadSave))
+	protected(http.MethodPost, "/api/v1/servers/{id}/players/{clientId}/kick", f(s.handleKickPlayer))
+	protected(http.MethodPost, "/api/v1/servers/{id}/players/{clientId}/ban", f(s.handleBanPlayer))
+	protected(http.MethodPost, "/api/v1/servers/{id}/players/{clientId}/move", f(s.handleMovePlayer))
+	protected(http.MethodGet, "/api/v1/servers/{id}/bans", f(s.handleListBans))
+	protected(http.MethodPost, "/api/v1/servers/{id}/bans", f(s.handleBanIP))
+	protected(http.MethodDelete, "/api/v1/servers/{id}/bans", f(s.handleUnban))
+	protected(http.MethodGet, "/api/v1/servers/{id}/economy", f(s.handleEconomy))
+	protected(http.MethodPost, "/api/v1/servers/{id}/companies/{companyId}/reset", f(s.handleResetCompany))
+	protected(http.MethodGet, "/api/v1/servers/{id}/chat", f(s.handleChatHistory))
+	protected(http.MethodPost, "/api/v1/servers/{id}/chat", f(s.handleSendChat))
+	protected(http.MethodGet, "/api/v1/activity", f(s.handleListActivity))
+	protected(http.MethodGet, "/api/v1/servers/{id}/activity", f(s.handleServerActivity))
 
 	for pattern, methods := range allowed {
 		allow := strings.Join(methods, ", ")
@@ -182,6 +195,17 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 			methodNotAllowed(w, allow)
 		})
 	}
+}
+
+// attributeActor makes the authenticated user the actor of what the request
+// does, as recorded in the activity log. It has to run after authentication.
+func attributeActor(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, ok := auth.UserFromContext(r.Context()); ok {
+			r = r.WithContext(server.WithActor(r.Context(), user.Username))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // responseRecorder remembers what has been sent to the client.

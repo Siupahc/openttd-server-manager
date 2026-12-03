@@ -220,6 +220,48 @@ export interface Player {
   /** Zero based company index; 254 means joining, 255 spectator. */
   companyId: number;
   joinDate: string;
+  /** Network address; may be empty. */
+  hostname: string;
+}
+
+export interface EconomyQuarter {
+  companyValue: number;
+  performance: number;
+  deliveredCargo: number;
+}
+
+export interface VehicleCounts {
+  trains: number;
+  trucks: number;
+  buses: number;
+  planes: number;
+  ships: number;
+}
+
+export interface Company {
+  /** Zero based (0..14). */
+  id: number;
+  name: string;
+  managerName: string;
+  /** OpenTTD palette index (0..15). */
+  colour: number;
+  inauguratedYear: number;
+  isAI: boolean;
+  quartersOfBankruptcy: number;
+  /** Money amounts are in OpenTTD's base currency (GBP). */
+  money: number;
+  loan: number;
+  /** Balance of the current year. */
+  income: number;
+  deliveredCargo: number;
+  companyValue: number;
+  /** 0..1000. */
+  performance: number;
+  /** Last finished quarter first. */
+  history: [EconomyQuarter, EconomyQuarter];
+  vehicles: VehicleCounts;
+  stations: VehicleCounts;
+  playerCount: number;
 }
 
 export interface ServerMetrics {
@@ -257,6 +299,8 @@ export interface RuntimeState {
   landscape: string;
   playerCount: number;
   players: Player[];
+  /** Sorted by zero based ID. Never null. */
+  companies: Company[];
   metrics: ServerMetrics;
   /** Setting IDs, `raw:openttd.cfg` or `raw:private.cfg` waiting for a restart. Never null. */
   pendingRestart: string[];
@@ -622,4 +666,170 @@ export function deleteSave(id: string, path: string): Promise<void> {
   return apiFetch<void>(serverPath(id, `/saves?path=${encodeURIComponent(path)}`), {
     method: 'DELETE',
   });
+}
+
+// --- Players & moderation ---------------------------------------------------
+
+/** Moderation runs console commands on the game server. */
+const MODERATION_TIMEOUT_MS = 25_000;
+
+export function kickPlayer(id: string, clientId: number, reason?: string): Promise<void> {
+  return apiFetch<void>(serverPath(id, `/players/${clientId}/kick`), {
+    method: 'POST',
+    json: { reason },
+    timeoutMs: MODERATION_TIMEOUT_MS,
+  });
+}
+
+/** `bannedIp` is empty when the manager could not tell which address was banned. */
+export function banPlayer(
+  id: string,
+  clientId: number,
+  reason?: string,
+): Promise<{ bannedIp: string }> {
+  return apiFetch<{ bannedIp: string }>(serverPath(id, `/players/${clientId}/ban`), {
+    method: 'POST',
+    json: { reason },
+    timeoutMs: MODERATION_TIMEOUT_MS,
+  });
+}
+
+/** `companyId` is zero based (0..14), or 255 for the spectators. */
+export function movePlayer(id: string, clientId: number, companyId: number): Promise<void> {
+  return apiFetch<void>(serverPath(id, `/players/${clientId}/move`), {
+    method: 'POST',
+    json: { companyId },
+    timeoutMs: MODERATION_TIMEOUT_MS,
+  });
+}
+
+export function listBans(id: string): Promise<{ bans: string[] }> {
+  return apiFetch<{ bans: string[] }>(serverPath(id, '/bans'), {
+    timeoutMs: MODERATION_TIMEOUT_MS,
+  });
+}
+
+export function addBan(id: string, ip: string, reason?: string): Promise<{ bans: string[] }> {
+  return apiFetch<{ bans: string[] }>(serverPath(id, '/bans'), {
+    method: 'POST',
+    json: { ip, reason },
+    timeoutMs: MODERATION_TIMEOUT_MS,
+  });
+}
+
+export function removeBan(id: string, ip: string): Promise<{ bans: string[] }> {
+  return apiFetch<{ bans: string[] }>(serverPath(id, `/bans?ip=${encodeURIComponent(ip)}`), {
+    method: 'DELETE',
+    timeoutMs: MODERATION_TIMEOUT_MS,
+  });
+}
+
+// --- Companies & economy ----------------------------------------------------
+
+export interface CompanyEconomyPoint {
+  companyId: number;
+  name: string;
+  colour: number;
+  money: number;
+  loan: number;
+  income: number;
+  value: number;
+  performance: number;
+  vehicles: number;
+}
+
+export interface EconomySnapshot {
+  /** YYYY-MM-DD, in game time. */
+  gameDate: string;
+  recordedAt: string;
+  companies: CompanyEconomyPoint[];
+}
+
+export interface EconomyResponse {
+  companies: Company[];
+  /** Oldest first. */
+  history: EconomySnapshot[];
+}
+
+export function getEconomy(id: string): Promise<EconomyResponse> {
+  return apiFetch<EconomyResponse>(serverPath(id, '/economy'));
+}
+
+export function resetCompany(id: string, companyId: number): Promise<void> {
+  return apiFetch<void>(serverPath(id, `/companies/${companyId}/reset`), {
+    method: 'POST',
+    timeoutMs: MODERATION_TIMEOUT_MS,
+  });
+}
+
+// --- Chat -------------------------------------------------------------------
+
+export type ChatScope = 'broadcast' | 'company' | 'client' | 'server';
+export type ChatSenderType = 'player' | 'admin' | 'system';
+
+export interface ChatMessage {
+  /** Increases per server, but starts over when the manager restarts. */
+  id: number;
+  timestamp: string;
+  scope: ChatScope;
+  senderType: ChatSenderType;
+  clientId?: number;
+  senderName: string;
+  companyId?: number;
+  /** Zero based company ID or client ID, depending on `scope`. */
+  targetId?: number;
+  targetName?: string;
+  message: string;
+}
+
+export interface SendChatRequest {
+  scope?: 'broadcast' | 'company' | 'client';
+  targetId?: number;
+  message: string;
+}
+
+export function getChat(id: string): Promise<{ messages: ChatMessage[] }> {
+  return apiFetch<{ messages: ChatMessage[] }>(serverPath(id, '/chat'));
+}
+
+export function sendChat(id: string, request: SendChatRequest): Promise<ChatMessage> {
+  return apiFetch<ChatMessage>(serverPath(id, '/chat'), {
+    method: 'POST',
+    json: request,
+    timeoutMs: COMMAND_TIMEOUT_MS,
+  });
+}
+
+// --- Activity log -----------------------------------------------------------
+
+export interface ActivityEntry {
+  id: number;
+  serverId: string;
+  /** Admin username, player name or `system`. */
+  actor: string;
+  /** Such as `server.started` or `player.kicked`. */
+  action: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface ActivityQuery {
+  /** One action, or a whole group when it ends with a dot. */
+  action?: string;
+  beforeId?: number;
+  limit?: number;
+}
+
+/** Newest first. Without `serverId`, across all servers. */
+export function listActivity(
+  serverId: string | null,
+  query: ActivityQuery = {},
+): Promise<{ entries: ActivityEntry[] }> {
+  const params = new URLSearchParams();
+  if (query.action) params.set('action', query.action);
+  if (query.beforeId !== undefined) params.set('beforeId', String(query.beforeId));
+  if (query.limit !== undefined) params.set('limit', String(query.limit));
+  const path = serverId === null ? '/api/v1/activity' : serverPath(serverId, '/activity');
+  const search = params.toString();
+  return apiFetch<{ entries: ActivityEntry[] }>(search ? `${path}?${search}` : path);
 }

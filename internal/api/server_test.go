@@ -41,6 +41,11 @@ func TestMain(m *testing.M) {
 	case "hang":
 		time.Sleep(time.Minute)
 		os.Exit(0)
+	case "dedicated":
+		// The manager always passes -D first, the go tool never does.
+		if len(os.Args) > 1 && os.Args[1] == "-D" {
+			runFakeDedicated()
+		}
 	}
 	os.Exit(m.Run())
 }

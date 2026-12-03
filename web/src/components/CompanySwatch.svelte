@@ -1,0 +1,21 @@
+<script lang="ts">
+  import { companyColour } from '../lib/openttd-colors';
+
+  interface Props {
+    /** OpenTTD palette index; `null` for players outside any company. */
+    colour: number | null;
+    class?: string;
+  }
+
+  let { colour, class: className = 'size-2.5' }: Props = $props();
+
+  const view = $derived(colour === null ? null : companyColour(colour));
+</script>
+
+<!-- Decorative: the company is always named next to its colour. -->
+<span
+  class="inline-block shrink-0 rounded-full {view ? 'ring-1 ring-white/20' : 'border border-zinc-600'} {className}"
+  style:background-color={view?.hex}
+  title={view?.name}
+  aria-hidden="true"
+></span>

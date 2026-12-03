@@ -364,6 +364,36 @@ func parseWelcome(r *packetReader) (WelcomeInfo, error) {
 	return w, r.err
 }
 
+func parseCompanyEconomy(r *packetReader) CompanyEconomyEvent {
+	e := CompanyEconomyEvent{
+		CompanyID:      r.uint8(),
+		Money:          r.int64(),
+		Loan:           r.int64(),
+		Income:         r.int64(),
+		DeliveredCargo: r.uint16(),
+	}
+	for i := range e.History {
+		e.History[i] = EconomyQuarter{
+			CompanyValue:   r.int64(),
+			Performance:    r.uint16(),
+			DeliveredCargo: r.uint16(),
+		}
+	}
+	return e
+}
+
+// parseVehicleCounts reads one count per NetworkVehicleType, in the order of
+// that enum.
+func parseVehicleCounts(r *packetReader) VehicleCounts {
+	return VehicleCounts{
+		Trains: r.uint16(),
+		Trucks: r.uint16(),
+		Buses:  r.uint16(),
+		Planes: r.uint16(),
+		Ships:  r.uint16(),
+	}
+}
+
 // Welcome returns the most recent SERVER_WELCOME information.
 func (c *Client) Welcome() WelcomeInfo {
 	c.mu.Lock()
@@ -763,6 +793,14 @@ func (c *Client) handle(t packetType, r *packetReader) error {
 		}
 	case packetServerCompanyRemove:
 		event = CompanyRemoveEvent{CompanyID: r.uint8(), Reason: CompanyRemoveReason(r.uint8())}
+	case packetServerCompanyEconomy:
+		event = parseCompanyEconomy(r)
+	case packetServerCompanyStats:
+		event = CompanyStatsEvent{
+			CompanyID: r.uint8(),
+			Vehicles:  parseVehicleCounts(r),
+			Stations:  parseVehicleCounts(r),
+		}
 	case packetServerChat:
 		event = ChatEvent{
 			Action:   NetworkAction(r.uint8()),

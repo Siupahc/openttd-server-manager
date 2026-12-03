@@ -9,6 +9,9 @@ import (
 	"testing/fstest"
 )
 
+// appliedVersions lists the applied migrations in lexical order.
+const appliedVersions = "SELECT group_concat(version) FROM (SELECT version FROM schema_migrations ORDER BY version)"
+
 func openTest(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	conn, err := Open(t.Context(), path)
@@ -91,11 +94,51 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := Migrate(t.Context(), conn); err != nil {
 		t.Fatalf("Migrate after reopen: %v", err)
 	}
-	if got := queryString(t, conn, "SELECT group_concat(version) FROM schema_migrations"); got != "001_initial" {
+	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log" {
 		t.Errorf("applied versions = %q", got)
 	}
-	for _, table := range []string{"users", "sessions", "servers"} {
+	for _, table := range []string{"users", "sessions", "servers", "activity_log"} {
 		queryString(t, conn, "SELECT COUNT(*) FROM "+table)
+	}
+}
+
+// A database created before the activity log existed must be upgraded in place.
+func TestMigrateAddsActivityLog(t *testing.T) {
+	conn := openTest(t, Memory)
+	initial, err := migrationFiles.ReadFile("migrations/001_initial.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), conn, fstest.MapFS{"001_initial.sql": {Data: initial}}); err != nil {
+		t.Fatalf("migrate to 001: %v", err)
+	}
+	const insertServer = `INSERT INTO servers (id, name, game_port, admin_port, created_at, updated_at) VALUES ('a', 'x', 3979, 14000, 'now', 'now')`
+	mustExec(t, conn, insertServer)
+
+	if err := Migrate(t.Context(), conn); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log" {
+		t.Errorf("applied versions = %q", got)
+	}
+	if got := queryString(t, conn, "SELECT COUNT(*) FROM servers"); got != "1" {
+		t.Errorf("servers after upgrade = %s, want 1", got)
+	}
+	if got := queryString(t, conn,
+		"SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = 'idx_activity_log_server_id_id'"); got != "activity_log" {
+		t.Errorf("index table = %q", got)
+	}
+
+	mustExec(t, conn, `INSERT INTO activity_log (action, summary, created_at) VALUES ('a', 's', 'now')`)
+	if got := queryString(t, conn, "SELECT id || '|' || server_id || '|' || actor FROM activity_log"); got != "1||system" {
+		t.Errorf("defaults = %q", got)
+	}
+	// AUTOINCREMENT: the ID of a deleted entry is never handed out again, which
+	// keeps pagination cursors stable.
+	mustExec(t, conn, `DELETE FROM activity_log`)
+	mustExec(t, conn, `INSERT INTO activity_log (action, summary, created_at) VALUES ('a', 's', 'now')`)
+	if got := queryString(t, conn, "SELECT id FROM activity_log"); got != "2" {
+		t.Errorf("id after delete = %s, want 2", got)
 	}
 }
 

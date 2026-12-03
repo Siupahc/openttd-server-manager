@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
@@ -51,6 +52,7 @@ type AdminClient interface {
 	Poll(ctx context.Context, typ admin.UpdateType, extra uint32) error
 	Ping(ctx context.Context, payload uint32) error
 	Rcon(ctx context.Context, command string) ([]admin.RconLine, error)
+	SendChat(ctx context.Context, action admin.NetworkAction, destType admin.DestType, dest uint32, message string) error
 	Close() error
 }
 
@@ -145,6 +147,8 @@ type Options struct {
 	LogCapacity int
 	Timing      Timing
 	AdminDialer AdminDialer // default admin.Connect
+	// Activity receives the activity log; nil records nothing.
+	Activity *activity.Store
 }
 
 // Manager owns the managed servers. All methods are safe for concurrent use.
@@ -159,6 +163,7 @@ type Manager struct {
 	timing      Timing
 	logCapacity int
 	dial        AdminDialer
+	activity    *activity.Store // may be nil
 
 	ctx    context.Context // parent of all background work
 	cancel context.CancelFunc
@@ -215,6 +220,7 @@ func NewManager(opts Options) (*Manager, error) {
 		timing:      opts.Timing.withDefaults(),
 		logCapacity: opts.LogCapacity,
 		dial:        opts.AdminDialer,
+		activity:    opts.Activity,
 		ctx:         ctx,
 		cancel:      cancel,
 		servers:     make(map[string]*instance),
@@ -420,17 +426,23 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 	if err != nil {
 		return ServerView{}, errors.Join(fmt.Errorf("create server: %w", err), os.RemoveAll(dir))
 	}
-	// Holding mu keeps other operations on the new server, and their events,
-	// behind server.created.
+	view := m.register(i)
+	m.logger.Info("server created", "serverId", id, "gamePort", gamePort)
+	m.record(ctx, id, noteFrom(ctx, activity.ActionServerCreated, "Created server "+view.Name))
+	return view, nil
+}
+
+// register adds a new server. Holding its mu keeps other operations on it, and
+// their events, behind server.created.
+func (m *Manager) register(i *instance) ServerView {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	m.mu.Lock()
-	m.servers[id] = i
+	m.servers[i.id] = i
 	m.mu.Unlock()
 	view := i.viewLocked()
 	m.publish(i, events.TypeServerCreated, view)
-	m.logger.Info("server created", "serverId", id, "gamePort", gamePort)
-	return view, nil
+	return view
 }
 
 // LoadExisting loads the persisted servers, all of them stopped. A server whose
@@ -500,7 +512,10 @@ func (m *Manager) Delete(ctx context.Context, id string, force bool) error {
 		if !force {
 			return fmt.Errorf("%w: server %s is running", ErrConflict, id)
 		}
-		if err := m.stopLocked(ctx, i); err != nil && !errors.Is(err, ErrNotRunning) {
+		switch err := m.stopLocked(ctx, i); {
+		case err == nil:
+			m.record(ctx, id, noteFrom(ctx, activity.ActionServerStopped, "Server stopped for its deletion"))
+		case !errors.Is(err, ErrNotRunning):
 			return fmt.Errorf("delete server %s: %w", id, err)
 		}
 	}
@@ -518,9 +533,11 @@ func (m *Manager) Delete(ctx context.Context, id string, force bool) error {
 	m.mu.Lock()
 	delete(m.servers, id)
 	m.mu.Unlock()
+	name := i.rec.Name
 	m.publish(i, events.TypeServerDeleted, DeletedData{ID: id})
 	i.mu.Unlock()
 	m.logger.Info("server deleted", "serverId", id)
+	m.record(ctx, id, noteFrom(ctx, activity.ActionServerDeleted, "Deleted server "+name))
 
 	if err := os.RemoveAll(i.dir); err != nil {
 		return fmt.Errorf("server %s deleted, but its directory could not be removed: %w", id, err)

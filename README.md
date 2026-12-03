@@ -4,7 +4,7 @@
 
 Self-hosted web control panel for deploying and managing OpenTTD dedicated servers from a single Docker container.
 
-> Work in progress — Milestone 1 (v0.1 MVP: auth, multi-server lifecycle, OpenTTD 15.3 Admin Port & live console).
+> Work in progress — Milestone 3 (v0.3: auth, multi-server lifecycle, OpenTTD 15.3 Admin Port, settings & savegames, players & moderation, companies & economy charts, bidirectional chat, persistent activity log).
 
 ## Quick start (Docker)
 

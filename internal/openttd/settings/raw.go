@@ -3,6 +3,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,6 +80,9 @@ func ValidateRawINI(file ConfigFile, content string, current *ini.ServerConfigs)
 		if !slices.Equal(current.Private.RawLines("server_bind_addresses"), parsed.RawLines("server_bind_addresses")) {
 			return nil, fmt.Errorf("%w: [server_bind_addresses] is managed by the server manager and must not be changed or removed", ErrForbiddenConfig)
 		}
+		if err := checkNoLoopbackBan(parsed.RawLines("bans")); err != nil {
+			return nil, err
+		}
 		return parsed, nil
 	}
 	for _, key := range append([]string{"ini_version"}, protectedKeys...) {
@@ -128,6 +132,38 @@ func checkNoBareKey(file ConfigFile, lines []string, key string) error {
 	for i, line := range lines {
 		if strings.TrimPrefix(strings.Trim(line, iniWhitespace), `"`) == key {
 			return fmt.Errorf("%w: %s line %d names %s without a value, which would override it", ErrForbiddenConfig, file, i+1, key)
+		}
+	}
+	return nil
+}
+
+// checkNoLoopbackBan refuses [bans] entries covering 127.0.0.1, because OpenTTD
+// applies its ban list to the local admin port as well.
+func checkNoLoopbackBan(entries []string) error {
+	loopback := netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	for _, raw := range entries {
+		entry := strings.Trim(raw, iniWhitespace)
+		if quoted, ok := strings.CutPrefix(entry, `"`); ok {
+			if key, _, found := strings.Cut(quoted, `"`); found {
+				entry = key
+			} else {
+				entry = quoted
+			}
+		} else if end := strings.IndexAny(entry, "= \t"); end >= 0 {
+			entry = entry[:end]
+		}
+		if prefix, err := netip.ParsePrefix(entry); err == nil {
+			covers := prefix.Contains(loopback)
+			if prefix.Bits() == 0 {
+				covers = prefix.Addr().Unmap() == loopback
+			}
+			if covers {
+				return fmt.Errorf("%w: [bans] entry %q covers 127.0.0.1, which would block the manager's admin connection", ErrForbiddenConfig, entry)
+			}
+			continue
+		}
+		if addr, err := netip.ParseAddr(entry); err == nil && addr.Unmap() == loopback {
+			return fmt.Errorf("%w: [bans] entry %q covers 127.0.0.1, which would block the manager's admin connection", ErrForbiddenConfig, entry)
 		}
 	}
 	return nil

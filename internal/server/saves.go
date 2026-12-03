@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/saves"
@@ -221,6 +222,7 @@ func (m *Manager) SaveNow(ctx context.Context, id, name string) (saves.SaveFile,
 		return saves.SaveFile{}, err
 	}
 	m.publishSaves(i)
+	m.record(ctx, id, noteFrom(ctx, activity.ActionSaveCreated, "Saved the game as "+file.Path))
 	return file, nil
 }
 
@@ -257,6 +259,7 @@ func (m *Manager) UploadSave(ctx context.Context, id, filename string, r io.Read
 		return saves.SaveFile{}, mapSavesErr(err)
 	}
 	m.publishSaves(i)
+	m.record(ctx, id, noteFrom(ctx, activity.ActionSaveUploaded, "Uploaded "+file.Path))
 	return file, nil
 }
 
@@ -310,6 +313,8 @@ func (m *Manager) RenameSave(ctx context.Context, id, savePath, newName string) 
 // DeleteSave removes a savegame. If it was the startup save, there is none
 // afterwards.
 func (m *Manager) DeleteSave(ctx context.Context, id, savePath string) error {
+	var note activityNote
+	defer func() { m.record(ctx, id, note) }() // after cfgMu is released
 	i, release, err := m.lockForChange(ctx, id)
 	if err != nil {
 		return err
@@ -318,6 +323,7 @@ func (m *Manager) DeleteSave(ctx context.Context, id, savePath string) error {
 	if err := i.saves.Delete(savePath); err != nil {
 		return mapSavesErr(err)
 	}
+	note = noteFrom(ctx, activity.ActionSaveDeleted, "Deleted "+savePath)
 	defer m.publishSaves(i)
 	return m.retarget(ctx, i, savePath, "")
 }
@@ -327,6 +333,8 @@ func (m *Manager) DeleteSave(ctx context.Context, id, savePath string) error {
 // port. OpenTTD only finds out later whether the file is intact, and starts a
 // new random map if it is not.
 func (m *Manager) LoadSave(ctx context.Context, id, savePath string) error {
+	var note activityNote
+	defer func() { m.record(ctx, id, note) }() // after cfgMu is released
 	i, release, err := m.lockForChange(ctx, id)
 	if err != nil {
 		return err
@@ -352,6 +360,7 @@ func (m *Manager) LoadSave(ctx context.Context, id, savePath string) error {
 		m.systemLog(i, "Failed to "+err.Error())
 		return err
 	}
+	note = noteFrom(ctx, activity.ActionSaveLoaded, "Loaded "+file.Path)
 	return nil
 }
 

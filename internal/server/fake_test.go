@@ -97,6 +97,35 @@ type fakeAdmin struct {
 	subs     []admin.UpdateType
 	polls    []admin.UpdateType
 	commands []string
+	chats    []fakeChat
+	chatErr  error
+}
+
+// fakeChat is a message sent with SendChat.
+type fakeChat struct {
+	action   admin.NetworkAction
+	destType admin.DestType
+	dest     uint32
+	message  string
+}
+
+func (f *fakeAdmin) SendChat(_ context.Context, action admin.NetworkAction, destType admin.DestType, dest uint32, message string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return admin.ErrClosed
+	}
+	if f.chatErr != nil {
+		return f.chatErr
+	}
+	f.chats = append(f.chats, fakeChat{action, destType, dest, message})
+	return nil
+}
+
+func (f *fakeAdmin) sentChats() []fakeChat {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.chats)
 }
 
 var fakeWelcome = admin.WelcomeInfo{

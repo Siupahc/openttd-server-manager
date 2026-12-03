@@ -113,6 +113,57 @@ type CompanyRemoveEvent struct {
 	Reason    CompanyRemoveReason
 }
 
+// EconomyQuarter is the economic result of one finished quarter.
+type EconomyQuarter struct {
+	CompanyValue int64 `json:"companyValue"`
+	// Performance is the company score, from 0 to 1000.
+	Performance uint16 `json:"performance"`
+	// DeliveredCargo saturates at 65535.
+	DeliveredCargo uint16 `json:"deliveredCargo"`
+}
+
+// CompanyEconomyEvent carries the finances of a company
+// (SERVER_COMPANY_ECONOMY). Amounts are in OpenTTD's base currency (pounds),
+// whatever currency the players have chosen to display.
+type CompanyEconomyEvent struct {
+	CompanyID uint8 `json:"companyId"`
+	// Money is the cash of the company and may be negative.
+	Money int64 `json:"money"`
+	Loan  int64 `json:"loan"`
+	// Income is the balance of all income and expenses of the current year,
+	// negative when the company has spent more than it earned.
+	Income int64 `json:"income"`
+	// DeliveredCargo counts the current quarter and saturates at 65535.
+	DeliveredCargo uint16 `json:"deliveredCargo"`
+	// History holds the last quarter at index 0 and the one before at index 1.
+	// Quarters from before the company existed are zero.
+	History [2]EconomyQuarter `json:"history"`
+}
+
+// VehicleCounts is a number per kind of transport.
+type VehicleCounts struct {
+	Trains uint16 `json:"trains"`
+	Trucks uint16 `json:"trucks"` // OpenTTD lorries
+	Buses  uint16 `json:"buses"`
+	Planes uint16 `json:"planes"`
+	Ships  uint16 `json:"ships"`
+}
+
+// Total returns the sum over all kinds. A station with several facilities is
+// counted once for each of them.
+func (v VehicleCounts) Total() int {
+	return int(v.Trains) + int(v.Trucks) + int(v.Buses) + int(v.Planes) + int(v.Ships)
+}
+
+// CompanyStatsEvent carries the vehicle and station counts of a company
+// (SERVER_COMPANY_STATS).
+type CompanyStatsEvent struct {
+	CompanyID uint8         `json:"companyId"`
+	Vehicles  VehicleCounts `json:"vehicles"`
+	// Stations counts rail stations, lorry stops, bus stops, airports and docks.
+	Stations VehicleCounts `json:"stations"`
+}
+
 // ConsoleEvent is a line printed on the server console. Origin is "console"
 // or the category of a debug message such as "net". Messages may start with
 // invisible Unicode direction marks such as U+200E.
@@ -152,23 +203,25 @@ type DisconnectEvent struct {
 	Err error
 }
 
-func (WelcomeEvent) adminEvent()       {}
-func (DateEvent) adminEvent()          {}
-func (ClientJoinEvent) adminEvent()    {}
-func (ClientInfoEvent) adminEvent()    {}
-func (ClientUpdateEvent) adminEvent()  {}
-func (ClientQuitEvent) adminEvent()    {}
-func (ClientErrorEvent) adminEvent()   {}
-func (CompanyNewEvent) adminEvent()    {}
-func (CompanyInfoEvent) adminEvent()   {}
-func (CompanyUpdateEvent) adminEvent() {}
-func (CompanyRemoveEvent) adminEvent() {}
-func (ConsoleEvent) adminEvent()       {}
-func (ChatEvent) adminEvent()          {}
-func (NewGameEvent) adminEvent()       {}
-func (ShutdownEvent) adminEvent()      {}
-func (ErrorEvent) adminEvent()         {}
-func (DisconnectEvent) adminEvent()    {}
+func (WelcomeEvent) adminEvent()        {}
+func (DateEvent) adminEvent()           {}
+func (ClientJoinEvent) adminEvent()     {}
+func (ClientInfoEvent) adminEvent()     {}
+func (ClientUpdateEvent) adminEvent()   {}
+func (ClientQuitEvent) adminEvent()     {}
+func (ClientErrorEvent) adminEvent()    {}
+func (CompanyNewEvent) adminEvent()     {}
+func (CompanyInfoEvent) adminEvent()    {}
+func (CompanyUpdateEvent) adminEvent()  {}
+func (CompanyRemoveEvent) adminEvent()  {}
+func (CompanyEconomyEvent) adminEvent() {}
+func (CompanyStatsEvent) adminEvent()   {}
+func (ConsoleEvent) adminEvent()        {}
+func (ChatEvent) adminEvent()           {}
+func (NewGameEvent) adminEvent()        {}
+func (ShutdownEvent) adminEvent()       {}
+func (ErrorEvent) adminEvent()          {}
+func (DisconnectEvent) adminEvent()     {}
 
 // DateToTime converts an OpenTTD calendar date, the number of days since
 // 1 January of year 0 in the proleptic Gregorian calendar, to midnight UTC.

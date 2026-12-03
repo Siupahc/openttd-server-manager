@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/api"
 	"openttd-server-manager/internal/auth"
 	"openttd-server-manager/internal/config"
@@ -103,7 +104,12 @@ func run(ctx context.Context) (err error) {
 		pruning.Wait()
 	}()
 
-	manager, err := server.NewManager(server.Options{Config: cfg, DB: conn, Bus: bus, Logger: logger})
+	activityStore, err := activity.NewStore(conn, activity.Options{Logger: logger})
+	if err != nil {
+		return fmt.Errorf("create activity store: %w", err)
+	}
+
+	manager, err := server.NewManager(server.Options{Config: cfg, DB: conn, Bus: bus, Logger: logger, Activity: activityStore})
 	if err != nil {
 		return fmt.Errorf("create server manager: %w", err)
 	}
@@ -115,10 +121,12 @@ func run(ctx context.Context) (err error) {
 		Bus:      bus,
 		Snapshot: manager,
 		Commands: &commandAdapter{runner: manager, logger: logger},
+		Chat:     &chatAdapter{manager: manager, logger: logger},
 		Version:  build,
 		Logger:   logger,
 
 		SessionExtractor: webSocketSession,
+		ActorExtractor:   webSocketActor,
 	})
 	if err != nil {
 		return fmt.Errorf("create websocket hub: %w", err)
@@ -247,6 +255,15 @@ func webSocketSession(r *http.Request) (sessionID string, expiresAt time.Time) {
 	return session.TokenHash, session.ExpiresAt
 }
 
+// webSocketActor names the user who opened a WebSocket connection.
+func webSocketActor(r *http.Request) string {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		return ""
+	}
+	return user.Username
+}
+
 // commandAdapter runs the console commands of WebSocket clients on the server
 // manager.
 type commandAdapter struct {
@@ -261,7 +278,7 @@ var _ ws.CommandHandler = (*commandAdapter)(nil)
 func (a *commandAdapter) ExecuteConsoleCommand(ctx context.Context, serverID, command string) ([]ws.RconLine, error) {
 	output, err := a.runner.RunCommand(ctx, serverID, command)
 	if err != nil {
-		return nil, a.publicError(serverID, err)
+		return nil, publicError(a.logger, consoleCommandFailure, serverID, err)
 	}
 	lines := make([]ws.RconLine, 0, len(output))
 	for _, line := range output {
@@ -270,17 +287,66 @@ func (a *commandAdapter) ExecuteConsoleCommand(ctx context.Context, serverID, co
 	return lines, nil
 }
 
-func (a *commandAdapter) publicError(serverID string, err error) error {
+// chatAdapter sends the chat messages of WebSocket clients through the server
+// manager.
+type chatAdapter struct {
+	manager api.ServerService
+	logger  *slog.Logger
+}
+
+var _ ws.ChatHandler = (*chatAdapter)(nil)
+
+// SendChat implements ws.ChatHandler. The returned errors are shown to clients,
+// so internal details are only logged.
+func (a *chatAdapter) SendChat(ctx context.Context, serverID, actor string, req ws.ChatRequest) error {
+	if actor != "" {
+		ctx = server.WithActor(ctx, actor)
+	}
+	_, err := a.manager.SendChat(ctx, serverID, server.SendChatRequest{
+		Scope:    req.Scope,
+		TargetID: req.TargetID,
+		Message:  req.Message,
+	})
+	if err != nil {
+		return publicError(a.logger, chatFailure, serverID, err)
+	}
+	return nil
+}
+
+// failure words the errors of one kind of WebSocket request.
+type failure struct {
+	timedOut, cancelled, failed string // shown to clients
+	operation                   string // logged
+}
+
+var (
+	consoleCommandFailure = failure{
+		timedOut:  "command timed out; it may still be executed",
+		cancelled: "command cancelled",
+		failed:    "command failed",
+		operation: "run console command",
+	}
+	chatFailure = failure{
+		timedOut:  "chat message timed out; it may still be delivered",
+		cancelled: "chat message cancelled",
+		failed:    "chat message failed",
+		operation: "send chat message",
+	}
+)
+
+// publicError turns an error of the server manager into one that can be shown to
+// a WebSocket client. Internal errors are logged and replaced.
+func publicError(logger *slog.Logger, f failure, serverID string, err error) error {
 	_, code, message := api.DescribeServerError(err)
 	if code != api.CodeInternal {
 		return errors.New(message)
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return errors.New("command timed out; it may still be executed")
+		return errors.New(f.timedOut)
 	case errors.Is(err, context.Canceled):
-		return errors.New("command cancelled")
+		return errors.New(f.cancelled)
 	}
-	a.logger.Error("run console command", "serverId", serverID, "error", err)
-	return errors.New("command failed")
+	logger.Error(f.operation, "serverId", serverID, "error", err)
+	return errors.New(f.failed)
 }

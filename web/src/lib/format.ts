@@ -61,6 +61,44 @@ export function formatBytes(bytes: number): string {
   return `${text} ${units[exponent]}`;
 }
 
+const integerFormat = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 });
+
+export function formatNumber(value: number): string {
+  return integerFormat.format(value);
+}
+
+/** An amount in OpenTTD's base currency, such as `£1,250,000` or `-£45,000`. */
+export function formatCurrency(amount: number): string {
+  const rounded = Math.round(amount);
+  return `${rounded < 0 ? '-' : ''}£${integerFormat.format(Math.abs(rounded))}`;
+}
+
+/** The short form for chart ticks and tight spots: `£1.2M`, `£450k`. */
+export function formatCurrencyCompact(amount: number): string {
+  const units = ['', 'k', 'M', 'B', 'T'];
+  let value = Math.abs(amount);
+  let unit = 0;
+  // 999,950 would round to "1000k", so it already counts as the next unit.
+  while (value >= 999.95 && unit < units.length - 1) {
+    value /= 1_000;
+    unit += 1;
+  }
+  const digits = unit === 0 || value >= 99.95 ? 0 : 1;
+  const text = String(Number(value.toFixed(digits)));
+  return `${amount < 0 && Number(text) !== 0 ? '-' : ''}£${text}${units[unit]}`;
+}
+
+/** `just now`, `5m ago`, `3h ago`, then the full date. */
+export function formatRelative(value: string, nowMs: number): string {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return value;
+  const seconds = Math.floor((nowMs - time) / 1_000);
+  if (seconds < 45) return 'just now';
+  if (seconds < 3_600) return `${Math.max(1, Math.floor(seconds / 60))}m ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)}h ago`;
+  return formatDateTime(value);
+}
+
 export function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
