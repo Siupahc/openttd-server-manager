@@ -23,6 +23,7 @@ import (
 	"openttd-server-manager/internal/newgrf"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/ini"
+	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
 )
@@ -155,6 +156,9 @@ type Options struct {
 	// the operations that need them fail.
 	NewGRFs *newgrf.Store
 	Backups *backup.Store
+	// Versions manages the downloaded OpenTTD releases servers can be pinned
+	// to. Without it no version can be pinned.
+	Versions *versions.Manager
 }
 
 // Manager owns the managed servers. All methods are safe for concurrent use.
@@ -169,9 +173,14 @@ type Manager struct {
 	timing      Timing
 	logCapacity int
 	dial        AdminDialer
-	activity    *activity.Store // may be nil
-	newgrfs     *newgrf.Store   // may be nil
-	backups     *backup.Store   // may be nil
+	activity    *activity.Store   // may be nil
+	newgrfs     *newgrf.Store     // may be nil
+	backups     *backup.Store     // may be nil
+	versions    *versions.Manager // may be nil
+
+	// versionMu keeps servers from being pinned to a version (read lock) while
+	// it is checked and removed. It is taken before the locks of instances.
+	versionMu sync.RWMutex
 
 	// grfMu keeps servers from taking up NewGRFs (read lock) while a library
 	// file is checked and removed. It is taken before the locks of instances.
@@ -235,6 +244,7 @@ func NewManager(opts Options) (*Manager, error) {
 		activity:    opts.Activity,
 		newgrfs:     opts.NewGRFs,
 		backups:     opts.Backups,
+		versions:    opts.Versions,
 		ctx:         ctx,
 		cancel:      cancel,
 		servers:     make(map[string]*instance),
@@ -382,6 +392,14 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 		return ServerView{}, err
 	}
 
+	if req.OpenTTDVersion != "" {
+		m.versionMu.RLock() // until the server using it is registered
+		defer m.versionMu.RUnlock()
+		if err := m.checkVersion(req.OpenTTDVersion); err != nil {
+			return ServerView{}, err
+		}
+	}
+
 	m.createMu.Lock()
 	defer m.createMu.Unlock()
 
@@ -440,7 +458,8 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 		ID: id, Name: req.Name, Description: req.Description,
 		GamePort: gamePort, AdminPort: adminPort,
 		AutoRestart: req.AutoRestart, AutoStart: req.AutoStart,
-		CreatedAt: now, UpdatedAt: now,
+		OpenTTDVersion: req.OpenTTDVersion,
+		CreatedAt:      now, UpdatedAt: now,
 	}
 	i, err := m.newInstance(rec, dir, summarize(configs))
 	if err == nil {

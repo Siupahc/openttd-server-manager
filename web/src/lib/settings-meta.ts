@@ -34,6 +34,7 @@ const RAW_PREFIX = 'raw:';
 /** Readable form of an entry of `pendingRestart`. */
 export function pendingLabel(id: string): string {
   if (id === 'newgrf') return 'NewGRFs';
+  if (id === 'openttd_version') return 'OpenTTD version';
   return id.startsWith(RAW_PREFIX) ? `${id.slice(RAW_PREFIX.length)} (raw edit)` : id;
 }
 

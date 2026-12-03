@@ -152,12 +152,16 @@ func (m *Manager) spawn(ctx context.Context, i *instance, x *execution) (*proces
 	if _, err := os.Stat(mainConfig); err != nil {
 		return nil, "", fmt.Errorf("check %s: %w", ini.MainConfigName, err)
 	}
+	binary, err := m.launchBinary(i, x)
+	if err != nil {
+		return nil, "", err
+	}
 	load, err := m.startupArgs(i)
 	if err != nil {
 		return nil, "", err
 	}
 	runner, err := process.Start(ctx, process.RunConfig{
-		Binary: m.binary,
+		Binary: binary,
 		// -D without an address: [server_bind_addresses] and server_port are
 		// taken from the configuration. -x: never write the configuration back.
 		Args:            append([]string{"-D", "-c", mainConfig, "-x"}, load...),

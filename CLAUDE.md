@@ -24,7 +24,8 @@ internal/
   activity/             # Persistent SQLite activity log (Milestone 3+)
   api/                  # HTTP handlers, middleware, SPA static serving
   auth/                 # Authentication & sessions (Milestone 1+)
-  backup/               # Server backup archives, schedules & scheduler (Milestone 4+)
+  backup/               # Server backup archives, restore, schedules & scheduler (Milestone 4+)
+  bananas/              # BaNaNaS online content catalog & downloads (Milestone 5+)
   config/               # App configuration from environment variables
   db/                   # SQLite connection & embedded SQL migrations
   events/               # Typed in-process EventBus (pub/sub)
@@ -33,9 +34,11 @@ internal/
     admin/              # Native Go OpenTTD TCP Admin Port client (Milestone 1+)
     ini/                # INI parser/writer for openttd.cfg & secrets.cfg (Milestone 1+)
     settings/           # Structured OpenTTD settings catalog (Milestone 2+)
+    versions/           # Downloaded OpenTTD releases, pinnable per server (Milestone 5+)
   process/              # os/exec supervisor, log ring buffer, metrics (Milestone 1+)
   saves/                # Savegame (.sav/.scn) management (Milestone 2+)
   server/               # Domain orchestrator (Milestone 1+)
+  updates/              # Manager update check against GitHub Releases (Milestone 5+)
   webhooks/             # Outgoing webhooks: store, formats, dispatcher (Milestone 4+)
   ws/                   # WebSocket Hub, client sessions, topic filtering
 web/
@@ -97,7 +100,7 @@ Standard event types:
 - `snapshot` — `{ "servers": [] }` (full initial state on connect)
 - `pong` — `{ "timestamp": string }`
 - `error` — `{ "code": string, "message": string }`
-- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`, `server.activity`, `server.bans_changed`, `server.backups_changed`, `newgrfs.changed`, `webhooks.changed`
+- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`, `server.activity`, `server.bans_changed`, `server.backups_changed`, `newgrfs.changed`, `webhooks.changed`, `versions.changed`
 
 **Client -> Server**:
 ```json
@@ -139,3 +142,5 @@ Standard client message types: `subscribe`, `unsubscribe`, `ping`, `console.comm
 | `ADMIN_USER` | *(empty)* | Optional bootstrap admin username |
 | `ADMIN_PASSWORD` | *(empty)* | Optional bootstrap admin password |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted for login rate limiting; empty trusts none |
+| `UPDATE_CHECK_REPO` | *(empty)* | GitHub `owner/repo` checked for newer manager releases; empty falls back to the build-time repo (`UPDATE_REPO` Docker build arg) |
+| `DISABLE_UPDATE_CHECK` | *(empty)* | `true` or `1` turns the manager update check off |

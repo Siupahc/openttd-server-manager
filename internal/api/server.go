@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"openttd-server-manager/internal/auth"
+	"openttd-server-manager/internal/bananas"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/server"
+	"openttd-server-manager/internal/updates"
 )
 
 // Version is the build version. Release builds override it with:
@@ -46,6 +48,12 @@ type Options struct {
 	Servers ServerService
 	// Webhooks manages the outgoing webhooks.
 	Webhooks WebhookService
+	// Bananas reaches the online content service. Without it the BaNaNaS routes
+	// answer 503.
+	Bananas *bananas.Client
+	// Updates looks for newer releases of the manager. Without it update checks
+	// are reported as disabled.
+	Updates *updates.Checker
 	// LoginRateLimit limits login attempts; the zero value selects the defaults.
 	LoginRateLimit LoginRateLimit
 	// Version defaults to the package variable Version.
@@ -63,6 +71,8 @@ type Server struct {
 	auth      *auth.Service
 	servers   ServerService
 	webhooks  WebhookService
+	bananas   *bananas.Client  // may be nil
+	updates   *updates.Checker // may be nil
 	logins    *rateLimiter
 	sessions  SessionDisconnector // may be nil
 	// trustedProxies may report client addresses in X-Forwarded-For.
@@ -106,6 +116,8 @@ func New(opts Options) (*Server, error) {
 		auth:      opts.Auth,
 		servers:   opts.Servers,
 		webhooks:  opts.Webhooks,
+		bananas:   opts.Bananas,
+		updates:   opts.Updates,
 		logins:    newRateLimiter(opts.LoginRateLimit),
 		sessions:  opts.SessionDisconnector,
 
@@ -207,6 +219,13 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	protected(http.MethodDelete, "/api/v1/servers/{id}/backups", f(s.handleDeleteBackup))
 	protected(http.MethodPut, "/api/v1/servers/{id}/backups/schedule", f(s.handlePutBackupSchedule))
 	protected(http.MethodGet, "/api/v1/servers/{id}/backups/download", f(s.handleDownloadBackup))
+	protected(http.MethodPost, "/api/v1/servers/{id}/backups/restore", f(s.handleRestoreBackup))
+	protected(http.MethodPost, "/api/v1/system/check-update", f(s.handleCheckUpdate))
+	protected(http.MethodGet, "/api/v1/versions", f(s.handleListVersions))
+	protected(http.MethodPost, versionInstallPath, f(s.handleInstallVersion))
+	protected(http.MethodDelete, versionPath, f(s.handleDeleteVersion))
+	protected(http.MethodGet, "/api/v1/bananas", f(s.handleSearchBananas))
+	protected(http.MethodPost, "/api/v1/bananas/install", f(s.handleInstallBananas))
 	protected(http.MethodGet, "/api/v1/webhooks", f(s.handleListWebhooks))
 	protected(http.MethodPost, "/api/v1/webhooks", f(s.handleCreateWebhook))
 	protected(http.MethodPatch, "/api/v1/webhooks/{id}", f(s.handleUpdateWebhook))
@@ -215,9 +234,24 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 
 	for pattern, methods := range allowed {
 		allow := strings.Join(methods, ", ")
-		mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) {
-			methodNotAllowed(w, allow)
-		})
+		switch pattern {
+		case versionInstallPath:
+			// A pattern without method would conflict with DELETE versionPath,
+			// whose handlers answer for this path instead.
+		case versionPath:
+			install := strings.Join(allowed[versionInstallPath], ", ")
+			mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+				if r.PathValue("version") == versionInstallName {
+					methodNotAllowed(w, install)
+					return
+				}
+				methodNotAllowed(w, allow)
+			})
+		default:
+			mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) {
+				methodNotAllowed(w, allow)
+			})
+		}
 	}
 }
 

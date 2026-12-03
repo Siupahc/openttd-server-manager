@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/backup"
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/openttd/ini"
 )
 
 // errNoBackups is returned if the manager was built without a backup store.
@@ -32,6 +34,7 @@ func mapBackupErr(err error) error {
 		{backup.ErrNotFound, ErrNotFound},
 		{backup.ErrInvalidInput, ErrInvalidInput},
 		{backup.ErrInvalidName, ErrInvalidInput},
+		{backup.ErrInvalidArchive, ErrInvalidInput},
 	} {
 		if errors.Is(err, mapping.from) {
 			return fmt.Errorf("%w: %w", mapping.to, err)
@@ -189,4 +192,96 @@ func (m *Manager) DeleteBackup(ctx context.Context, id, name string) error {
 	m.record(ctx, id, noteFrom(ctx, activity.ActionBackupDeleted, "Deleted backup "+name))
 	m.publishBackups(ctx, i)
 	return nil
+}
+
+// RestoreBackupResult describes a restored backup.
+type RestoreBackupResult struct {
+	BackupName    string     `json:"backupName"`
+	RestoredFiles []string   `json:"restoredFiles"` // never nil
+	Server        ServerView `json:"server"`
+}
+
+// RestoreBackup replaces the configuration, savegames, scenarios and NewGRFs of
+// an inactive server with those of a backup. secrets.cfg, the ports and the
+// other settings owned by the manager are kept.
+func (m *Manager) RestoreBackup(ctx context.Context, id, name string) (RestoreBackupResult, error) {
+	if _, err := m.backupTarget(id); err != nil {
+		return RestoreBackupResult{}, err
+	}
+	i, result, err := m.restore(ctx, id, name)
+	if err != nil {
+		return RestoreBackupResult{}, err
+	}
+	m.record(ctx, id, noteFrom(ctx, activity.ActionBackupRestored, "Restored backup "+name))
+	m.publishBackups(ctx, i)
+	return result, nil
+}
+
+// restore does the work of RestoreBackup that needs the locks of the server.
+func (m *Manager) restore(ctx context.Context, id, name string) (*instance, RestoreBackupResult, error) {
+	// A restore changes which NewGRFs the server needs.
+	m.grfMu.RLock()
+	defer m.grfMu.RUnlock()
+	// op keeps the server from being started meanwhile.
+	i, releaseOp, err := m.acquire(id)
+	if err != nil {
+		return nil, RestoreBackupResult{}, err
+	}
+	defer releaseOp()
+	_, release, err := m.lockForChange(ctx, id)
+	if err != nil {
+		return nil, RestoreBackupResult{}, err
+	}
+	defer release()
+
+	i.mu.Lock()
+	active := i.state.active()
+	i.mu.Unlock()
+	if active {
+		return nil, RestoreBackupResult{}, fmt.Errorf("%w: stop the server before restoring a backup", ErrConflict)
+	}
+	restored, err := m.backups.Restore(ctx, id, name, i.dir)
+	if err != nil {
+		return nil, RestoreBackupResult{}, mapBackupErr(err)
+	}
+	m.adoptRestored(ctx, i)
+	view := m.publishConfig(i)
+	m.publishSaves(i)
+	return i, RestoreBackupResult{
+		BackupName:    restored.BackupName,
+		RestoredFiles: restored.RestoredFiles,
+		Server:        view,
+	}, nil
+}
+
+// adoptRestored reloads what the manager knows from restored configuration
+// files. The files are in place already, so failures are only reported. The
+// caller holds i.cfgMu.
+func (m *Manager) adoptRestored(ctx context.Context, i *instance) {
+	configs, err := loadConfigs(i.dir)
+	if err != nil {
+		m.logger.Error("read restored configuration", "serverId", i.id, "error", err)
+		i.mu.Lock()
+		defer i.mu.Unlock()
+		i.live.pending = nil
+		i.lastError = "read configuration: " + err.Error()
+		return
+	}
+	rec := i.record()
+	// As with a hand-edited private.cfg, its server name wins.
+	if value, _ := configs.Private.Get("network", "server_name"); ini.Unquote(value) != "" {
+		rec.Name = ini.Unquote(value)
+	}
+	rec.UpdatedAt = time.Now().UTC()
+	if err := m.commit(ctx, i, nil, nil, &rec); err != nil {
+		m.logger.Warn("save restored server", "serverId", i.id, "error", err)
+	}
+	summary := summarize(configs)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.config = summary
+	i.live.pending = nil
+	if i.state == StateStopped {
+		i.lastError = ""
+	}
 }

@@ -21,6 +21,7 @@
 //	server.bans_changed     BansChangedData
 //	server.backups_changed  BackupsChangedData
 //	newgrfs.changed         NewGRFsChangedData (no server ID)
+//	versions.changed        VersionsChangedData (no server ID)
 //
 // Log entry and chat message IDs increase per server (not across manager
 // restarts), so a client can merge the histories returned by Manager.Logs and
@@ -132,11 +133,15 @@ type ServerView struct {
 	StartupSave string `json:"startupSave"`
 	// LoadLatestAutosave loads the newest autosave on start, falling back to
 	// StartupSave while there is none.
-	LoadLatestAutosave bool          `json:"loadLatestAutosave"`
-	CreatedAt          time.Time     `json:"createdAt"`
-	UpdatedAt          time.Time     `json:"updatedAt"`
-	Config             ConfigSummary `json:"config"`
-	Runtime            RuntimeState  `json:"runtime"`
+	LoadLatestAutosave bool `json:"loadLatestAutosave"`
+	// OpenTTDVersion is the downloaded release the server runs; empty selects
+	// the default binary of the manager. RuntimeState.OpenTTDVersion is what the
+	// running process reports.
+	OpenTTDVersion string        `json:"openttdVersion"`
+	CreatedAt      time.Time     `json:"createdAt"`
+	UpdatedAt      time.Time     `json:"updatedAt"`
+	Config         ConfigSummary `json:"config"`
+	Runtime        RuntimeState  `json:"runtime"`
 }
 
 // CreateRequest describes a new server. Zero values of optional fields select
@@ -158,6 +163,7 @@ type CreateRequest struct {
 	Landscape        string `json:"landscape"`
 	StartingYear     int    `json:"startingYear"`
 	Autosave         string `json:"autosave"`
+	OpenTTDVersion   string `json:"openttdVersion"` // empty: the default binary
 }
 
 // LogValue implements slog.LogValuer and keeps the passwords out of logs.

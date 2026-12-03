@@ -14,6 +14,7 @@
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
   import { toasts } from '../lib/toasts.svelte';
+  import { defaultVersionLabel, versionsResource } from '../lib/versions.svelte';
 
   type Field =
     | 'name'
@@ -24,7 +25,8 @@
     | 'maxClients'
     | 'maxCompanies'
     | 'minActiveClients'
-    | 'startingYear';
+    | 'startingYear'
+    | 'openttdVersion';
 
   // OpenTTD silently truncates longer strings, so the limits are in bytes.
   const NAME_BYTES = 79;
@@ -48,6 +50,15 @@
   let autosave = $state('monthly');
   let autoStart = $state(false);
   let autoRestart = $state(true);
+  /** Empty runs the default system binary. */
+  let openttdVersion = $state('');
+
+  const versions = versionsResource();
+  const installed = $derived(versions.data?.installed ?? []);
+  /** The selected version was deleted while the form was open. */
+  const versionGone = $derived(
+    openttdVersion !== '' && !installed.some((entry) => entry.version === openttdVersion),
+  );
 
   let submitting = $state(false);
   let submitted = $state(false);
@@ -55,7 +66,10 @@
   let failureBox = $state<HTMLDivElement>();
   let touched = $state<Partial<Record<Field, boolean>>>({});
 
-  onMount(() => system.load());
+  onMount(() => {
+    system.load();
+    return versions.start();
+  });
 
   const portRange = $derived(system.info?.portRange ?? null);
   const portHint = $derived.by(() => {
@@ -101,6 +115,7 @@
       maxCompanies: checkInteger(maxCompanies, 1, 15),
       minActiveClients: checkInteger(minActiveClients, 0, 255),
       startingYear: checkInteger(startingYear, 1, 5_000_000),
+      openttdVersion: versionGone ? 'This version is not installed any more.' : undefined,
     };
     return Object.fromEntries(Object.entries(all).filter(([, message]) => message !== undefined));
   });
@@ -152,6 +167,7 @@
         autosave,
         autoStart,
         autoRestart,
+        openttdVersion: openttdVersion || undefined,
       });
       servers.upsert(server, since);
       toasts.success('Server created', server.name);
@@ -211,6 +227,32 @@
           {/each}
         </select>
       </FormField>
+
+      <div class="min-w-0 sm:col-span-2">
+        <FormField
+          id="openttdVersion"
+          label="OpenTTD version"
+          hint={versions.error
+            ? `Could not list the installed versions: ${versions.error}`
+            : versions.data === null
+              ? 'Loading the installed versions…'
+              : undefined}
+          error={errors.openttdVersion}
+        >
+          <select {...control('openttdVersion')} class="input" bind:value={openttdVersion}>
+            <option value="">{defaultVersionLabel(versions.data)}</option>
+            {#each installed as entry (entry.version)}
+              <option value={entry.version}>{entry.version}</option>
+            {/each}
+            {#if versionGone}
+              <option value={openttdVersion}>{openttdVersion} (not installed)</option>
+            {/if}
+          </select>
+        </FormField>
+        <a href="/system" use:link class="text-xs text-emerald-300 underline underline-offset-2">
+          Install more versions
+        </a>
+      </div>
 
       <FormField
         id="serverPassword"

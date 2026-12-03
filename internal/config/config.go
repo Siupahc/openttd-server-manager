@@ -41,6 +41,11 @@ type Config struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
 	// believed (TRUSTED_PROXIES). Empty means that none is.
 	TrustedProxies []netip.Prefix
+	// UpdateCheckRepo is the GitHub "owner/repo" checked for newer releases of
+	// the manager (UPDATE_CHECK_REPO). Empty falls back to the build-time repo.
+	UpdateCheckRepo string
+	// DisableUpdateCheck turns off the manager update check when true.
+	DisableUpdateCheck bool
 }
 
 // Load reads the configuration from the process environment and validates it.
@@ -85,8 +90,10 @@ func load(getenv func(string) string) (Config, error) {
 		LogLevel:       strings.ToLower(str("LOG_LEVEL", DefaultLogLevel)),
 		AdminUser:      str("ADMIN_USER", ""),
 		// Passwords are taken verbatim: surrounding spaces may be intentional.
-		AdminPassword:  getenv("ADMIN_PASSWORD"),
-		TrustedProxies: trustedProxies,
+		AdminPassword:      getenv("ADMIN_PASSWORD"),
+		TrustedProxies:     trustedProxies,
+		UpdateCheckRepo:    str("UPDATE_CHECK_REPO", ""),
+		DisableUpdateCheck: strings.EqualFold(str("DISABLE_UPDATE_CHECK", ""), "true") || str("DISABLE_UPDATE_CHECK", "") == "1",
 	}
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("parse config: %w", errors.Join(errs...))
@@ -238,6 +245,11 @@ func (c Config) NewGRFsDir() string {
 	return filepath.Join(c.SharedDir(), "newgrf")
 }
 
+// VersionsDir holds downloaded OpenTTD release binaries.
+func (c Config) VersionsDir() string {
+	return filepath.Join(c.SharedDir(), "openttd")
+}
+
 // BackupsDir holds per-server backup archives.
 func (c Config) BackupsDir() string {
 	return filepath.Join(c.DataDir, "backups")
@@ -245,7 +257,7 @@ func (c Config) BackupsDir() string {
 
 // EnsureDirs creates the data directory layout if it does not exist yet.
 func (c Config) EnsureDirs() error {
-	for _, dir := range []string{c.DataDir, c.ServersDir(), c.SharedDir(), c.NewGRFsDir(), c.BackupsDir()} {
+	for _, dir := range []string{c.DataDir, c.ServersDir(), c.SharedDir(), c.NewGRFsDir(), c.VersionsDir(), c.BackupsDir()} {
 		if err := os.MkdirAll(dir, dirPerm); err != nil {
 			return fmt.Errorf("create directory %q: %w", dir, err)
 		}

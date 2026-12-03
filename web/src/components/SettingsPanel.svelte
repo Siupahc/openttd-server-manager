@@ -3,6 +3,7 @@
   import GuidedSettings from './GuidedSettings.svelte';
   import PillGroup from './PillGroup.svelte';
   import RawConfigEditor from './RawConfigEditor.svelte';
+  import ServerVersionCard from './ServerVersionCard.svelte';
 
   /** The parent recreates this component when the server id changes. */
   let { server }: { server: ServerView } = $props();
@@ -19,6 +20,7 @@
   let rawOpened = $state(false);
   let guidedDirty = $state(false);
   let rawDirty = $state(false);
+  let versionDirty = $state(false);
 
   function select(next: Mode): void {
     mode = next;
@@ -28,11 +30,13 @@
 
 <svelte:window
   onbeforeunload={(event) => {
-    if (guidedDirty || rawDirty) event.preventDefault();
+    if (guidedDirty || rawDirty || versionDirty) event.preventDefault();
   }}
 />
 
 <div class="space-y-4">
+  <ServerVersionCard {server} ondirty={(dirty) => (versionDirty = dirty)} />
+
   <PillGroup label="Editing mode" variant="segmented" options={MODES} value={mode} onselect={select} />
 
   <div hidden={mode !== 'guided'}>

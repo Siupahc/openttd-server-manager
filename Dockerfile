@@ -27,6 +27,7 @@ RUN npm run build
 FROM --platform=$BUILDPLATFORM golang:1.25-bookworm AS backend
 ARG TARGETARCH
 ARG APP_VERSION=0.1.0-dev
+ARG UPDATE_REPO=""
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -35,7 +36,7 @@ COPY internal/ ./internal/
 COPY web/embed.go ./web/embed.go
 COPY --from=frontend /src/web/dist/ ./web/dist/
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION}" \
+    go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION} -X main.defaultUpdateRepo=${UPDATE_REPO}" \
     -o /out/openttd-manager ./cmd/server
 
 # ---- openttd-assets ---------------------------------------------------------

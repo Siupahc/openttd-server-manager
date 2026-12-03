@@ -118,6 +118,9 @@ type execution struct {
 	// callback; the runner orders the two.
 	lastStderr string
 
+	// release is the pinned version the process was launched with, empty for
+	// the default binary. Guarded by instance.mu.
+	release       string
 	client        AdminClient // guarded by instance.mu
 	stopRequested bool        // guarded by instance.mu
 }
@@ -255,6 +258,7 @@ func (i *instance) viewLocked() ServerView {
 		AutoStart:          i.rec.AutoStart,
 		StartupSave:        i.rec.StartupSave,
 		LoadLatestAutosave: i.rec.LoadLatestAutosave,
+		OpenTTDVersion:     i.rec.OpenTTDVersion,
 		CreatedAt:          i.rec.CreatedAt,
 		UpdatedAt:          i.rec.UpdatedAt,
 		Config:             i.config,

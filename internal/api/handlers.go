@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"openttd-server-manager/internal/updates"
 )
 
 // HealthResponse is the body of GET /api/health.
@@ -36,6 +39,8 @@ type SystemInfo struct {
 	DataDir          string    `json:"dataDir"`
 	PortRange        PortRange `json:"portRange"`
 	UptimeSeconds    int64     `json:"uptimeSeconds"`
+	// Update tells whether a newer release of the manager exists.
+	Update updates.Status `json:"update"`
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -55,7 +60,25 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		DataDir:          s.cfg.DataDir,
 		PortRange:        PortRange{Start: s.cfg.PortRangeStart, End: s.cfg.PortRangeEnd},
 		UptimeSeconds:    int64(time.Since(s.startedAt) / time.Second),
+		Update:           s.updateStatus(r.Context()),
 	})
+}
+
+// updateStatus returns the last known outcome of the update check, checking if
+// that is stale.
+func (s *Server) updateStatus(ctx context.Context) updates.Status {
+	if s.updates == nil {
+		return updates.Status{CurrentVersion: s.version}
+	}
+	return s.updates.Status(ctx)
+}
+
+func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
+	if s.updates == nil {
+		WriteJSON(w, http.StatusOK, s.updateStatus(r.Context()))
+		return
+	}
+	WriteJSON(w, http.StatusOK, s.updates.CheckNow(r.Context()))
 }
 
 const (
@@ -108,6 +131,20 @@ func (p *openttdProbe) check(ctx context.Context) (available bool, version strin
 	}
 	p.key, p.version = id, version
 	return true, version
+}
+
+// ProbeOpenTTDVersion runs the OpenTTD binary bin and returns its release, such
+// as "15.3".
+func ProbeOpenTTDVersion(ctx context.Context, bin string) (string, error) {
+	path, err := exec.LookPath(bin)
+	if err != nil {
+		return "", fmt.Errorf("find openttd binary: %w", err)
+	}
+	line, err := readVersion(ctx, path)
+	if err != nil {
+		return "", fmt.Errorf("read openttd version: %w", err)
+	}
+	return strings.TrimPrefix(line, "OpenTTD "), nil
 }
 
 // readVersion runs "<path> -h" and extracts the version line. The output is

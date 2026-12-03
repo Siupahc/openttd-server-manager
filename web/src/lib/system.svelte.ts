@@ -2,7 +2,7 @@
  * Shared cache of `GET /api/v1/system/info`. It is fetched on demand and
  * refreshed when the WebSocket reports that the backend came back; never polled.
  */
-import { ApiError, getSystemInfo, type SystemInfo } from './api';
+import { ApiError, checkForUpdate, getSystemInfo, type SystemInfo, type UpdateStatus } from './api';
 import { ws } from './ws.svelte';
 
 class SystemStore {
@@ -64,6 +64,18 @@ class SystemStore {
     } finally {
       if (generation === this.#generation) this.#loading = false;
     }
+  }
+
+  /**
+   * Asks the manager to look for a newer release now. Rejects with the
+   * {@link ApiError} of the request.
+   */
+  async checkUpdate(): Promise<UpdateStatus> {
+    const update = await checkForUpdate();
+    if (this.#info) this.#info = { ...this.#info, update };
+    // A request in flight may predate the check: ask again.
+    if (this.#loading || !this.#info) void this.refresh();
+    return update;
   }
 
   /**

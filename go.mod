@@ -7,6 +7,7 @@ ignore ./web/node_modules
 
 require (
 	github.com/coder/websocket v1.8.15
+	github.com/ulikunitz/xz v0.5.18
 	golang.org/x/crypto v0.49.0
 	modernc.org/sqlite v1.59.0
 )

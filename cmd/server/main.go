@@ -19,11 +19,14 @@ import (
 	"openttd-server-manager/internal/api"
 	"openttd-server-manager/internal/auth"
 	"openttd-server-manager/internal/backup"
+	"openttd-server-manager/internal/bananas"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/db"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/newgrf"
+	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/server"
+	"openttd-server-manager/internal/updates"
 	"openttd-server-manager/internal/webhooks"
 	"openttd-server-manager/internal/ws"
 	"openttd-server-manager/web"
@@ -31,6 +34,11 @@ import (
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version string
+
+// defaultUpdateRepo is the GitHub "owner/repo" checked for newer releases
+// unless UPDATE_CHECK_REPO names another. It is set at build time with
+// -ldflags "-X main.defaultUpdateRepo=...".
+var defaultUpdateRepo string
 
 const (
 	readHeaderTimeout = 10 * time.Second
@@ -133,9 +141,18 @@ func run(ctx context.Context) (err error) {
 		return fmt.Errorf("create webhook store: %w", err)
 	}
 
+	versionManager, err := versions.NewManager(versions.Options{
+		Dir:            cfg.VersionsDir(),
+		DefaultVersion: defaultOpenTTDVersion(ctx, cfg.OpenTTDBin, logger),
+		Logger:         logger,
+	})
+	if err != nil {
+		return fmt.Errorf("create openttd version manager: %w", err)
+	}
+
 	manager, err := server.NewManager(server.Options{
 		Config: cfg, DB: conn, Bus: bus, Logger: logger, Activity: activityStore,
-		NewGRFs: grfStore, Backups: backupStore,
+		NewGRFs: grfStore, Backups: backupStore, Versions: versionManager,
 	})
 	if err != nil {
 		return fmt.Errorf("create server manager: %w", err)
@@ -179,8 +196,15 @@ func run(ctx context.Context) (err error) {
 		Auth:      authSvc,
 		Servers:   manager,
 		Webhooks:  &webhookService{Store: webhookStore, dispatcher: dispatcher, bus: bus},
-		Version:   build,
-		Logger:    logger,
+		Bananas:   bananas.NewClient(bananas.Options{Logger: logger}),
+		Updates: updates.NewChecker(updates.Options{
+			CurrentVersion: build,
+			Repo:           cmp.Or(cfg.UpdateCheckRepo, defaultUpdateRepo),
+			Disabled:       cfg.DisableUpdateCheck,
+			Logger:         logger,
+		}),
+		Version: build,
+		Logger:  logger,
 
 		SessionDisconnector: hub,
 	})
@@ -233,6 +257,16 @@ func run(ctx context.Context) (err error) {
 		}
 		return nil
 	}
+}
+
+// defaultOpenTTDVersion returns the release of the default OpenTTD binary, empty
+// if it cannot be told.
+func defaultOpenTTDVersion(ctx context.Context, bin string, logger *slog.Logger) string {
+	release, err := api.ProbeOpenTTDVersion(ctx, bin)
+	if err != nil {
+		logger.Warn("determine default openttd version", "binary", bin, "error", err)
+	}
+	return release
 }
 
 // shutdown stops the HTTP server, then the WebSocket hub, whose hijacked

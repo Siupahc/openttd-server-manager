@@ -1,5 +1,6 @@
 <script lang="ts">
   import Archive from '@lucide/svelte/icons/archive';
+  import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
   import Download from '@lucide/svelte/icons/download';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -11,6 +12,7 @@
     createBackup,
     deleteBackup,
     getBackups,
+    restoreBackup,
     type BackupsResponse,
     type ServerView,
   } from '../lib/api';
@@ -18,6 +20,8 @@
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes, formatDateTime, formatRelative } from '../lib/format';
   import { LiveResource } from '../lib/live.svelte';
+  import { isActive } from '../lib/server-meta';
+  import { servers } from '../lib/servers.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
   import BackupScheduleCard from './BackupScheduleCard.svelte';
@@ -43,6 +47,12 @@
   let creating = $state(false);
   let deleting = $state<string | null>(null);
   let busy = $state(false);
+  /** The archive whose restoration is being confirmed. */
+  let restoring = $state<string | null>(null);
+  let restoreBusy = $state(false);
+
+  const STOP_FIRST = 'Stop the server before restoring a backup';
+  const active = $derived(isActive(server.runtime.state));
 
   const backups = $derived(
     [...(session.data?.backups ?? [])].sort(
@@ -63,6 +73,25 @@
       if (!isUnauthorized(error)) toasts.error('Could not create the backup', errorMessage(error));
     } finally {
       creating = false;
+    }
+  }
+
+  async function confirmRestore(): Promise<void> {
+    if (restoring === null || restoreBusy || active) return;
+    const name = restoring;
+    restoreBusy = true;
+    const since = servers.mark();
+    try {
+      const result = await restoreBackup(server.id, name);
+      servers.upsert(result.server, since);
+      const count = result.restoredFiles?.length ?? 0;
+      toasts.success('Backup restored', `${count} ${count === 1 ? 'file' : 'files'} restored from ${name}`);
+      session.changed();
+    } catch (error) {
+      if (!isUnauthorized(error)) toasts.error(`Could not restore ${name}`, errorMessage(error));
+    } finally {
+      restoreBusy = false;
+      restoring = null;
     }
   }
 
@@ -156,6 +185,9 @@
         No backup yet.
       </div>
     {:else}
+      {#if active}
+        <p class="border-b border-zinc-800 px-4 py-2 text-xs text-zinc-500 sm:px-5">{STOP_FIRST}.</p>
+      {/if}
       <ul class="divide-y divide-zinc-800/70">
         {#each backups as file (file.name)}
           <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
@@ -177,12 +209,25 @@
                 <Download class="size-3.5" />
                 Download .tar.gz
               </a>
+              <!-- Disabled buttons do not reliably show their own tooltip. -->
+              <span title={active ? STOP_FIRST : 'Restore this backup'}>
+                <button
+                  type="button"
+                  class="btn btn-secondary !px-2.5 !py-1 text-xs"
+                  aria-label="Restore {file.name}"
+                  disabled={active || busy || restoreBusy}
+                  onclick={() => (restoring = file.name)}
+                >
+                  <ArchiveRestore class="size-3.5" />
+                  Restore
+                </button>
+              </span>
               <button
                 type="button"
                 class="btn btn-secondary !px-2 !py-1.5 !text-rose-300"
                 aria-label="Delete {file.name}"
                 title="Delete"
-                disabled={busy}
+                disabled={busy || restoreBusy}
                 onclick={() => (deleting = file.name)}
               >
                 <Trash2 class="size-3.5" />
@@ -206,5 +251,33 @@
     }}
   >
     <p><code class="font-mono break-all text-zinc-200">{deleting}</code> is deleted permanently.</p>
+  </ConfirmModal>
+{/if}
+
+{#if restoring !== null}
+  <ConfirmModal
+    title="Restore this backup?"
+    confirmLabel={restoreBusy ? 'Restoring…' : 'Restore backup'}
+    busy={restoreBusy}
+    confirmDisabled={active}
+    onconfirm={confirmRestore}
+    oncancel={() => {
+      if (!restoreBusy) restoring = null;
+    }}
+  >
+    <p><code class="font-mono break-all text-zinc-200">{restoring}</code> is restored onto this server.</p>
+    <p class="text-amber-300">
+      <strong>Replaces</strong> <code class="font-mono">openttd.cfg</code>,
+      <code class="font-mono">private.cfg</code>, <code class="font-mono">save/</code>,
+      <code class="font-mono">scenario/</code> and <code class="font-mono">newgrf/</code> with the
+      contents of this archive.
+    </p>
+    <p>
+      <strong class="text-zinc-200">Preserves</strong> <code class="font-mono">secrets.cfg</code>
+      (passwords), the allocated ports and the bind addresses.
+    </p>
+    {#if active}
+      <p class="text-rose-300" role="alert">{STOP_FIRST}.</p>
+    {/if}
   </ConfirmModal>
 {/if}

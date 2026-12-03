@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import CreateServer from '../pages/CreateServer.svelte';
   import Dashboard from '../pages/Dashboard.svelte';
   import NewGRFs from '../pages/NewGRFs.svelte';
@@ -7,8 +8,10 @@
   import System from '../pages/System.svelte';
   import Webhooks from '../pages/Webhooks.svelte';
   import { router } from '../lib/router.svelte';
+  import { system } from '../lib/system.svelte';
   import Sidebar from './Sidebar.svelte';
   import Topbar from './Topbar.svelte';
+  import UpdateBanner from './UpdateBanner.svelte';
 
   /** The frame of the signed in application. */
   let { title }: { title: string } = $props();
@@ -34,6 +37,9 @@
       // The preference is only a convenience; ignore unavailable storage.
     }
   }
+
+  // The update status is wanted on every page.
+  onMount(() => system.load());
 
   // Close the mobile drawer on any navigation, including back/forward.
   $effect(() => {
@@ -62,6 +68,8 @@
 >
   <Topbar {title} menuOpen={drawerOpen} onmenu={() => (drawerOpen = true)} />
   <main class="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
+    <UpdateBanner />
+
     {#if router.route.name === 'dashboard'}
       <Dashboard />
     {:else if router.route.name === 'server-create'}

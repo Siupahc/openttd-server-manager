@@ -33,6 +33,9 @@ type UpdateServerRequest struct {
 	// StartupSave is a saves.SaveFile path; empty clears it.
 	StartupSave        *string `json:"startupSave,omitempty"`
 	LoadLatestAutosave *bool   `json:"loadLatestAutosave,omitempty"`
+	// OpenTTDVersion pins an installed release; empty selects the default
+	// binary. An active server only changes when restarted.
+	OpenTTDVersion *string `json:"openttdVersion,omitempty"`
 }
 
 // fields names what the request changes.
@@ -48,6 +51,7 @@ func (r UpdateServerRequest) fields() []string {
 		{"auto start", r.AutoStart != nil},
 		{"startup save", r.StartupSave != nil},
 		{"load latest autosave", r.LoadLatestAutosave != nil},
+		{"OpenTTD version", r.OpenTTDVersion != nil},
 	} {
 		if f.set {
 			names = append(names, f.name)
@@ -262,6 +266,10 @@ func serverName(configs *ini.ServerConfigs) string {
 func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerRequest) (ServerView, error) {
 	var note activityNote
 	defer func() { m.record(ctx, id, note) }() // after cfgMu is released
+	if req.OpenTTDVersion != nil {
+		m.versionMu.RLock() // until the pin is saved
+		defer m.versionMu.RUnlock()
+	}
 	i, release, err := m.lockForChange(ctx, id)
 	if err != nil {
 		return ServerView{}, err
@@ -269,6 +277,7 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 	defer release()
 
 	rec := i.record()
+	previousVersion := rec.OpenTTDVersion
 	var configs, previous *ini.ServerConfigs
 	var changes []settings.Change
 	if req.Name != nil {
@@ -317,12 +326,23 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 			}
 		}
 	}
+	// An unchanged pin is not checked again: a version that went missing must
+	// not block other changes.
+	if req.OpenTTDVersion != nil && *req.OpenTTDVersion != previousVersion {
+		if err := m.checkVersion(*req.OpenTTDVersion); err != nil {
+			return ServerView{}, err
+		}
+		rec.OpenTTDVersion = *req.OpenTTDVersion
+	}
 	rec.UpdatedAt = time.Now().UTC()
 
 	if err := m.commit(ctx, i, configs, previous, &rec); err != nil {
 		return ServerView{}, fmt.Errorf("update server %s: %w", id, err)
 	}
 	m.applyChanges(ctx, i, changes)
+	if rec.OpenTTDVersion != previousVersion {
+		i.markVersionPending()
+	}
 	if changed := req.fields(); len(changed) > 0 {
 		note = noteFrom(ctx, activity.ActionConfigUpdated, "Updated server: "+strings.Join(changed, ", "))
 	}

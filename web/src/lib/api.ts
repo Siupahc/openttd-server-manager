@@ -23,6 +23,21 @@ export interface SystemInfo {
   dataDir: string;
   portRange: { start: number; end: number };
   uptimeSeconds: number;
+  update?: UpdateStatus;
+}
+
+/** Whether a newer release of the manager itself exists. */
+export interface UpdateStatus {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  checkedAt?: string;
+  repo?: string;
+  enabled: boolean;
+  error?: string;
 }
 
 export class ApiError extends Error {
@@ -147,6 +162,16 @@ export function getHealth(options?: RequestOptions): Promise<Health> {
 
 export function getSystemInfo(options?: RequestOptions): Promise<SystemInfo> {
   return apiFetch<SystemInfo>('/api/v1/system/info', options);
+}
+
+/** The manager asks GitHub before answering. */
+const UPDATE_CHECK_TIMEOUT_MS = 30_000;
+
+export function checkForUpdate(): Promise<UpdateStatus> {
+  return apiFetch<UpdateStatus>('/api/v1/system/check-update', {
+    method: 'POST',
+    timeoutMs: UPDATE_CHECK_TIMEOUT_MS,
+  });
 }
 
 // --- Authentication ---------------------------------------------------------
@@ -317,6 +342,8 @@ export interface ServerView {
   startupSave: string;
   /** Resume the newest autosave on start, falling back to `startupSave`. */
   loadLatestAutosave: boolean;
+  /** Pinned OpenTTD version; empty runs the default system binary. */
+  openttdVersion: string;
   createdAt: string;
   updatedAt: string;
   config: ConfigSummary;
@@ -343,6 +370,8 @@ export interface CreateServerRequest {
   landscape?: Landscape;
   startingYear?: number;
   autosave?: string;
+  /** Empty or omitted runs the default system binary. */
+  openttdVersion?: string;
 }
 
 /** One line of a server's terminal history. */
@@ -442,6 +471,8 @@ export interface UpdateServerRequest {
   autoStart?: boolean;
   startupSave?: string;
   loadLatestAutosave?: boolean;
+  /** Empty goes back to the default system binary. */
+  openttdVersion?: string;
 }
 
 /** Renaming may be applied live over the admin port. */
@@ -977,6 +1008,153 @@ export function backupDownloadUrl(id: string, name: string): string {
 export function deleteBackup(id: string, name: string): Promise<void> {
   return apiFetch<void>(serverPath(id, `/backups?name=${encodeURIComponent(name)}`), {
     method: 'DELETE',
+  });
+}
+
+export interface RestoreResult {
+  backupName: string;
+  restoredFiles: string[];
+  server: ServerView;
+}
+
+export function restoreBackup(id: string, name: string): Promise<RestoreResult> {
+  return apiFetch<RestoreResult>(serverPath(id, '/backups/restore'), {
+    method: 'POST',
+    json: { name },
+    timeoutMs: BACKUP_TIMEOUT_MS,
+  });
+}
+
+// --- OpenTTD versions -------------------------------------------------------
+
+export interface InstalledVersion {
+  version: string;
+  sizeBytes: number;
+  installedAt: string;
+}
+
+export type ReleaseChannel = 'stable' | 'testing';
+
+export interface ReleaseInfo {
+  version: string;
+  channel: ReleaseChannel;
+  installed: boolean;
+  installing: boolean;
+  sizeBytes?: number;
+  installedAt?: string;
+}
+
+export interface VersionCatalog {
+  latestStable: string;
+  latestTesting: string;
+  defaultVersion: string;
+  supportedPlatform: boolean;
+  platform: string;
+  installed: InstalledVersion[];
+  available: ReleaseInfo[];
+  /** Version to the servers pinned to it. */
+  usedBy: Record<string, ServerRef[]>;
+  checkedAt?: string;
+  fetchError?: string;
+}
+
+/** The manager may have to reach the release server first. */
+const CATALOG_TIMEOUT_MS = 45_000;
+/** Downloading and unpacking a release. */
+const INSTALL_VERSION_TIMEOUT_MS = 5 * 60_000;
+
+export function getVersions(refresh = false): Promise<VersionCatalog> {
+  return apiFetch<VersionCatalog>(`/api/v1/versions${refresh ? '?refresh=true' : ''}`, {
+    timeoutMs: CATALOG_TIMEOUT_MS,
+  });
+}
+
+export function installVersion(version: string): Promise<InstalledVersion> {
+  return apiFetch<InstalledVersion>('/api/v1/versions/install', {
+    method: 'POST',
+    json: { version },
+    timeoutMs: INSTALL_VERSION_TIMEOUT_MS,
+  });
+}
+
+/** `force` is required while stopped servers are pinned to the version. */
+export function deleteVersion(version: string, force = false): Promise<void> {
+  return apiFetch<void>(
+    `/api/v1/versions/${encodeURIComponent(version)}${force ? '?force=true' : ''}`,
+    { method: 'DELETE', timeoutMs: UPDATE_TIMEOUT_MS },
+  );
+}
+
+// --- BaNaNaS online content -------------------------------------------------
+
+export type BananasContentType = 'newgrf' | 'scenario';
+
+export interface BananasEntry {
+  contentId: number;
+  type: string;
+  /** The GRF ID of a NewGRF. */
+  uniqueId: string;
+  md5: string;
+  name: string;
+  version: string;
+  description: string;
+  /** Written by the content's author: untrusted. */
+  url?: string;
+  fileSize: number;
+  dependencies: number[];
+  tags: string[];
+  installed: boolean;
+}
+
+export interface BananasSearchResult {
+  items: BananasEntry[];
+  total: number;
+  updatedAt: string;
+}
+
+export interface BananasQuery {
+  type: BananasContentType;
+  q?: string;
+  limit: number;
+  offset: number;
+  /** Reloads the catalog from the content service. */
+  refresh?: boolean;
+}
+
+export interface BananasInstallRequest {
+  contentId: number;
+  type?: BananasContentType;
+  includeDependencies?: boolean;
+  serverId?: string;
+}
+
+export interface BananasInstallResult {
+  installed?: LibraryNewGRF[];
+  installedSaves?: SaveFile[];
+  skipped: number;
+}
+
+/** The catalog or the content may have to be downloaded first. */
+const BANANAS_TIMEOUT_MS = 120_000;
+
+export function searchBananas(query: BananasQuery): Promise<BananasSearchResult> {
+  const params = new URLSearchParams({
+    type: query.type,
+    limit: String(query.limit),
+    offset: String(query.offset),
+  });
+  if (query.q) params.set('q', query.q);
+  if (query.refresh) params.set('refresh', 'true');
+  return apiFetch<BananasSearchResult>(`/api/v1/bananas?${params.toString()}`, {
+    timeoutMs: BANANAS_TIMEOUT_MS,
+  });
+}
+
+export function installBananas(request: BananasInstallRequest): Promise<BananasInstallResult> {
+  return apiFetch<BananasInstallResult>('/api/v1/bananas/install', {
+    method: 'POST',
+    json: request,
+    timeoutMs: BANANAS_TIMEOUT_MS,
   });
 }
 

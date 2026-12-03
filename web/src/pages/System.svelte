@@ -8,6 +8,8 @@
   import ConnectionBadge from '../components/ConnectionBadge.svelte';
   import DetailList, { type Detail } from '../components/DetailList.svelte';
   import EventInspector from '../components/EventInspector.svelte';
+  import ManagerUpdateCard from '../components/ManagerUpdateCard.svelte';
+  import OpenTTDVersionsCard from '../components/OpenTTDVersionsCard.svelte';
   import StatusPill from '../components/StatusPill.svelte';
   import { formatClock, formatDateTime, formatDuration, formatLatency, formatVersion } from '../lib/format';
   import { openttdView } from '../lib/status';
@@ -138,6 +140,10 @@
       <DetailList items={connection} />
     </Card>
   </div>
+
+  <ManagerUpdateCard />
+
+  <OpenTTDVersionsCard />
 
   <EventInspector />
 </div>

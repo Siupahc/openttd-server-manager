@@ -66,6 +66,29 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusCreated, file)
 }
 
+// RestoreBackupRequest is the body of POST /api/v1/servers/{id}/backups/restore.
+type RestoreBackupRequest struct {
+	Name string `json:"name"`
+}
+
+func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
+	var req RestoreBackupRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Name == "" {
+		WriteError(w, http.StatusBadRequest, CodeInvalidInput, "field name is required")
+		return
+	}
+	result, err := s.servers.RestoreBackup(r.Context(), r.PathValue("id"), req.Name)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	result.RestoredFiles = nonNil(result.RestoredFiles)
+	WriteJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 	name, ok := requiredQuery(w, r, "name")
 	if !ok {

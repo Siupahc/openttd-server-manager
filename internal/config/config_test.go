@@ -170,7 +170,7 @@ func TestDirsAndEnsureDirs(t *testing.T) {
 			t.Fatalf("EnsureDirs: %v", err)
 		}
 	}
-	for _, dir := range []string{root, cfg.ServersDir(), cfg.SharedDir(), cfg.NewGRFsDir(), cfg.BackupsDir()} {
+	for _, dir := range []string{root, cfg.ServersDir(), cfg.SharedDir(), cfg.NewGRFsDir(), cfg.VersionsDir(), cfg.BackupsDir()} {
 		info, err := os.Stat(dir)
 		if err != nil || !info.IsDir() {
 			t.Errorf("%q is not a directory: %v", dir, err)

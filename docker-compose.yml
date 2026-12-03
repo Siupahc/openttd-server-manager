@@ -42,3 +42,7 @@ services:
       # Optional: bootstrap the first admin account.
       # ADMIN_USER: admin
       # ADMIN_PASSWORD: change-me
+      # Optional: override the GitHub repository ("owner/repo") checked for
+      # newer releases of the manager, or disable update checks completely.
+      # UPDATE_CHECK_REPO: "<owner>/openttd-server-manager"
+      # DISABLE_UPDATE_CHECK: "false"

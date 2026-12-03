@@ -99,6 +99,11 @@ export function formatRelative(value: string, nowMs: number): string {
   return formatDateTime(value);
 }
 
+/** A link taken from third party data, only if it leads to a web page. */
+export function webUrl(url: string | undefined): string | undefined {
+  return url && /^https?:\/\//i.test(url) ? url : undefined;
+}
+
 export function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }

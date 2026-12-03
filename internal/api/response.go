@@ -23,6 +23,8 @@ const (
 	CodeRateLimited        = "RATE_LIMITED"
 	CodeTooLarge           = "PAYLOAD_TOO_LARGE"
 	CodeForbidden          = "FORBIDDEN"
+	CodeUpstream           = "UPSTREAM_ERROR"
+	CodeUnavailable        = "SERVICE_UNAVAILABLE"
 )
 
 // ErrorBody describes a failed request.

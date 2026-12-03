@@ -14,6 +14,7 @@ import (
 	"openttd-server-manager/internal/newgrf"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/settings"
+	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
 	"openttd-server-manager/internal/server"
@@ -68,6 +69,11 @@ type ServerService interface {
 	CreateBackup(ctx context.Context, id string, includeAutosaves bool) (backup.BackupFile, error)
 	OpenBackup(id, name string) (*os.File, backup.BackupFile, error)
 	DeleteBackup(ctx context.Context, id, name string) error
+	RestoreBackup(ctx context.Context, id, name string) (server.RestoreBackupResult, error)
+
+	ListOpenTTDVersions(ctx context.Context, forceRefresh bool) (server.VersionCatalog, error)
+	InstallOpenTTDVersion(ctx context.Context, version string) (versions.InstalledVersion, error)
+	DeleteOpenTTDVersion(ctx context.Context, version string, force bool) error
 }
 
 var _ ServerService = (*server.Manager)(nil)
@@ -115,6 +121,15 @@ func DescribeServerError(err error) (status int, code, message string) {
 	// secrets. Joined validation errors span several lines.
 	detail := func() string { return strings.ReplaceAll(err.Error(), "\n", "; ") }
 	switch {
+	// Both match errors of package server too, and say more.
+	case errors.Is(err, versions.ErrNotFound):
+		return http.StatusNotFound, CodeNotFound, versions.ErrNotFound.Error()
+	case errors.Is(err, versions.ErrChecksumMismatch):
+		return http.StatusBadGateway, CodeUpstream, versions.ErrChecksumMismatch.Error()
+	case errors.Is(err, versions.ErrUnsupportedPlatform):
+		return http.StatusBadRequest, CodeInvalidInput, detail()
+	case errors.Is(err, versions.ErrAlreadyInstalling):
+		return http.StatusConflict, CodeConflict, detail()
 	// A missing savegame, NewGRF or backup matches server.ErrNotFound too:
 	// these must come first.
 	case errors.Is(err, saves.ErrNotFound):

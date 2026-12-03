@@ -47,8 +47,10 @@ type record struct {
 	// StartupSave is a canonical savegame path, empty for none.
 	StartupSave        string
 	LoadLatestAutosave bool
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// OpenTTDVersion is the pinned release, empty for the default binary.
+	OpenTTDVersion string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // store accesses the servers table. The database has a single connection, so
@@ -58,11 +60,11 @@ type store struct{ db *sql.DB }
 func (s store) insert(ctx context.Context, r record) error {
 	const query = `INSERT INTO servers
 		(id, name, description, game_port, admin_port, auto_restart, auto_start,
-		startup_save, load_latest_autosave, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		startup_save, load_latest_autosave, openttd_version, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if _, err := s.db.ExecContext(ctx, query,
 		r.ID, r.Name, r.Description, r.GamePort, r.AdminPort, r.AutoRestart, r.AutoStart,
-		r.StartupSave, r.LoadLatestAutosave,
+		r.StartupSave, r.LoadLatestAutosave, r.OpenTTDVersion,
 		r.CreatedAt.Format(time.RFC3339Nano), r.UpdatedAt.Format(time.RFC3339Nano),
 	); err != nil {
 		return fmt.Errorf("insert server %s: %w", r.ID, err)
@@ -74,10 +76,10 @@ func (s store) insert(ctx context.Context, r record) error {
 // never change.
 func (s store) update(ctx context.Context, r record) error {
 	const query = `UPDATE servers SET name = ?, description = ?, auto_restart = ?, auto_start = ?,
-		startup_save = ?, load_latest_autosave = ?, updated_at = ? WHERE id = ?`
+		startup_save = ?, load_latest_autosave = ?, openttd_version = ?, updated_at = ? WHERE id = ?`
 	result, err := s.db.ExecContext(ctx, query,
 		r.Name, r.Description, r.AutoRestart, r.AutoStart, r.StartupSave, r.LoadLatestAutosave,
-		r.UpdatedAt.Format(time.RFC3339Nano), r.ID)
+		r.OpenTTDVersion, r.UpdatedAt.Format(time.RFC3339Nano), r.ID)
 	if err != nil {
 		return fmt.Errorf("update server %s: %w", r.ID, err)
 	}
@@ -93,7 +95,7 @@ func (s store) update(ctx context.Context, r record) error {
 
 func (s store) list(ctx context.Context) (records []record, err error) {
 	const query = `SELECT id, name, description, game_port, admin_port, auto_restart, auto_start,
-		startup_save, load_latest_autosave, created_at, updated_at FROM servers ORDER BY created_at, id`
+		startup_save, load_latest_autosave, openttd_version, created_at, updated_at FROM servers ORDER BY created_at, id`
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("list servers: %w", err)
@@ -107,7 +109,8 @@ func (s store) list(ctx context.Context) (records []record, err error) {
 		var r record
 		var created, updated string
 		if err := rows.Scan(&r.ID, &r.Name, &r.Description, &r.GamePort, &r.AdminPort,
-			&r.AutoRestart, &r.AutoStart, &r.StartupSave, &r.LoadLatestAutosave, &created, &updated); err != nil {
+			&r.AutoRestart, &r.AutoStart, &r.StartupSave, &r.LoadLatestAutosave,
+			&r.OpenTTDVersion, &created, &updated); err != nil {
 			return nil, fmt.Errorf("list servers: scan: %w", err)
 		}
 		if r.CreatedAt, err = time.Parse(time.RFC3339Nano, created); err != nil {

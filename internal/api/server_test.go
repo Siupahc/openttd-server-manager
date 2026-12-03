@@ -23,9 +23,11 @@ import (
 	"github.com/coder/websocket"
 
 	"openttd-server-manager/internal/auth"
+	"openttd-server-manager/internal/bananas"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/db"
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/updates"
 	"openttd-server-manager/internal/ws"
 	"openttd-server-manager/web"
 )
@@ -88,10 +90,12 @@ type testEnv struct {
 }
 
 type testOptions struct {
-	cfg    *config.Config
-	files  fs.FS
-	logger *slog.Logger
-	limit  LoginRateLimit
+	cfg     *config.Config
+	files   fs.FS
+	logger  *slog.Logger
+	limit   LoginRateLimit
+	bananas *bananas.Client
+	updates *updates.Checker
 	// commands serves WebSocket console commands.
 	commands ws.CommandHandler
 	// servers builds the server service; nil selects a fakeServers.
@@ -154,6 +158,7 @@ func newTestEnv(t *testing.T, o testOptions) *testEnv {
 	api, err := New(Options{
 		Config: *o.cfg, WebSocket: hub, WebFS: o.files, Version: "9.9.9", Logger: o.logger,
 		Auth: authSvc, Servers: service, Webhooks: webhookService, LoginRateLimit: o.limit,
+		Bananas: o.bananas, Updates: o.updates,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -305,6 +310,7 @@ func TestSystemInfo(t *testing.T) {
 		OpenTTDBin: "definitely-not-an-openttd-binary",
 		DataDir:    "/data",
 		PortRange:  PortRange{Start: 3979, End: 3999},
+		Update:     updates.Status{CurrentVersion: "9.9.9"},
 	}
 	want.UptimeSeconds = got.UptimeSeconds
 	if got != want {
