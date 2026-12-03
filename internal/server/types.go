@@ -1,0 +1,165 @@
+// Package server is the domain orchestrator of the manager: it persists the
+// managed OpenTTD servers, owns their directories and supervises their
+// processes and admin port sessions.
+//
+// All live state changes are published on the event bus. The payload (Data) of
+// each event type is:
+//
+//	server.created          ServerView
+//	server.deleted          DeletedData
+//	server.state_changed    RuntimeState
+//	server.log              process.LogEntry (process output and system notes)
+//	server.console          process.LogEntry (admin console, commands, rcon)
+//	server.date_changed     DateData
+//	server.players_updated  PlayersData
+//	server.metrics          process.Metrics
+//
+// Log entry IDs increase per server (not across manager restarts), so a client
+// can merge the history returned by Manager.Logs with live events.
+package server
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"openttd-server-manager/internal/process"
+)
+
+// State is the lifecycle state of a server.
+type State string
+
+// Lifecycle states.
+const (
+	StateStopped  State = "stopped"
+	StateStarting State = "starting"
+	StateRunning  State = "running"
+	StateStopping State = "stopping"
+	StateCrashed  State = "crashed"
+)
+
+// active reports whether the state belongs to a server with a live process.
+func (s State) active() bool {
+	return s == StateStarting || s == StateRunning || s == StateStopping
+}
+
+// Errors returned by Manager. Test for them with errors.Is.
+var (
+	ErrNotFound         = errors.New("server not found")
+	ErrInvalidInput     = errors.New("invalid input")
+	ErrConflict         = errors.New("conflict")
+	ErrNoPortsAvailable = errors.New("no ports available")
+	ErrNotRunning       = errors.New("server is not running")
+	ErrAdminUnavailable = errors.New("admin connection unavailable")
+)
+
+// errShuttingDown is returned for new work once Shutdown has begun.
+var errShuttingDown = fmt.Errorf("%w: manager is shutting down", ErrConflict)
+
+// Player is a client connected to a running server.
+type Player struct {
+	ClientID  uint32 `json:"clientId"`
+	Name      string `json:"name"`
+	CompanyID uint8  `json:"companyId"` // zero based; 254 joining, 255 spectator
+	JoinDate  string `json:"joinDate"`  // game date, YYYY-MM-DD; may be empty
+}
+
+// ConfigSummary is the non-secret part of a server's configuration.
+type ConfigSummary struct {
+	ServerGameType   string `json:"serverGameType"`
+	MaxClients       int    `json:"maxClients"`
+	MaxCompanies     int    `json:"maxCompanies"`
+	MinActiveClients int    `json:"minActiveClients"`
+	MapX             int    `json:"mapX"` // log2 of the width, 9 = 512
+	MapY             int    `json:"mapY"` // log2 of the height
+	Landscape        string `json:"landscape"`
+	StartingYear     int    `json:"startingYear"`
+	// Autosave is "off", "monthly", "quarterly", "half year", "yearly" or a
+	// number of minutes.
+	Autosave          string `json:"autosave"`
+	HasServerPassword bool   `json:"hasServerPassword"`
+	HasRconPassword   bool   `json:"hasRconPassword"`
+}
+
+// RuntimeState is the live state of a server. Fields other than State,
+// ExitCode, LastError and Players are zero while no process is running.
+type RuntimeState struct {
+	State          State           `json:"state"`
+	AdminConnected bool            `json:"adminConnected"`
+	PID            int             `json:"pid"`
+	StartedAt      *time.Time      `json:"startedAt"`
+	ExitCode       *int            `json:"exitCode"` // of the last exit; -1: killed by a signal
+	LastError      string          `json:"lastError"`
+	GameDate       string          `json:"gameDate"` // YYYY-MM-DD
+	OpenTTDVersion string          `json:"openttdVersion"`
+	MapWidth       uint16          `json:"mapWidth"` // in tiles
+	MapHeight      uint16          `json:"mapHeight"`
+	Landscape      string          `json:"landscape"`
+	PlayerCount    int             `json:"playerCount"`
+	Players        []Player        `json:"players"` // never nil, sorted by client ID
+	Metrics        process.Metrics `json:"metrics"`
+}
+
+// ServerView is the public representation of a server.
+type ServerView struct {
+	ID          string        `json:"id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	GamePort    int           `json:"gamePort"`
+	AutoRestart bool          `json:"autoRestart"`
+	AutoStart   bool          `json:"autoStart"`
+	CreatedAt   time.Time     `json:"createdAt"`
+	UpdatedAt   time.Time     `json:"updatedAt"`
+	Config      ConfigSummary `json:"config"`
+	Runtime     RuntimeState  `json:"runtime"`
+}
+
+// CreateRequest describes a new server. Zero values of optional fields select
+// the defaults of ini.ServerConfigParams.
+type CreateRequest struct {
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	GamePort         int    `json:"gamePort"` // 0 assigns a free port of the range
+	AutoRestart      bool   `json:"autoRestart"`
+	AutoStart        bool   `json:"autoStart"`
+	ServerPassword   string `json:"serverPassword"`
+	RconPassword     string `json:"rconPassword"`
+	ServerGameType   string `json:"serverGameType"`
+	MaxClients       int    `json:"maxClients"`
+	MaxCompanies     int    `json:"maxCompanies"`
+	MinActiveClients int    `json:"minActiveClients"`
+	MapX             int    `json:"mapX"`
+	MapY             int    `json:"mapY"`
+	Landscape        string `json:"landscape"`
+	StartingYear     int    `json:"startingYear"`
+	Autosave         string `json:"autosave"`
+}
+
+// LogValue implements slog.LogValuer and keeps the passwords out of logs.
+func (r CreateRequest) LogValue() slog.Value {
+	return slog.GroupValue(
+		slog.String("name", r.Name),
+		slog.Int("gamePort", r.GamePort),
+		slog.Bool("autoRestart", r.AutoRestart),
+		slog.Bool("autoStart", r.AutoStart),
+		slog.Bool("hasServerPassword", r.ServerPassword != ""),
+		slog.Bool("hasRconPassword", r.RconPassword != ""),
+	)
+}
+
+// DeletedData is the payload of "server.deleted".
+type DeletedData struct {
+	ID string `json:"id"`
+}
+
+// DateData is the payload of "server.date_changed".
+type DateData struct {
+	GameDate string `json:"gameDate"`
+}
+
+// PlayersData is the payload of "server.players_updated".
+type PlayersData struct {
+	PlayerCount int      `json:"playerCount"`
+	Players     []Player `json:"players"`
+}

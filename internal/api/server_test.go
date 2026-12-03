@@ -3,14 +3,17 @@ package api
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -19,7 +22,9 @@ import (
 
 	"github.com/coder/websocket"
 
+	"openttd-server-manager/internal/auth"
 	"openttd-server-manager/internal/config"
+	"openttd-server-manager/internal/db"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/ws"
 	"openttd-server-manager/web"
@@ -61,40 +66,133 @@ func builtFS() fstest.MapFS {
 	}
 }
 
-func newTestServer(t *testing.T, cfg config.Config, files fs.FS, logger *slog.Logger) (*httptest.Server, *events.Bus) {
+const (
+	testUser     = "admin"
+	testPassword = "correct-horse-battery"
+)
+
+type testEnv struct {
+	url     string
+	srv     *httptest.Server
+	bus     *events.Bus
+	db      *sql.DB
+	auth    *auth.Service
+	servers *fakeServers
+}
+
+type testOptions struct {
+	cfg    *config.Config
+	files  fs.FS
+	logger *slog.Logger
+	limit  LoginRateLimit
+	// commands serves WebSocket console commands.
+	commands ws.CommandHandler
+	// servers builds the server service; nil selects a fakeServers.
+	servers func(config.Config, *sql.DB, *events.Bus) ServerService
+}
+
+func newTestEnv(t *testing.T, o testOptions) *testEnv {
 	t.Helper()
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
+	if o.cfg == nil {
+		cfg := testConfig()
+		o.cfg = &cfg
 	}
-	bus := events.NewBus(logger)
-	hub, err := ws.NewHub(ws.Options{Bus: bus, Version: "9.9.9", Logger: logger})
+	if o.files == nil {
+		o.files = builtFS()
+	}
+	if o.logger == nil {
+		o.logger = slog.New(slog.DiscardHandler)
+	}
+	conn, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	api, err := New(Options{Config: cfg, WebSocket: hub, WebFS: files, Version: "9.9.9", Logger: logger})
+	t.Cleanup(func() {
+		if err := conn.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	})
+	if err := db.Migrate(t.Context(), conn); err != nil {
+		t.Fatal(err)
+	}
+	authSvc, err := auth.NewService(conn, auth.Options{Logger: o.logger})
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(api.Handler())
+	bus := events.NewBus(o.logger)
+	t.Cleanup(bus.Close)
+	env := &testEnv{bus: bus, db: conn, auth: authSvc, servers: &fakeServers{}}
+	var service ServerService = env.servers
+	if o.servers != nil {
+		service = o.servers(*o.cfg, conn, bus)
+	}
+	hub, err := ws.NewHub(ws.Options{
+		Bus: bus, Version: "9.9.9", Logger: o.logger, Commands: o.commands,
+		// As wired up in cmd/server.
+		SessionExtractor: func(r *http.Request) (string, time.Time) {
+			session, _ := auth.SessionFromContext(r.Context())
+			return session.TokenHash, session.ExpiresAt
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := New(Options{
+		Config: *o.cfg, WebSocket: hub, WebFS: o.files, Version: "9.9.9", Logger: o.logger,
+		Auth: authSvc, Servers: service, LoginRateLimit: o.limit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.srv = httptest.NewServer(api.Handler())
+	env.url = env.srv.URL
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := hub.Shutdown(ctx); err != nil {
 			t.Errorf("Shutdown: %v", err)
 		}
-		srv.Close()
-		bus.Close()
+		env.srv.Close()
 	})
-	return srv, bus
+	return env
 }
 
-func do(t *testing.T, method, url string) (*http.Response, string) {
+// client returns an HTTP client with its own, empty cookie jar.
+func (e *testEnv) client(t *testing.T) *http.Client {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), method, url, nil)
+	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	return &http.Client{Jar: jar, Transport: e.srv.Client().Transport}
+}
+
+// login creates the admin account and returns a client holding a session.
+func (e *testEnv) login(t *testing.T) *http.Client {
+	t.Helper()
+	client := e.client(t)
+	resp, body := send(t, client, http.MethodPost, e.url+"/api/v1/auth/setup", credentials(testUser, testPassword))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup: status %d, body %s", resp.StatusCode, body)
+	}
+	return client
+}
+
+func credentials(username, password string) string {
+	return fmt.Sprintf(`{"username":%q,"password":%q}`, username, password)
+}
+
+func send(t *testing.T, client *http.Client, method, url, payload string) (*http.Response, string) {
+	t.Helper()
+	var reader io.Reader
+	if payload != "" {
+		reader = strings.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), method, url, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +202,11 @@ func do(t *testing.T, method, url string) (*http.Response, string) {
 		t.Fatal(err)
 	}
 	return resp, string(body)
+}
+
+func do(t *testing.T, method, url string) (*http.Response, string) {
+	t.Helper()
+	return send(t, http.DefaultClient, method, url, "")
 }
 
 func decode[T any](t *testing.T, body string) T {
@@ -130,17 +233,30 @@ func expectError(t *testing.T, resp *http.Response, body string, status int, cod
 }
 
 func TestNewValidatesOptions(t *testing.T) {
-	if _, err := New(Options{WebFS: builtFS()}); err == nil {
-		t.Error("missing websocket handler: expected an error")
+	valid := Options{
+		WebSocket: http.NotFoundHandler(), WebFS: builtFS(),
+		Auth: &auth.Service{}, Servers: &fakeServers{},
 	}
-	if _, err := New(Options{WebSocket: http.NotFoundHandler()}); err == nil {
-		t.Error("missing web filesystem: expected an error")
+	if _, err := New(valid); err != nil {
+		t.Fatalf("valid options: %v", err)
+	}
+	for name, breakIt := range map[string]func(*Options){
+		"websocket handler": func(o *Options) { o.WebSocket = nil },
+		"web filesystem":    func(o *Options) { o.WebFS = nil },
+		"auth service":      func(o *Options) { o.Auth = nil },
+		"server service":    func(o *Options) { o.Servers = nil },
+	} {
+		opts := valid
+		breakIt(&opts)
+		if _, err := New(opts); err == nil {
+			t.Errorf("missing %s: expected an error", name)
+		}
 	}
 }
 
 func TestHealth(t *testing.T) {
-	srv, _ := newTestServer(t, testConfig(), builtFS(), nil)
-	resp, body := do(t, http.MethodGet, srv.URL+"/api/health")
+	env := newTestEnv(t, testOptions{})
+	resp, body := do(t, http.MethodGet, env.url+"/api/health")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
@@ -150,8 +266,8 @@ func TestHealth(t *testing.T) {
 }
 
 func TestSystemInfo(t *testing.T) {
-	srv, _ := newTestServer(t, testConfig(), builtFS(), nil)
-	resp, body := do(t, http.MethodGet, srv.URL+"/api/v1/system/info")
+	env := newTestEnv(t, testOptions{})
+	resp, body := send(t, env.login(t), http.MethodGet, env.url+"/api/v1/system/info", "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
@@ -189,11 +305,12 @@ func TestSystemInfoWithBinary(t *testing.T) {
 	t.Setenv(fakeOpenTTDEnv, "version")
 	cfg := testConfig()
 	cfg.OpenTTDBin = self
-	srv, _ := newTestServer(t, cfg, builtFS(), nil)
+	env := newTestEnv(t, testOptions{cfg: &cfg})
+	client := env.login(t)
 
 	// The second request is answered from the cache.
 	for range 2 {
-		_, body := do(t, http.MethodGet, srv.URL+"/api/v1/system/info")
+		_, body := send(t, client, http.MethodGet, env.url+"/api/v1/system/info", "")
 		got := decode[SystemInfo](t, body)
 		if !got.OpenTTDAvailable || got.OpenTTDVersion != "OpenTTD 14.1" {
 			t.Errorf("available = %v, version = %q", got.OpenTTDAvailable, got.OpenTTDVersion)
@@ -232,25 +349,25 @@ func TestParseVersion(t *testing.T) {
 }
 
 func TestUnknownAPIPaths(t *testing.T) {
-	srv, _ := newTestServer(t, testConfig(), builtFS(), nil)
+	env := newTestEnv(t, testOptions{})
 	for _, p := range []string{"/api", "/api/", "/api/nope", "/api/v1/nope", "/api/health/x"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
-			resp, body := do(t, method, srv.URL+p)
+			resp, body := do(t, method, env.url+p)
 			expectError(t, resp, body, http.StatusNotFound, CodeNotFound)
 		}
 	}
 }
 
 func TestMethodNotAllowed(t *testing.T) {
-	srv, _ := newTestServer(t, testConfig(), builtFS(), nil)
+	env := newTestEnv(t, testOptions{})
 	for _, p := range []string{"/api/health", "/api/v1/system/info", "/api/ws", "/", "/servers"} {
-		resp, body := do(t, http.MethodPost, srv.URL+p)
+		resp, body := do(t, http.MethodPost, env.url+p)
 		expectError(t, resp, body, http.StatusMethodNotAllowed, CodeMethodNotAllowed)
 	}
 }
 
 func TestSPA(t *testing.T) {
-	srv, _ := newTestServer(t, testConfig(), builtFS(), nil)
+	env := newTestEnv(t, testOptions{})
 	const index = "<!doctype html><title>app</title>"
 	tests := []struct{ path, body, contentType, cache string }{
 		{"/", index, "text/html", "no-cache"},
@@ -264,7 +381,7 @@ func TestSPA(t *testing.T) {
 		{"/assets/app-1a.js", "console.log(1)", "text/javascript", "immutable"},
 	}
 	for _, tc := range tests {
-		resp, body := do(t, http.MethodGet, srv.URL+tc.path)
+		resp, body := do(t, http.MethodGet, env.url+tc.path)
 		if resp.StatusCode != http.StatusOK || body != tc.body {
 			t.Errorf("%s: status %d, body %q", tc.path, resp.StatusCode, body)
 		}
@@ -278,14 +395,14 @@ func TestSPA(t *testing.T) {
 }
 
 func TestSPANotBuilt(t *testing.T) {
-	srv, _ := newTestServer(t, testConfig(), fstest.MapFS{".gitkeep": {}}, nil)
+	env := newTestEnv(t, testOptions{files: fstest.MapFS{".gitkeep": {}}})
 	for _, p := range []string{"/", "/servers"} {
-		resp, body := do(t, http.MethodGet, srv.URL+p)
+		resp, body := do(t, http.MethodGet, env.url+p)
 		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, "npm run build") {
 			t.Errorf("%s: status %d, body %q", p, resp.StatusCode, body)
 		}
 	}
-	resp, body := do(t, http.MethodGet, srv.URL+"/api/nope")
+	resp, body := do(t, http.MethodGet, env.url+"/api/nope")
 	expectError(t, resp, body, http.StatusNotFound, CodeNotFound)
 }
 
@@ -294,8 +411,8 @@ func TestEmbeddedDist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, _ := newTestServer(t, testConfig(), files, nil)
-	resp, _ := do(t, http.MethodGet, srv.URL+"/")
+	env := newTestEnv(t, testOptions{files: files})
+	resp, _ := do(t, http.MethodGet, env.url+"/")
 	// 503 before the frontend is built, 200 afterwards.
 	want := http.StatusOK
 	if _, err := fs.Stat(files, "index.html"); err != nil {
@@ -306,30 +423,37 @@ func TestEmbeddedDist(t *testing.T) {
 	}
 }
 
+// dialWS connects to /api/ws with the cookies of client.
+func dialWS(ctx context.Context, env *testEnv, client *http.Client) (*websocket.Conn, *http.Response, error) {
+	return websocket.Dial(ctx, "ws"+strings.TrimPrefix(env.url, "http")+"/api/ws",
+		&websocket.DialOptions{HTTPClient: client})
+}
+
+func expectWS(ctx context.Context, t *testing.T, conn *websocket.Conn, want string) {
+	t.Helper()
+	_, data, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if got := decode[ws.ServerMessage](t, string(data)); got.Type != want {
+		t.Fatalf("message = %s, want type %s", data, want)
+	}
+}
+
 func TestWebSocketRoute(t *testing.T) {
-	srv, bus := newTestServer(t, testConfig(), builtFS(), nil)
+	env := newTestEnv(t, testOptions{})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/api/ws", nil)
+	conn, _, err := dialWS(ctx, env, env.login(t))
 	if err != nil {
 		t.Fatalf("Dial through middleware: %v", err)
 	}
 	defer func() { _ = conn.CloseNow() }()
 
-	next := func(want string) {
-		t.Helper()
-		_, data, err := conn.Read(ctx)
-		if err != nil {
-			t.Fatalf("Read: %v", err)
-		}
-		if got := decode[ws.ServerMessage](t, string(data)); got.Type != want {
-			t.Fatalf("message = %s, want type %s", data, want)
-		}
-	}
-	next("system.hello")
-	next("snapshot")
-	bus.Publish(events.Event{Type: events.TypeServerStateChanged, ServerID: "a"})
-	next("server.state_changed")
+	expectWS(ctx, t, conn, "system.hello")
+	expectWS(ctx, t, conn, "snapshot")
+	env.bus.Publish(events.Event{Type: events.TypeServerStateChanged, ServerID: "a"})
+	expectWS(ctx, t, conn, "server.state_changed")
 }
 
 func TestPanicRecovery(t *testing.T) {

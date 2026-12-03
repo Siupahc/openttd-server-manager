@@ -1,0 +1,328 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"openttd-server-manager/internal/config"
+	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/process"
+	"openttd-server-manager/internal/server"
+)
+
+// fakeServers is a ServerService that records its calls.
+type fakeServers struct {
+	mu      sync.Mutex
+	calls   []string
+	err     error // returned by every fallible method
+	views   []server.ServerView
+	entries []process.LogEntry
+	lines   []admin.RconLine
+	created server.CreateRequest
+	// onContext observes the context of lifecycle operations.
+	onContext func(context.Context)
+}
+
+func (f *fakeServers) record(format string, args ...any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf(format, args...))
+	return f.err
+}
+
+func (f *fakeServers) recorded() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+// reset forgets the recorded calls and selects the error of further ones.
+func (f *fakeServers) reset(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls, f.err = nil, err
+}
+
+func (f *fakeServers) observe(ctx context.Context) {
+	if f.onContext != nil {
+		f.onContext(ctx)
+	}
+}
+
+func (f *fakeServers) List() []server.ServerView { return f.views }
+
+func (f *fakeServers) Get(id string) (server.ServerView, error) {
+	err := f.record("get %s", id)
+	return server.ServerView{ID: id}, err
+}
+
+func (f *fakeServers) Create(_ context.Context, req server.CreateRequest) (server.ServerView, error) {
+	f.created = req
+	err := f.record("create")
+	return server.ServerView{ID: "new", Name: req.Name}, err
+}
+
+func (f *fakeServers) Delete(ctx context.Context, id string, force bool) error {
+	f.observe(ctx)
+	return f.record("delete %s %v", id, force)
+}
+
+func (f *fakeServers) Start(ctx context.Context, id string) error {
+	f.observe(ctx)
+	return f.record("start %s", id)
+}
+
+func (f *fakeServers) Stop(ctx context.Context, id string) error {
+	f.observe(ctx)
+	return f.record("stop %s", id)
+}
+
+func (f *fakeServers) Restart(ctx context.Context, id string) error {
+	f.observe(ctx)
+	return f.record("restart %s", id)
+}
+
+func (f *fakeServers) Logs(id string) ([]process.LogEntry, error) {
+	err := f.record("logs %s", id)
+	return f.entries, err
+}
+
+func (f *fakeServers) RunCommand(_ context.Context, id, command string) ([]admin.RconLine, error) {
+	err := f.record("command %s %s", id, command)
+	return f.lines, err
+}
+
+func TestServerRoutes(t *testing.T) {
+	env := newTestEnv(t, testOptions{})
+	client := env.login(t)
+	call := func(method, path, payload string, status int, calls ...string) string {
+		t.Helper()
+		env.servers.reset(nil)
+		resp, body := send(t, client, method, env.url+path, payload)
+		if resp.StatusCode != status {
+			t.Errorf("%s %s: status %d, want %d, body %s", method, path, resp.StatusCode, status, body)
+		}
+		if got := env.servers.recorded(); !slices.Equal(got, calls) {
+			t.Errorf("%s %s: calls %q, want %q", method, path, got, calls)
+		}
+		return strings.TrimSpace(body)
+	}
+
+	// Empty collections are arrays, never null.
+	if got := call(http.MethodGet, "/api/v1/servers", "", 200); got != `{"servers":[]}` {
+		t.Errorf("list = %s", got)
+	}
+	if got := call(http.MethodGet, "/api/v1/servers/a/logs", "", 200, "logs a"); got != `{"entries":[]}` {
+		t.Errorf("logs = %s", got)
+	}
+	if got := call(http.MethodPost, "/api/v1/servers/a/command", `{"command":"pause"}`, 200, "command a pause"); got != `{"command":"pause","lines":[]}` {
+		t.Errorf("command = %s", got)
+	}
+
+	env.servers.views = []server.ServerView{{ID: "a"}}
+	env.servers.entries = []process.LogEntry{{ID: 1, Line: "hello"}}
+	env.servers.lines = []admin.RconLine{{Colour: 7, Output: "ok"}}
+	if got := decode[ServerListResponse](t, call(http.MethodGet, "/api/v1/servers", "", 200)); len(got.Servers) != 1 || got.Servers[0].ID != "a" {
+		t.Errorf("list = %+v", got)
+	}
+	if got := decode[LogsResponse](t, call(http.MethodGet, "/api/v1/servers/a/logs", "", 200, "logs a")); len(got.Entries) != 1 || got.Entries[0].Line != "hello" {
+		t.Errorf("logs = %+v", got)
+	}
+	if got := call(http.MethodPost, "/api/v1/servers/a/command", `{"command":"status"}`, 200, "command a status"); got != `{"command":"status","lines":[{"colour":7,"output":"ok"}]}` {
+		t.Errorf("command = %s", got)
+	}
+
+	body := call(http.MethodPost, "/api/v1/servers", `{"name":"New","gamePort":3980,"autoStart":true}`, 201, "create")
+	if got := decode[server.ServerView](t, body); got.ID != "new" || got.Name != "New" {
+		t.Errorf("create = %+v", got)
+	}
+	if got := env.servers.created; got.GamePort != 3980 || !got.AutoStart {
+		t.Errorf("create request = %+v", got)
+	}
+	if got := decode[server.ServerView](t, call(http.MethodGet, "/api/v1/servers/a", "", 200, "get a")); got.ID != "a" {
+		t.Errorf("get = %+v", got)
+	}
+	call(http.MethodDelete, "/api/v1/servers/a", "", 204, "delete a false")
+	call(http.MethodDelete, "/api/v1/servers/a?force=1", "", 204, "delete a false")
+	call(http.MethodDelete, "/api/v1/servers/a?force=true", "", 204, "delete a true")
+	for _, op := range []string{"start", "stop", "restart"} {
+		body := call(http.MethodPost, "/api/v1/servers/a/"+op, "", 200, op+" a", "get a")
+		if got := decode[server.ServerView](t, body); got.ID != "a" {
+			t.Errorf("%s = %+v", op, got)
+		}
+	}
+}
+
+func TestServerErrorMapping(t *testing.T) {
+	var logs syncBuffer
+	env := newTestEnv(t, testOptions{logger: newTextLogger(&logs)})
+	client := env.login(t)
+	tests := []struct {
+		err     error
+		status  int
+		code    string
+		message string
+	}{
+		{fmt.Errorf("%w: %q", server.ErrNotFound, "a"), 404, CodeNotFound, "server not found"},
+		{fmt.Errorf("%w: %w", server.ErrInvalidInput, errors.Join(errors.New("bad x"), errors.New("bad y"))), 400, CodeInvalidInput, "invalid input: bad x; bad y"},
+		{fmt.Errorf("%w: range full", server.ErrNoPortsAvailable), 409, CodeNoPortsAvailable, "no ports available: range full"},
+		{fmt.Errorf("%w: server a is stopped", server.ErrNotRunning), 409, CodeServerNotRunning, "server is not running"},
+		{fmt.Errorf("%w: server a is running", server.ErrConflict), 409, CodeConflict, "conflict: server a is running"},
+		{fmt.Errorf("%w: %w", server.ErrAdminUnavailable, errors.New("dial 127.0.0.1:14000")), 503, CodeAdminUnavailable, "admin connection unavailable"},
+		{errors.New("open /data/servers/a: private detail"), 500, CodeInternal, "internal server error"},
+	}
+	routes := []struct{ method, path, payload string }{
+		{http.MethodPost, "/api/v1/servers", `{"name":"x"}`},
+		{http.MethodGet, "/api/v1/servers/a", ""},
+		{http.MethodDelete, "/api/v1/servers/a", ""},
+		{http.MethodPost, "/api/v1/servers/a/start", ""},
+		{http.MethodPost, "/api/v1/servers/a/stop", ""},
+		{http.MethodPost, "/api/v1/servers/a/restart", ""},
+		{http.MethodGet, "/api/v1/servers/a/logs", ""},
+		{http.MethodPost, "/api/v1/servers/a/command", `{"command":"x"}`},
+	}
+	for _, tc := range tests {
+		for _, route := range routes {
+			env.servers.reset(tc.err)
+			resp, body := send(t, client, route.method, env.url+route.path, route.payload)
+			expectError(t, resp, body, tc.status, tc.code)
+			if got := decode[ErrorResponse](t, body).Error.Message; got != tc.message {
+				t.Errorf("%s %s: message %q, want %q", route.method, route.path, got, tc.message)
+			}
+		}
+	}
+	if !strings.Contains(logs.String(), "private detail") {
+		t.Error("internal errors must be logged in full")
+	}
+}
+
+func TestMethodNotAllowedListsMethods(t *testing.T) {
+	env := newTestEnv(t, testOptions{})
+	for path, allow := range map[string]string{
+		"/api/health":               "GET, HEAD",
+		"/api/ws":                   "GET, HEAD",
+		"/api/v1/auth/status":       "GET, HEAD",
+		"/api/v1/auth/me":           "GET, HEAD",
+		"/api/v1/auth/setup":        "POST",
+		"/api/v1/auth/login":        "POST",
+		"/api/v1/auth/logout":       "POST",
+		"/api/v1/system/info":       "GET, HEAD",
+		"/api/v1/servers":           "GET, HEAD, POST",
+		"/api/v1/servers/a":         "GET, HEAD, DELETE",
+		"/api/v1/servers/a/start":   "POST",
+		"/api/v1/servers/a/stop":    "POST",
+		"/api/v1/servers/a/restart": "POST",
+		"/api/v1/servers/a/logs":    "GET, HEAD",
+		"/api/v1/servers/a/command": "POST",
+	} {
+		resp, body := do(t, http.MethodPatch, env.url+path)
+		expectError(t, resp, body, http.StatusMethodNotAllowed, CodeMethodNotAllowed)
+		if got := resp.Header.Get("Allow"); got != allow {
+			t.Errorf("%s: Allow = %q, want %q", path, got, allow)
+		}
+	}
+}
+
+// A client that gives up must not cancel, and thereby turn into a kill, an
+// operation that stops a server.
+func TestStoppingOutlivesTheRequest(t *testing.T) {
+	env := newTestEnv(t, testOptions{})
+	client := env.login(t)
+	for _, tc := range []struct {
+		method, path string
+		limit        time.Duration
+	}{
+		{http.MethodPost, "/api/v1/servers/a/stop", stopTimeout},
+		{http.MethodPost, "/api/v1/servers/a/restart", restartTimeout},
+		{http.MethodDelete, "/api/v1/servers/a?force=true", deleteTimeout},
+	} {
+		reqCtx, cancel := context.WithCancel(t.Context())
+		observed := make(chan error, 1)
+		env.servers.onContext = func(ctx context.Context) {
+			deadline, ok := ctx.Deadline()
+			cancel() // the client goes away
+			select {
+			case <-ctx.Done():
+				observed <- fmt.Errorf("operation cancelled: %w", ctx.Err())
+			case <-time.After(200 * time.Millisecond):
+				if left := time.Until(deadline); !ok || left > tc.limit || left < tc.limit-5*time.Second {
+					observed <- fmt.Errorf("deadline in %v (set: %v), want %v", left, ok, tc.limit)
+					return
+				}
+				observed <- nil
+			}
+		}
+		req, err := http.NewRequestWithContext(reqCtx, tc.method, env.url+tc.path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp, err := client.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+		if err := <-observed; err != nil {
+			t.Errorf("%s: %v", tc.path, err)
+		}
+		cancel()
+	}
+}
+
+// The real manager, without an OpenTTD binary.
+func TestWithServerManager(t *testing.T) {
+	cfg := testConfig()
+	cfg.DataDir = t.TempDir()
+	env := newTestEnv(t, testOptions{cfg: &cfg, servers: func(cfg config.Config, conn *sql.DB, bus *events.Bus) ServerService {
+		mgr, err := server.NewManager(server.Options{Config: cfg, DB: conn, Bus: bus, Logger: newTextLogger(&syncBuffer{})})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := mgr.Shutdown(ctx); err != nil {
+				t.Errorf("manager shutdown: %v", err)
+			}
+		})
+		return mgr
+	}})
+	client := env.login(t)
+	call := func(method, path, payload string, status int) string {
+		t.Helper()
+		resp, body := send(t, client, method, env.url+path, payload)
+		if resp.StatusCode != status {
+			t.Fatalf("%s %s: status %d, want %d, body %s", method, path, resp.StatusCode, status, body)
+		}
+		return body
+	}
+
+	body := call(http.MethodPost, "/api/v1/servers", `{"name":"One","serverPassword":"s3cret-join","rconPassword":"s3cret-rcon"}`, 201)
+	view := decode[server.ServerView](t, body)
+	if view.ID == "" || view.GamePort != cfg.PortRangeStart || !view.Config.HasRconPassword || strings.Contains(body, "s3cret") {
+		t.Fatalf("create = %s", body)
+	}
+	base := "/api/v1/servers/" + view.ID
+	call(http.MethodPost, "/api/v1/servers", `{"name":""}`, 400)
+	body = call(http.MethodPost, "/api/v1/servers", `{"name":"x","maxClients":1,"serverPassword":"s3cret-join"}`, 400)
+	if strings.Contains(body, "s3cret") {
+		t.Errorf("validation error leaks a password: %s", body)
+	}
+	call(http.MethodPost, "/api/v1/servers", fmt.Sprintf(`{"name":"Two","gamePort":%d}`, view.GamePort), 409)
+	call(http.MethodPost, base+"/stop", "", 409)
+	call(http.MethodPost, base+"/command", `{"command":"status"}`, 409)
+	call(http.MethodPost, base+"/command", `{"command":""}`, 400)
+	call(http.MethodPost, base+"/start", "", 500) // the binary does not exist
+	if body := call(http.MethodGet, base+"/logs", "", 200); !strings.Contains(body, "Failed to start") {
+		t.Errorf("logs = %s", body)
+	}
+	call(http.MethodDelete, base, "", 204)
+	call(http.MethodGet, base, "", 404)
+	call(http.MethodGet, "/api/v1/servers/..%2f..%2fetc", "", 404)
+}

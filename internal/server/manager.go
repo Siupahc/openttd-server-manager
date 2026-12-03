@@ -1,0 +1,554 @@
+package server
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"openttd-server-manager/internal/config"
+	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/openttd/ini"
+	"openttd-server-manager/internal/process"
+)
+
+// Values of process.LogEntry.Source and Origin written by the manager. Process
+// output uses process.StreamStdout and process.StreamStderr as source.
+const (
+	SourceConsole = "console" // admin port console; Origin is OpenTTD's
+	SourceCommand = "command" // echo of a command sent with RunCommand
+	SourceRcon    = "rcon"    // output of such a command
+	SourceSystem  = "system"  // notes of the manager
+
+	originProcess = "process"
+	originUser    = "user"
+	originRcon    = "rcon"
+)
+
+const (
+	maxDescriptionBytes = 1000
+	// adminEventBuffer absorbs console bursts, e.g. during map generation.
+	adminEventBuffer = 4096
+)
+
+// AdminClient is the part of *admin.Client the manager uses.
+type AdminClient interface {
+	Welcome() admin.WelcomeInfo
+	Events() <-chan admin.Event
+	Subscribe(ctx context.Context, typ admin.UpdateType, freq admin.UpdateFrequency) error
+	Poll(ctx context.Context, typ admin.UpdateType, extra uint32) error
+	Ping(ctx context.Context, payload uint32) error
+	Rcon(ctx context.Context, command string) ([]admin.RconLine, error)
+	Close() error
+}
+
+// AdminDialer opens an admin port session.
+type AdminDialer func(ctx context.Context, cfg admin.Config) (AdminClient, error)
+
+func dialAdmin(ctx context.Context, cfg admin.Config) (AdminClient, error) {
+	client, err := admin.Connect(ctx, cfg)
+	if err != nil {
+		return nil, err // not a typed nil inside the interface
+	}
+	return client, nil
+}
+
+// Timing tunes the supervision. Zero fields select the defaults.
+type Timing struct {
+	// The admin port is dialled every AdminRetryInterval (200ms) during the
+	// first AdminConnectWindow (15s) after a start, and every AdminSlowRetry
+	// (2s) afterwards, for as long as the process lives: generating a large
+	// map takes a while.
+	AdminRetryInterval time.Duration
+	AdminConnectWindow time.Duration
+	AdminSlowRetry     time.Duration
+	// ReconnectBackoff paces reconnects after a lost session (500ms to 10s);
+	// the last value repeats.
+	ReconnectBackoff []time.Duration
+
+	// RestartBackoff delays automatic restarts (2s, 5s, 15s, 30s); the last
+	// value repeats. After MaxRestarts (5) restarts of crashes within
+	// CrashWindow (10m) the server stays crashed.
+	RestartBackoff []time.Duration
+	MaxRestarts    int
+	CrashWindow    time.Duration
+
+	// QuitTimeout (5s) is how long each polite way of quitting (rcon, then
+	// stdin) gets, StopGrace (10s) how long SIGTERM gets before the kill.
+	QuitTimeout time.Duration
+	StopGrace   time.Duration
+
+	// CommandTimeout (10s) bounds RunCommand, ShutdownTimeout (30s) bounds
+	// Shutdown when its context has no deadline.
+	CommandTimeout  time.Duration
+	ShutdownTimeout time.Duration
+
+	MetricsInterval time.Duration // 5s
+}
+
+func (t Timing) withDefaults() Timing {
+	def := func(v *time.Duration, d time.Duration) {
+		if *v <= 0 {
+			*v = d
+		}
+	}
+	def(&t.AdminRetryInterval, 200*time.Millisecond)
+	def(&t.AdminConnectWindow, 15*time.Second)
+	def(&t.AdminSlowRetry, 2*time.Second)
+	def(&t.CrashWindow, 10*time.Minute)
+	def(&t.QuitTimeout, 5*time.Second)
+	def(&t.StopGrace, 10*time.Second)
+	def(&t.CommandTimeout, 10*time.Second)
+	def(&t.ShutdownTimeout, 30*time.Second)
+	def(&t.MetricsInterval, process.DefaultMetricsInterval)
+	if len(t.ReconnectBackoff) == 0 {
+		t.ReconnectBackoff = []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second}
+	}
+	if len(t.RestartBackoff) == 0 {
+		t.RestartBackoff = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}
+	}
+	if t.MaxRestarts <= 0 {
+		t.MaxRestarts = 5
+	}
+	return t
+}
+
+// Options configures a Manager. Config, DB (migrated) and Bus are required.
+type Options struct {
+	Config config.Config
+	DB     *sql.DB
+	Bus    *events.Bus
+	Logger *slog.Logger // default slog.Default()
+
+	// LogCapacity is the number of log entries kept per server
+	// (default process.DefaultRingCapacity).
+	LogCapacity int
+	Timing      Timing
+	AdminDialer AdminDialer // default admin.Connect
+}
+
+// Manager owns the managed servers. All methods are safe for concurrent use.
+type Manager struct {
+	bus         *events.Bus
+	logger      *slog.Logger
+	store       store
+	serversDir  string // absolute
+	binary      string
+	games       portRange
+	admins      portRange
+	timing      Timing
+	logCapacity int
+	dial        AdminDialer
+
+	ctx    context.Context // parent of all background work
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	createMu sync.Mutex // serialises port allocation and insertion
+
+	mu      sync.RWMutex // guards servers and closing
+	servers map[string]*instance
+	closing bool
+}
+
+// NewManager creates a manager. Call LoadExisting to load the persisted
+// servers, StartAutoStartServers to launch them and Shutdown before closing the
+// bus and the database.
+func NewManager(opts Options) (*Manager, error) {
+	if opts.DB == nil {
+		return nil, errors.New("new server manager: nil database")
+	}
+	if opts.Bus == nil {
+		return nil, errors.New("new server manager: nil event bus")
+	}
+	if err := opts.Config.Validate(); err != nil {
+		return nil, fmt.Errorf("new server manager: %w", err)
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	if opts.AdminDialer == nil {
+		opts.AdminDialer = dialAdmin
+	}
+	// The processes run inside their server directory, so relative paths from
+	// the configuration have to be resolved first.
+	serversDir, err := filepath.Abs(opts.Config.ServersDir())
+	if err != nil {
+		return nil, fmt.Errorf("new server manager: resolve servers directory: %w", err)
+	}
+	binary := opts.Config.OpenTTDBin
+	if strings.ContainsRune(filepath.ToSlash(binary), '/') {
+		if binary, err = filepath.Abs(binary); err != nil {
+			return nil, fmt.Errorf("new server manager: resolve OpenTTD binary: %w", err)
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Manager{
+		bus:         opts.Bus,
+		logger:      opts.Logger.With("component", "server-manager"),
+		store:       store{db: opts.DB},
+		serversDir:  serversDir,
+		binary:      binary,
+		games:       portRange{opts.Config.PortRangeStart, opts.Config.PortRangeEnd},
+		admins:      portRange{AdminPortRangeStart, AdminPortRangeEnd},
+		timing:      opts.Timing.withDefaults(),
+		logCapacity: opts.LogCapacity,
+		dial:        opts.AdminDialer,
+		ctx:         ctx,
+		cancel:      cancel,
+		servers:     make(map[string]*instance),
+	}, nil
+}
+
+func (m *Manager) isClosing() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.closing
+}
+
+func (m *Manager) lookup(id string) (*instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	i, ok := m.servers[id]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	return i, nil
+}
+
+// acquire looks a server up and takes its lifecycle lock; call the returned
+// function to release it.
+func (m *Manager) acquire(id string) (*instance, func(), error) {
+	i, err := m.lookup(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	i.op.Lock()
+	i.mu.Lock()
+	deleted := i.deleted
+	i.mu.Unlock()
+	if deleted {
+		i.op.Unlock()
+		return nil, nil, fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	return i, i.op.Unlock, nil
+}
+
+func (m *Manager) instances() []*instance {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	all := make([]*instance, 0, len(m.servers))
+	for _, i := range m.servers {
+		all = append(all, i)
+	}
+	return all
+}
+
+func (m *Manager) newInstance(rec record, dir string, summary ConfigSummary) *instance {
+	return &instance{
+		id:        rec.ID,
+		dir:       dir,
+		adminPort: rec.AdminPort,
+		logs:      process.NewRingBuffer(m.logCapacity),
+		rec:       rec,
+		config:    summary,
+		state:     StateStopped,
+	}
+}
+
+// List returns all servers, oldest first. It is never nil.
+func (m *Manager) List() []ServerView {
+	all := m.instances()
+	views := make([]ServerView, 0, len(all))
+	for _, i := range all {
+		views = append(views, i.view())
+	}
+	slices.SortFunc(views, func(a, b ServerView) int {
+		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
+	})
+	return views
+}
+
+// Get returns one server.
+func (m *Manager) Get(id string) (ServerView, error) {
+	i, err := m.lookup(id)
+	if err != nil {
+		return ServerView{}, err
+	}
+	return i.view(), nil
+}
+
+// Logs returns the buffered terminal history of a server, oldest first.
+func (m *Manager) Logs(id string) ([]process.LogEntry, error) {
+	i, err := m.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+	return i.logs.Entries(), nil
+}
+
+// GetSnapshot returns {"servers": []ServerView}; it implements
+// ws.SnapshotProvider.
+func (m *Manager) GetSnapshot(ctx context.Context) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("server snapshot: %w", err)
+	}
+	return map[string]any{"servers": m.List()}, nil
+}
+
+func validateCreate(req *CreateRequest) error {
+	req.Name = strings.TrimSpace(req.Name)
+	req.Description = strings.TrimSpace(req.Description)
+	if req.Name == "" {
+		return fmt.Errorf("%w: server name is required", ErrInvalidInput)
+	}
+	if len(req.Description) > maxDescriptionBytes || !utf8.ValidString(req.Description) {
+		return fmt.Errorf("%w: description must be valid UTF-8 of at most %d bytes", ErrInvalidInput, maxDescriptionBytes)
+	}
+	return nil
+}
+
+// Create allocates ports, writes the configuration of a new server and persists
+// it. The server is not started.
+func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, error) {
+	if m.isClosing() {
+		return ServerView{}, errShuttingDown
+	}
+	if err := validateCreate(&req); err != nil {
+		return ServerView{}, err
+	}
+
+	m.createMu.Lock()
+	defer m.createMu.Unlock()
+
+	used, err := m.store.usedPorts(ctx)
+	if err != nil {
+		return ServerView{}, fmt.Errorf("create server: %w", err)
+	}
+	gamePort, err := allocateGamePort(req.GamePort, m.games, used)
+	if err != nil {
+		return ServerView{}, err
+	}
+	adminPort, err := allocateAdminPort(m.admins, m.games, used, gamePort)
+	if err != nil {
+		return ServerView{}, err
+	}
+	password, err := ini.GenerateSecretPassword(24)
+	if err != nil {
+		return ServerView{}, fmt.Errorf("create server: %w", err)
+	}
+	configs, err := ini.GenerateServerConfigs(ini.ServerConfigParams{
+		ServerName:       req.Name,
+		GamePort:         gamePort,
+		AdminPort:        adminPort,
+		AdminPassword:    password,
+		ServerPassword:   req.ServerPassword,
+		RconPassword:     req.RconPassword,
+		ServerGameType:   req.ServerGameType,
+		MaxClients:       req.MaxClients,
+		MaxCompanies:     req.MaxCompanies,
+		MinActiveClients: req.MinActiveClients,
+		MapX:             req.MapX,
+		MapY:             req.MapY,
+		Landscape:        req.Landscape,
+		StartingYear:     req.StartingYear,
+		Autosave:         req.Autosave,
+	})
+	if errors.Is(err, ini.ErrInvalidParams) || errors.Is(err, ini.ErrInvalidEntry) {
+		return ServerView{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	} else if err != nil {
+		return ServerView{}, fmt.Errorf("create server: %w", err)
+	}
+
+	id, err := newID()
+	if err != nil {
+		return ServerView{}, fmt.Errorf("create server: %w", err)
+	}
+	dir, err := serverDir(m.serversDir, id)
+	if err != nil {
+		return ServerView{}, fmt.Errorf("create server: %w", err)
+	}
+	if err := writeServerDir(dir, configs); err != nil {
+		return ServerView{}, fmt.Errorf("create server %s: %w", id, err)
+	}
+	now := time.Now().UTC()
+	rec := record{
+		ID: id, Name: req.Name, Description: req.Description,
+		GamePort: gamePort, AdminPort: adminPort,
+		AutoRestart: req.AutoRestart, AutoStart: req.AutoStart,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := m.store.insert(ctx, rec); err != nil {
+		return ServerView{}, errors.Join(fmt.Errorf("create server: %w", err), os.RemoveAll(dir))
+	}
+
+	i := m.newInstance(rec, dir, summarize(configs))
+	// Holding mu keeps other operations on the new server, and their events,
+	// behind server.created.
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	m.mu.Lock()
+	m.servers[id] = i
+	m.mu.Unlock()
+	view := i.viewLocked()
+	m.publish(i, events.TypeServerCreated, view)
+	m.logger.Info("server created", "serverId", id, "gamePort", gamePort)
+	return view, nil
+}
+
+// LoadExisting loads the persisted servers, all of them stopped. A server whose
+// configuration cannot be read is listed with the reason in LastError.
+func (m *Manager) LoadExisting(ctx context.Context) error {
+	records, err := m.store.list(ctx)
+	if err != nil {
+		return fmt.Errorf("load servers: %w", err)
+	}
+	for _, rec := range records {
+		dir, err := serverDir(m.serversDir, rec.ID)
+		if err != nil {
+			m.logger.Error("ignoring server with a malformed id", "error", err)
+			continue
+		}
+		var summary ConfigSummary
+		var problem string
+		if configs, err := loadConfigs(dir); err != nil {
+			m.logger.Error("read server configuration", "serverId", rec.ID, "error", err)
+			problem = "read configuration: " + err.Error()
+		} else {
+			summary = summarize(configs)
+		}
+		i := m.newInstance(rec, dir, summary)
+		i.lastError = problem
+		m.mu.Lock()
+		if _, loaded := m.servers[rec.ID]; !loaded {
+			m.servers[rec.ID] = i
+		}
+		m.mu.Unlock()
+	}
+	return nil
+}
+
+// StartAutoStartServers starts every inactive server that has AutoStart set,
+// oldest first, and reports all failures.
+func (m *Manager) StartAutoStartServers(ctx context.Context) error {
+	var errs []error
+	for _, v := range m.List() {
+		if !v.AutoStart || v.Runtime.State.active() {
+			continue
+		}
+		if err := m.Start(ctx, v.ID); err != nil {
+			errs = append(errs, fmt.Errorf("auto start server %s: %w", v.ID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Delete removes a server and its directory, saves included. An active server
+// is only deleted with force, after being stopped.
+func (m *Manager) Delete(ctx context.Context, id string, force bool) error {
+	i, release, err := m.acquire(id)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	i.mu.Lock()
+	active := i.run != nil
+	i.mu.Unlock()
+	if active {
+		if !force {
+			return fmt.Errorf("%w: server %s is running", ErrConflict, id)
+		}
+		if err := m.stopLocked(ctx, i); err != nil && !errors.Is(err, ErrNotRunning) {
+			return fmt.Errorf("delete server %s: %w", id, err)
+		}
+	}
+	// A cancelled request must not leave the deletion half done.
+	if err := m.store.delete(context.WithoutCancel(ctx), id); err != nil {
+		return err
+	}
+
+	i.mu.Lock()
+	i.cancelRestartLocked()
+	i.deleted = true
+	m.mu.Lock()
+	delete(m.servers, id)
+	m.mu.Unlock()
+	m.publish(i, events.TypeServerDeleted, DeletedData{ID: id})
+	i.mu.Unlock()
+	m.logger.Info("server deleted", "serverId", id)
+
+	if err := os.RemoveAll(i.dir); err != nil {
+		return fmt.Errorf("server %s deleted, but its directory could not be removed: %w", id, err)
+	}
+	return nil
+}
+
+func validateCommand(command string) error {
+	switch {
+	case strings.TrimSpace(command) == "":
+		return fmt.Errorf("%w: command is empty", ErrInvalidInput)
+	case len(command) > admin.MaxRconCommandLength:
+		return fmt.Errorf("%w: command exceeds %d bytes", ErrInvalidInput, admin.MaxRconCommandLength)
+	case !utf8.ValidString(command) || strings.ContainsFunc(command, unicode.IsControl):
+		return fmt.Errorf("%w: command contains control characters or invalid UTF-8", ErrInvalidInput)
+	}
+	return nil
+}
+
+// RunCommand runs a console command over the admin port and returns its output
+// (never nil). The command and its output are added to the history.
+func (m *Manager) RunCommand(ctx context.Context, id, command string) ([]admin.RconLine, error) {
+	i, err := m.lookup(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateCommand(command); err != nil {
+		return nil, err
+	}
+	i.mu.Lock()
+	state := i.state
+	var client AdminClient
+	if i.run != nil {
+		client = i.run.client
+	}
+	i.mu.Unlock()
+	if state != StateRunning {
+		return nil, fmt.Errorf("%w: server %s is %s", ErrNotRunning, id, state)
+	}
+	if client == nil {
+		return nil, fmt.Errorf("%w: server %s", ErrAdminUnavailable, id)
+	}
+
+	m.appendLog(i, events.TypeServerConsole, SourceCommand, originUser, command)
+	ctx, cancel := context.WithTimeout(ctx, m.timing.CommandTimeout)
+	defer cancel()
+	lines, err := client.Rcon(ctx, command)
+	switch {
+	case errors.Is(err, admin.ErrInvalidArgument):
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	case errors.Is(err, admin.ErrClosed):
+		return nil, fmt.Errorf("%w: %w", ErrAdminUnavailable, err)
+	case err != nil:
+		return nil, fmt.Errorf("run command on server %s: %w", id, err)
+	}
+	for _, line := range lines {
+		m.appendLog(i, events.TypeServerConsole, SourceRcon, originRcon, line.Output)
+	}
+	if lines == nil {
+		lines = []admin.RconLine{}
+	}
+	return lines, nil
+}

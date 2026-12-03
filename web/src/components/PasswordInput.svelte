@@ -1,0 +1,46 @@
+<script lang="ts">
+  import Eye from '@lucide/svelte/icons/eye';
+  import EyeOff from '@lucide/svelte/icons/eye-off';
+
+  interface Props {
+    id: string;
+    value: string;
+    autocomplete: 'current-password' | 'new-password' | 'off';
+    invalid?: boolean;
+    required?: boolean;
+    onblur?: () => void;
+  }
+
+  let { id, value = $bindable(), autocomplete, invalid = false, required, onblur }: Props = $props();
+
+  let visible = $state(false);
+</script>
+
+<div class="relative">
+  <input
+    {id}
+    type={visible ? 'text' : 'password'}
+    class="input pr-10"
+    {autocomplete}
+    {required}
+    {onblur}
+    spellcheck="false"
+    autocapitalize="off"
+    aria-invalid={invalid}
+    aria-describedby="{id}-help"
+    bind:value
+  />
+  <button
+    type="button"
+    class="absolute inset-y-0 right-0 flex items-center px-3 text-zinc-500 hover:text-zinc-200"
+    aria-label={visible ? 'Hide password' : 'Show password'}
+    aria-pressed={visible}
+    onclick={() => (visible = !visible)}
+  >
+    {#if visible}
+      <EyeOff class="size-4" />
+    {:else}
+      <Eye class="size-4" />
+    {/if}
+  </button>
+</div>

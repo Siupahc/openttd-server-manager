@@ -14,8 +14,8 @@ services:
     # image: ghcr.io/<owner>/openttd-server-manager:<version>
     container_name: openttd-manager
     restart: unless-stopped
-    # Time to shut down cleanly before Docker kills the container.
-    stop_grace_period: 30s
+    # Time to shut down cleanly (HTTP + WebSocket + OpenTTD servers) before Docker kills the container.
+    stop_grace_period: 45s
     ports:
       - "8080:8080" # web UI and API
       # Game ports of the managed servers. Keep both sides identical, and in
@@ -31,6 +31,14 @@ services:
       PORT_RANGE_START: "3979"
       PORT_RANGE_END: "3999"
       LOG_LEVEL: info # debug, info, warn, error
+      # Optional: behind a reverse proxy (Nginx, Traefik, Caddy), list the
+      # proxy's IP addresses or CIDR ranges so that login rate limiting sees
+      # real client addresses from X-Forwarded-For. Empty trusts none. Anyone
+      # connecting from a listed address can forge theirs. In particular, Docker
+      # may present direct connections to a published port as its gateway
+      # (172.x), so make port 8080 reachable by the proxy only before trusting
+      # such a range.
+      # TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12"
       # Optional: bootstrap the first admin account.
       # ADMIN_USER: admin
       # ADMIN_PASSWORD: change-me

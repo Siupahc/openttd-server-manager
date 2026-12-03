@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -37,6 +38,9 @@ type Config struct {
 	LogLevel       string
 	AdminUser      string
 	AdminPassword  string
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
+	// believed (TRUSTED_PROXIES). Empty means that none is.
+	TrustedProxies []netip.Prefix
 }
 
 // Load reads the configuration from the process environment and validates it.
@@ -67,6 +71,11 @@ func load(getenv func(string) string) (Config, error) {
 		return n
 	}
 
+	trustedProxies, err := parseTrustedProxies(str("TRUSTED_PROXIES", ""))
+	if err != nil {
+		errs = append(errs, err)
+	}
+
 	cfg := Config{
 		ListenAddr:     str("LISTEN_ADDR", DefaultListenAddr),
 		DataDir:        str("DATA_DIR", DefaultDataDir),
@@ -76,7 +85,8 @@ func load(getenv func(string) string) (Config, error) {
 		LogLevel:       strings.ToLower(str("LOG_LEVEL", DefaultLogLevel)),
 		AdminUser:      str("ADMIN_USER", ""),
 		// Passwords are taken verbatim: surrounding spaces may be intentional.
-		AdminPassword: getenv("ADMIN_PASSWORD"),
+		AdminPassword:  getenv("ADMIN_PASSWORD"),
+		TrustedProxies: trustedProxies,
 	}
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("parse config: %w", errors.Join(errs...))
@@ -111,7 +121,58 @@ func (c Config) Validate() error {
 	if _, err := parseLevel(c.LogLevel); err != nil {
 		errs = append(errs, err)
 	}
+	for _, prefix := range c.TrustedProxies {
+		if !prefix.IsValid() {
+			errs = append(errs, errors.New("TRUSTED_PROXIES contains an invalid prefix"))
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// parseTrustedProxies parses a comma separated list of IP addresses and CIDR
+// prefixes. A single address stands for the prefix holding only itself.
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	var prefixes []netip.Prefix
+	var errs []error
+	for entry := range strings.SplitSeq(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		prefix, err := parseProxy(entry)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("TRUSTED_PROXIES: %q: %w", entry, err))
+			continue
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	return prefixes, errors.Join(errs...)
+}
+
+// parseProxy parses one entry of TRUSTED_PROXIES. IPv4-mapped IPv6 notation is
+// converted to IPv4, which is what peer addresses are compared as.
+func parseProxy(entry string) (netip.Prefix, error) {
+	invalid := errors.New("not an IP address or CIDR prefix")
+	if !strings.Contains(entry, "/") {
+		addr, err := netip.ParseAddr(entry)
+		if err != nil || addr.Zone() != "" {
+			return netip.Prefix{}, invalid
+		}
+		addr = addr.Unmap()
+		return netip.PrefixFrom(addr, addr.BitLen()), nil
+	}
+	prefix, err := netip.ParsePrefix(entry)
+	if err != nil {
+		return netip.Prefix{}, invalid
+	}
+	if addr := prefix.Addr(); addr.Is4In6() {
+		const mappedBits = 96
+		if prefix.Bits() < mappedBits {
+			return netip.Prefix{}, errors.New("IPv4-mapped prefix must be at least /96")
+		}
+		prefix = netip.PrefixFrom(addr.Unmap(), prefix.Bits()-mappedBits)
+	}
+	return prefix.Masked(), nil
 }
 
 // SlogLevel returns the slog level matching LogLevel, defaulting to info.
@@ -153,6 +214,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("logLevel", c.LogLevel),
 		slog.String("adminUser", c.AdminUser),
 		slog.String("adminPassword", password),
+		slog.Any("trustedProxies", c.TrustedProxies),
 	)
 }
 

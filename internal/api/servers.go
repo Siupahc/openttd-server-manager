@@ -1,0 +1,203 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/process"
+	"openttd-server-manager/internal/server"
+)
+
+// ServerService manages the OpenTTD servers. *server.Manager implements it.
+type ServerService interface {
+	List() []server.ServerView
+	Get(id string) (server.ServerView, error)
+	Create(ctx context.Context, req server.CreateRequest) (server.ServerView, error)
+	Delete(ctx context.Context, id string, force bool) error
+	Start(ctx context.Context, id string) error
+	Stop(ctx context.Context, id string) error
+	Restart(ctx context.Context, id string) error
+	Logs(id string) ([]process.LogEntry, error)
+	RunCommand(ctx context.Context, id, command string) ([]admin.RconLine, error)
+}
+
+var _ ServerService = (*server.Manager)(nil)
+
+// Time limits of the operations that outlive their request. Cancelling a stop
+// kills OpenTTD, so a client going away must not do that.
+const (
+	deleteTimeout  = 30 * time.Second
+	stopTimeout    = 30 * time.Second
+	restartTimeout = 35 * time.Second
+)
+
+// ServerListResponse is the body of GET /api/v1/servers.
+type ServerListResponse struct {
+	Servers []server.ServerView `json:"servers"`
+}
+
+// LogsResponse is the body of GET /api/v1/servers/{id}/logs.
+type LogsResponse struct {
+	Entries []process.LogEntry `json:"entries"`
+}
+
+// CommandRequest is the body of POST /api/v1/servers/{id}/command.
+type CommandRequest struct {
+	Command string `json:"command"`
+}
+
+// RconLineDTO is one line of console command output.
+type RconLineDTO struct {
+	Colour uint16 `json:"colour"`
+	Output string `json:"output"`
+}
+
+// CommandResponse answers POST /api/v1/servers/{id}/command.
+type CommandResponse struct {
+	Command string        `json:"command"`
+	Lines   []RconLineDTO `json:"lines"`
+}
+
+// DescribeServerError maps an error of the server manager to the HTTP status,
+// error code and client-safe message describing it. Unrecognised errors yield
+// CodeInternal and a generic message; the caller is expected to log those.
+func DescribeServerError(err error) (status int, code, message string) {
+	// Validation and conflict messages are written for users and never contain
+	// secrets. Joined validation errors span several lines.
+	detail := func() string { return strings.ReplaceAll(err.Error(), "\n", "; ") }
+	switch {
+	case errors.Is(err, server.ErrNotFound):
+		return http.StatusNotFound, CodeNotFound, server.ErrNotFound.Error()
+	case errors.Is(err, server.ErrInvalidInput):
+		return http.StatusBadRequest, CodeInvalidInput, detail()
+	case errors.Is(err, server.ErrNoPortsAvailable):
+		return http.StatusConflict, CodeNoPortsAvailable, detail()
+	case errors.Is(err, server.ErrNotRunning):
+		return http.StatusConflict, CodeServerNotRunning, server.ErrNotRunning.Error()
+	case errors.Is(err, server.ErrConflict):
+		return http.StatusConflict, CodeConflict, detail()
+	case errors.Is(err, server.ErrAdminUnavailable):
+		return http.StatusServiceUnavailable, CodeAdminUnavailable, server.ErrAdminUnavailable.Error()
+	default:
+		return http.StatusInternalServerError, CodeInternal, "internal server error"
+	}
+}
+
+func (s *Server) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	status, code, message := DescribeServerError(err)
+	if code == CodeInternal {
+		s.internalError(w, r, err)
+		return
+	}
+	WriteError(w, status, code, message)
+}
+
+func writeNoContent(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListServers(w http.ResponseWriter, _ *http.Request) {
+	views := s.servers.List()
+	if views == nil {
+		views = []server.ServerView{}
+	}
+	WriteJSON(w, http.StatusOK, ServerListResponse{Servers: views})
+}
+
+func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
+	var req server.CreateRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	view, err := s.servers.Create(r.Context(), req)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	WriteJSON(w, http.StatusCreated, view)
+}
+
+func (s *Server) handleGetServer(w http.ResponseWriter, r *http.Request) {
+	s.writeServer(w, r, r.PathValue("id"))
+}
+
+func (s *Server) writeServer(w http.ResponseWriter, r *http.Request, id string) {
+	view, err := s.servers.Get(id)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request) {
+	force := r.URL.Query().Get("force") == "true"
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), deleteTimeout)
+	defer cancel()
+	if err := s.servers.Delete(ctx, r.PathValue("id"), force); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeNoContent(w)
+}
+
+// lifecycle runs a state changing operation and answers with the updated server.
+func (s *Server) lifecycle(ctx context.Context, w http.ResponseWriter, r *http.Request,
+	operation func(context.Context, string) error) {
+	id := r.PathValue("id")
+	if err := operation(ctx, id); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.writeServer(w, r, id)
+}
+
+func (s *Server) handleStartServer(w http.ResponseWriter, r *http.Request) {
+	s.lifecycle(r.Context(), w, r, s.servers.Start)
+}
+
+func (s *Server) handleStopServer(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), stopTimeout)
+	defer cancel()
+	s.lifecycle(ctx, w, r, s.servers.Stop)
+}
+
+func (s *Server) handleRestartServer(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), restartTimeout)
+	defer cancel()
+	s.lifecycle(ctx, w, r, s.servers.Restart)
+}
+
+func (s *Server) handleServerLogs(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.servers.Logs(r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if entries == nil {
+		entries = []process.LogEntry{}
+	}
+	WriteJSON(w, http.StatusOK, LogsResponse{Entries: entries})
+}
+
+func (s *Server) handleServerCommand(w http.ResponseWriter, r *http.Request) {
+	var req CommandRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	output, err := s.servers.RunCommand(r.Context(), r.PathValue("id"), req.Command)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	lines := make([]RconLineDTO, 0, len(output))
+	for _, line := range output {
+		lines = append(lines, RconLineDTO{Colour: line.Colour, Output: line.Output})
+	}
+	WriteJSON(w, http.StatusOK, CommandResponse{Command: req.Command, Lines: lines})
+}

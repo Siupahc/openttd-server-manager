@@ -3,8 +3,11 @@ package config
 import (
 	"bytes"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -26,7 +29,7 @@ func TestLoadDefaults(t *testing.T) {
 		PortRangeEnd:   3999,
 		LogLevel:       "info",
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
 	}
 }
@@ -41,6 +44,7 @@ func TestLoadFromEnvironment(t *testing.T) {
 		"LOG_LEVEL":        "DEBUG",
 		"ADMIN_USER":       "root",
 		"ADMIN_PASSWORD":   " s3cret ",
+		"TRUSTED_PROXIES":  "127.0.0.1,10.0.0.0/8",
 	}
 	for k, v := range values {
 		t.Setenv(k, v)
@@ -58,8 +62,11 @@ func TestLoadFromEnvironment(t *testing.T) {
 		LogLevel:       "debug",
 		AdminUser:      "root",
 		AdminPassword:  " s3cret ",
+		TrustedProxies: []netip.Prefix{
+			netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("10.0.0.0/8"),
+		},
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
 	}
 }
@@ -72,6 +79,14 @@ func TestLoadInvalid(t *testing.T) {
 		"port too high":    {"PORT_RANGE_END": "65536"},
 		"inverted range":   {"PORT_RANGE_START": "4000", "PORT_RANGE_END": "3999"},
 		"bad log level":    {"LOG_LEVEL": "verbose"},
+		"proxy host name":  {"TRUSTED_PROXIES": "nginx"},
+		"proxy with port":  {"TRUSTED_PROXIES": "127.0.0.1:80"},
+		"proxy with zone":  {"TRUSTED_PROXIES": "fe80::1%eth0"},
+		"proxy bad bits":   {"TRUSTED_PROXIES": "10.0.0.0/33"},
+		"proxy no bits":    {"TRUSTED_PROXIES": "10.0.0.0/"},
+		"proxy mapped net": {"TRUSTED_PROXIES": "::ffff:10.0.0.0/64"},
+		"one bad proxy":    {"TRUSTED_PROXIES": "127.0.0.1, bogus"},
+		"space separated":  {"TRUSTED_PROXIES": "127.0.0.1 ::1"},
 	}
 	for name, values := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -79,6 +94,43 @@ func TestLoadInvalid(t *testing.T) {
 				t.Fatal("expected an error")
 			}
 		})
+	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	for raw, want := range map[string][]string{
+		"":                          nil,
+		"  ":                        nil,
+		" , ":                       nil,
+		"127.0.0.1":                 {"127.0.0.1/32"},
+		"::1":                       {"::1/128"},
+		"::ffff:192.168.1.5":        {"192.168.1.5/32"},
+		"::ffff:10.0.0.0/104":       {"10.0.0.0/8"},
+		"172.18.3.4/12":             {"172.16.0.0/12"},
+		" 10.0.0.0/8 , fc00::/7,":   {"10.0.0.0/8", "fc00::/7"},
+		"127.0.0.1,::1,192.168.1.5": {"127.0.0.1/32", "::1/128", "192.168.1.5/32"},
+	} {
+		cfg, err := load(env(map[string]string{"TRUSTED_PROXIES": raw}))
+		if err != nil {
+			t.Errorf("%q: %v", raw, err)
+			continue
+		}
+		var got []string
+		for _, prefix := range cfg.TrustedProxies {
+			got = append(got, prefix.String())
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q = %v, want %v", raw, got, want)
+		}
+	}
+
+	cfg, err := load(env(nil))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	cfg.TrustedProxies = []netip.Prefix{{}}
+	if err := cfg.Validate(); err == nil {
+		t.Error("zero prefix: expected an error")
 	}
 }
 

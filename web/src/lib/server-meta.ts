@@ -1,0 +1,87 @@
+/** Labels and options describing OpenTTD servers. */
+import type { Landscape, ServerGameType, ServerState, ServerView } from './api';
+import { capitalize } from './format';
+import type { StatusView } from './status';
+
+export interface Option<T> {
+  value: T;
+  label: string;
+}
+
+export const GAME_TYPES: readonly Option<ServerGameType>[] = [
+  { value: 'local', label: 'Local (LAN or direct IP only)' },
+  { value: 'invite-only', label: 'Invite only (join with an invite code)' },
+  { value: 'public', label: 'Public (listed in the server browser)' },
+];
+
+export const LANDSCAPES: readonly Option<Landscape>[] = [
+  { value: 'temperate', label: 'Temperate' },
+  { value: 'arctic', label: 'Arctic' },
+  { value: 'tropic', label: 'Tropic' },
+  { value: 'toyland', label: 'Toyland' },
+];
+
+/** Short form for badges and summaries. */
+export function gameTypeLabel(type: string): string {
+  return type || 'unknown';
+}
+
+/** Map side lengths, keyed by their log2 as OpenTTD stores them. */
+export const MAP_SIZES: readonly Option<number>[] = [6, 7, 8, 9, 10, 11, 12].map((bits) => ({
+  value: bits,
+  label: String(2 ** bits),
+}));
+
+/** The preset names, which OpenTTD 15 converts to real-time intervals. */
+export const AUTOSAVE_OPTIONS: readonly Option<string>[] = [
+  { value: 'monthly', label: 'Monthly (every 10 minutes)' },
+  { value: 'quarterly', label: 'Quarterly (every 30 minutes)' },
+  { value: 'half year', label: 'Half year (every 60 minutes)' },
+  { value: 'yearly', label: 'Yearly (every 120 minutes)' },
+  { value: 'off', label: 'Off' },
+];
+
+export function autosaveLabel(autosave: string): string {
+  const preset = AUTOSAVE_OPTIONS.find((option) => option.value === autosave);
+  if (preset) return preset.label;
+  return /^\d+$/.test(autosave) ? `Every ${autosave} minutes` : autosave || '—';
+}
+
+export interface ServerStateView extends StatusView {
+  pulse: boolean;
+}
+
+const STATE_VIEWS: Record<ServerState, ServerStateView> = {
+  running: { label: 'Running', tone: 'ok', pulse: true },
+  starting: { label: 'Starting', tone: 'info', pulse: true },
+  stopping: { label: 'Stopping', tone: 'warn', pulse: false },
+  stopped: { label: 'Stopped', tone: 'neutral', pulse: false },
+  crashed: { label: 'Crashed', tone: 'danger', pulse: false },
+};
+
+export function serverStateView(state: ServerState): ServerStateView {
+  return STATE_VIEWS[state] ?? { label: capitalize(state), tone: 'neutral', pulse: false };
+}
+
+/** Whether the server has a live process. */
+export function isActive(state: ServerState): boolean {
+  return state === 'starting' || state === 'running' || state === 'stopping';
+}
+
+/** `512×512 · Temperate`, preferring what the running game reports. */
+export function mapLabel(server: ServerView): string {
+  const { config, runtime } = server;
+  const width = runtime.mapWidth || (config.mapX ? 2 ** config.mapX : 0);
+  const height = runtime.mapHeight || (config.mapY ? 2 ** config.mapY : 0);
+  const landscape = runtime.landscape || config.landscape;
+  const parts: string[] = [];
+  if (width && height) parts.push(`${width}×${height}`);
+  if (landscape) parts.push(capitalize(landscape));
+  return parts.join(' · ') || '—';
+}
+
+export function companyLabel(companyId: number): string {
+  if (companyId === 255) return 'Spectator';
+  if (companyId === 254) return 'Joining';
+  return companyId >= 0 && companyId <= 14 ? `Company #${companyId + 1}` : 'Unknown';
+}

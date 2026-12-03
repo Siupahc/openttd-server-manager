@@ -14,6 +14,7 @@
 
   const valueClasses: Record<Tone, string> = {
     ok: 'text-emerald-300',
+    info: 'text-sky-300',
     warn: 'text-amber-300',
     danger: 'text-rose-300',
     neutral: 'text-zinc-50',

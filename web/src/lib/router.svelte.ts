@@ -1,18 +1,43 @@
 /** Minimal History API router. */
 
-export type RouteName = 'dashboard' | 'system' | 'not-found';
+export type Route =
+  | { name: 'dashboard'; title: string }
+  | { name: 'server-create'; title: string }
+  | { name: 'server-detail'; title: string; params: { id: string } }
+  | { name: 'system'; title: string }
+  | { name: 'not-found'; title: string };
 
-export interface Route {
-  name: RouteName;
-  title: string;
-}
+export type RouteName = Route['name'];
 
-const ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
+const STATIC_ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ['/', { name: 'dashboard', title: 'Dashboard' }],
+  ['/servers/new', { name: 'server-create', title: 'Create Server' }],
   ['/system', { name: 'system', title: 'System & Diagnostics' }],
 ]);
 
 const NOT_FOUND: Route = { name: 'not-found', title: 'Page not found' };
+
+const SERVER_PATH = /^\/servers\/([^/]+)$/;
+
+function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+function matchRoute(path: string): Route {
+  const fixed = STATIC_ROUTES.get(path);
+  if (fixed) return fixed;
+  const segment = SERVER_PATH.exec(path)?.[1];
+  const id = segment === undefined ? null : decodeSegment(segment);
+  return id === null ? NOT_FOUND : { name: 'server-detail', title: 'Server', params: { id } };
+}
+
+export function serverHref(id: string): string {
+  return `/servers/${encodeURIComponent(id)}`;
+}
 
 function normalizePath(pathname: string): string {
   return pathname.replace(/\/+$/, '') || '/';
@@ -20,7 +45,7 @@ function normalizePath(pathname: string): string {
 
 class Router {
   #path = $state(normalizePath(window.location.pathname));
-  #route = $derived(ROUTES.get(this.#path) ?? NOT_FOUND);
+  #route = $derived(matchRoute(this.#path));
 
   get path(): string {
     return this.#path;

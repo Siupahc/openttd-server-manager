@@ -34,6 +34,16 @@ class SystemStore {
     if (!this.#requested) void this.refresh();
   }
 
+  /** Forgets the cached info and ignores any request still in flight. */
+  reset(): void {
+    this.#generation += 1;
+    this.#requested = false;
+    this.#info = null;
+    this.#error = null;
+    this.#loading = false;
+    this.#fetchedAt = null;
+  }
+
   /** Fetches fresh info. Resolves to `false` if the request failed. */
   async refresh(): Promise<boolean> {
     this.#requested = true;

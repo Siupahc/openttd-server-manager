@@ -38,7 +38,7 @@ func newSPAHandler(files fs.FS, logger *slog.Logger) *spaHandler {
 
 func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		methodNotAllowed(w, r)
+		methodNotAllowed(w, "GET, HEAD")
 		return
 	}
 

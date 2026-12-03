@@ -1,0 +1,175 @@
+/**
+ * Session state of the SPA. Live data (WebSocket, stores) only exists while
+ * authenticated: it is opened on the way in and torn down on the way out.
+ */
+import { untrack } from 'svelte';
+import {
+  ApiError,
+  getAuthStatus,
+  getMe,
+  login,
+  logout,
+  onUnauthorized,
+  setupAdmin,
+  type Credentials,
+  type User,
+} from './api';
+import { clearCommandHistory } from './console.svelte';
+import { lifecycle } from './lifecycle.svelte';
+import { servers } from './servers.svelte';
+import { system } from './system.svelte';
+import { toasts } from './toasts.svelte';
+import { ws } from './ws.svelte';
+
+export type AuthPhase = 'loading' | 'setup' | 'unauthenticated' | 'authenticated';
+
+class AuthStore {
+  #phase = $state<AuthPhase>('loading');
+  #user = $state.raw<User | null>(null);
+  #error = $state.raw<ApiError | null>(null);
+  #notice = $state<string | null>(null);
+  #checking = $state(false);
+  #signingOut = $state(false);
+  #verifying = false;
+
+  get phase(): AuthPhase {
+    return this.#phase;
+  }
+
+  get user(): User | null {
+    return this.#user;
+  }
+
+  /** Why the session status could not be determined, while `loading`. */
+  get error(): ApiError | null {
+    return this.#error;
+  }
+
+  /** Explanation to show on the sign in page, such as an expired session. */
+  get notice(): string | null {
+    return this.#notice;
+  }
+
+  get checking(): boolean {
+    return this.#checking;
+  }
+
+  get signingOut(): boolean {
+    return this.#signingOut;
+  }
+
+  /** Reacts to rejected requests. Returns a cleanup function. */
+  watch(): () => void {
+    return onUnauthorized(() => this.expire());
+  }
+
+  /** Asks the manager where the session stands. */
+  async check(): Promise<void> {
+    if (untrack(() => this.#checking)) return;
+    this.#checking = true;
+    try {
+      const status = await getAuthStatus();
+      this.#error = null;
+      if (status.authenticated && status.user) this.#enter(status.user);
+      else this.#phase = status.needsSetup ? 'setup' : 'unauthenticated';
+    } catch (error) {
+      this.#error =
+        error instanceof ApiError ? error : new ApiError('UNKNOWN', String(error), 0, { cause: error });
+    } finally {
+      this.#checking = false;
+    }
+  }
+
+  /** Creates the first administrator and signs in. Throws {@link ApiError}. */
+  async setup(credentials: Credentials): Promise<void> {
+    try {
+      const { user } = await setupAdmin(credentials);
+      this.#enter(user);
+    } catch (error) {
+      // Someone else completed the setup in the meantime.
+      if (error instanceof ApiError && error.status === 409) {
+        this.#notice = 'An administrator account already exists. Sign in instead.';
+        this.#phase = 'unauthenticated';
+      }
+      throw error;
+    }
+  }
+
+  /** Throws {@link ApiError}. */
+  async login(credentials: Credentials): Promise<void> {
+    const { user } = await login(credentials);
+    this.#enter(user);
+  }
+
+  /** Leaves the authenticated UI at once, then revokes the session. */
+  async logout(): Promise<void> {
+    if (untrack(() => this.#signingOut)) return;
+    this.#signingOut = true;
+    this.#leave(null);
+    try {
+      await logout();
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) {
+        toasts.warning(
+          'Sign out not confirmed',
+          'The manager could not be reached, so the session may still be active.',
+        );
+      }
+    } finally {
+      this.#signingOut = false;
+    }
+  }
+
+  /** Drops a session the manager no longer accepts. */
+  expire(): void {
+    untrack(() => {
+      if (this.#phase === 'authenticated') this.#leave('Your session has expired. Sign in again.');
+    });
+  }
+
+  /**
+   * Checks the session once. A browser hides why a WebSocket upgrade failed, so
+   * this tells an expired session apart from an unreachable manager.
+   */
+  async verify(): Promise<void> {
+    if (this.#verifying || untrack(() => this.#phase) !== 'authenticated') return;
+    this.#verifying = true;
+    try {
+      await getMe();
+    } catch {
+      // A 401 is handled by the hook; other failures say nothing about the session.
+    } finally {
+      this.#verifying = false;
+    }
+  }
+
+  #enter(user: User): void {
+    untrack(() => {
+      this.#reset();
+      this.#user = user;
+      this.#notice = null;
+      this.#phase = 'authenticated';
+      ws.connect();
+      system.load();
+    });
+  }
+
+  #leave(notice: string | null): void {
+    ws.disconnect();
+    this.#reset();
+    this.#user = null;
+    this.#notice = notice;
+    this.#phase = 'unauthenticated';
+  }
+
+  /** Discards everything belonging to a session. */
+  #reset(): void {
+    servers.clear();
+    system.reset();
+    lifecycle.clear();
+    clearCommandHistory();
+    ws.clearEvents();
+  }
+}
+
+export const auth = new AuthStore();

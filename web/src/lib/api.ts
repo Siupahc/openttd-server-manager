@@ -48,6 +48,19 @@ export interface RequestOptions extends RequestInit {
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+const unauthorizedHandlers = new Set<() => void>();
+
+/**
+ * Registers a handler called whenever the manager answers a request with
+ * HTTP 401. Returns a function that removes the handler.
+ */
+export function onUnauthorized(handler: () => void): () => void {
+  unauthorizedHandlers.add(handler);
+  return () => {
+    unauthorizedHandlers.delete(handler);
+  };
+}
+
 function isErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
   if (typeof value !== 'object' || value === null || !('error' in value)) return false;
   const { error } = value;
@@ -105,6 +118,9 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
   const parsed = parseJson(text);
 
   if (!response.ok) {
+    if (response.status === 401) {
+      for (const handler of unauthorizedHandlers) handler();
+    }
     if (parsed.ok && isErrorEnvelope(parsed.value)) {
       const { code, message } = parsed.value.error;
       throw new ApiError(code, message, response.status);
@@ -130,4 +146,238 @@ export function getHealth(options?: RequestOptions): Promise<Health> {
 
 export function getSystemInfo(options?: RequestOptions): Promise<SystemInfo> {
   return apiFetch<SystemInfo>('/api/v1/system/info', options);
+}
+
+// --- Authentication ---------------------------------------------------------
+
+export interface User {
+  id: string;
+  username: string;
+  role: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuthStatus {
+  needsSetup: boolean;
+  authenticated: boolean;
+  user: User | null;
+}
+
+export interface AuthSession {
+  user: User;
+  expiresAt: string;
+}
+
+export interface Credentials {
+  username: string;
+  password: string;
+}
+
+/** Password hashing is deliberately slow, notably on small boards. */
+const AUTH_TIMEOUT_MS = 20_000;
+
+export function getAuthStatus(): Promise<AuthStatus> {
+  return apiFetch<AuthStatus>('/api/v1/auth/status');
+}
+
+export function setupAdmin(credentials: Credentials): Promise<AuthSession> {
+  return apiFetch<AuthSession>('/api/v1/auth/setup', {
+    method: 'POST',
+    json: credentials,
+    timeoutMs: AUTH_TIMEOUT_MS,
+  });
+}
+
+export function login(credentials: Credentials): Promise<AuthSession> {
+  return apiFetch<AuthSession>('/api/v1/auth/login', {
+    method: 'POST',
+    json: credentials,
+    timeoutMs: AUTH_TIMEOUT_MS,
+  });
+}
+
+export function logout(): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/logout', { method: 'POST' });
+}
+
+export function getMe(): Promise<{ user: User }> {
+  return apiFetch<{ user: User }>('/api/v1/auth/me');
+}
+
+// --- Servers ----------------------------------------------------------------
+
+export type ServerState = 'stopped' | 'starting' | 'running' | 'stopping' | 'crashed';
+
+export type ServerGameType = 'local' | 'invite-only' | 'public';
+
+export type Landscape = 'temperate' | 'arctic' | 'tropic' | 'toyland';
+
+export interface Player {
+  clientId: number;
+  name: string;
+  /** Zero based company index; 254 means joining, 255 spectator. */
+  companyId: number;
+  joinDate: string;
+}
+
+export interface ServerMetrics {
+  cpuPercent: number;
+  memoryBytes: number;
+}
+
+export interface ConfigSummary {
+  serverGameType: string;
+  maxClients: number;
+  maxCompanies: number;
+  minActiveClients: number;
+  /** log2 of the map width (6..12 for 64..4096). */
+  mapX: number;
+  /** log2 of the map height. */
+  mapY: number;
+  landscape: string;
+  startingYear: number;
+  autosave: string;
+  hasServerPassword: boolean;
+  hasRconPassword: boolean;
+}
+
+export interface RuntimeState {
+  state: ServerState;
+  adminConnected: boolean;
+  pid: number;
+  startedAt: string | null;
+  exitCode: number | null;
+  lastError: string;
+  gameDate: string;
+  openttdVersion: string;
+  mapWidth: number;
+  mapHeight: number;
+  landscape: string;
+  playerCount: number;
+  players: Player[];
+  metrics: ServerMetrics;
+}
+
+export interface ServerView {
+  id: string;
+  name: string;
+  description: string;
+  gamePort: number;
+  autoRestart: boolean;
+  autoStart: boolean;
+  createdAt: string;
+  updatedAt: string;
+  config: ConfigSummary;
+  runtime: RuntimeState;
+}
+
+export interface CreateServerRequest {
+  name: string;
+  description?: string;
+  /** `0` assigns a free port automatically. */
+  gamePort?: number;
+  autoRestart?: boolean;
+  autoStart?: boolean;
+  serverPassword?: string;
+  rconPassword?: string;
+  serverGameType?: ServerGameType;
+  maxClients?: number;
+  maxCompanies?: number;
+  minActiveClients?: number;
+  /** log2, 6..12. */
+  mapX?: number;
+  /** log2, 6..12. */
+  mapY?: number;
+  landscape?: Landscape;
+  startingYear?: number;
+  autosave?: string;
+}
+
+/** One line of a server's terminal history. */
+export interface LogEntry {
+  /** Increases per server, but starts over when the manager restarts. */
+  id: number;
+  timestamp: string;
+  source: 'stdout' | 'stderr' | 'console' | 'command' | 'rcon' | 'system' | (string & {});
+  origin: string;
+  line: string;
+}
+
+export interface RconLine {
+  colour: number;
+  output: string;
+}
+
+export interface CommandResult {
+  command: string;
+  lines: RconLine[];
+}
+
+const CREATE_TIMEOUT_MS = 20_000;
+const START_TIMEOUT_MS = 20_000;
+/** Stopping waits for OpenTTD to shut down gracefully. */
+const STOP_TIMEOUT_MS = 35_000;
+const RESTART_TIMEOUT_MS = 40_000;
+const COMMAND_TIMEOUT_MS = 20_000;
+
+function serverPath(id: string, suffix = ''): string {
+  return `/api/v1/servers/${encodeURIComponent(id)}${suffix}`;
+}
+
+export function listServers(): Promise<{ servers: ServerView[] }> {
+  return apiFetch<{ servers: ServerView[] }>('/api/v1/servers');
+}
+
+export function createServer(request: CreateServerRequest): Promise<ServerView> {
+  return apiFetch<ServerView>('/api/v1/servers', {
+    method: 'POST',
+    json: request,
+    timeoutMs: CREATE_TIMEOUT_MS,
+  });
+}
+
+export function getServer(id: string): Promise<ServerView> {
+  return apiFetch<ServerView>(serverPath(id));
+}
+
+/** Deletes a server; `force` is required while it is active. */
+export function deleteServer(id: string, force = false): Promise<void> {
+  return apiFetch<void>(serverPath(id, force ? '?force=true' : ''), {
+    method: 'DELETE',
+    timeoutMs: STOP_TIMEOUT_MS,
+  });
+}
+
+export function startServer(id: string): Promise<ServerView> {
+  return apiFetch<ServerView>(serverPath(id, '/start'), {
+    method: 'POST',
+    timeoutMs: START_TIMEOUT_MS,
+  });
+}
+
+export function stopServer(id: string): Promise<ServerView> {
+  return apiFetch<ServerView>(serverPath(id, '/stop'), {
+    method: 'POST',
+    timeoutMs: STOP_TIMEOUT_MS,
+  });
+}
+
+export function restartServer(id: string): Promise<ServerView> {
+  return apiFetch<ServerView>(serverPath(id, '/restart'), {
+    method: 'POST',
+    timeoutMs: RESTART_TIMEOUT_MS,
+  });
+}
+
+export function getServerLogs(id: string): Promise<{ entries: LogEntry[] }> {
+  return apiFetch<{ entries: LogEntry[] }>(serverPath(id, '/logs'));
+}
+
+export function runServerCommand(id: string, command: string): Promise<CommandResult> {
+  return apiFetch<CommandResult>(serverPath(id, '/command'), {
+    method: 'POST',
+    json: { command },
+    timeoutMs: COMMAND_TIMEOUT_MS,
+  });
 }

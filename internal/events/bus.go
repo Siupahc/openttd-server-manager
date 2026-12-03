@@ -19,6 +19,8 @@ const (
 	TypeSnapshot               EventType = "snapshot"
 	TypePong                   EventType = "pong"
 	TypeError                  EventType = "error"
+	TypeServerCreated          EventType = "server.created"
+	TypeServerDeleted          EventType = "server.deleted"
 	TypeServerStateChanged     EventType = "server.state_changed"
 	TypeServerLog              EventType = "server.log"
 	TypeServerConsole          EventType = "server.console"

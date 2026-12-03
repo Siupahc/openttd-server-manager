@@ -2,7 +2,7 @@
 import type { ApiError, SystemInfo } from './api';
 import type { ConnectionState } from './ws.svelte';
 
-export type Tone = 'ok' | 'warn' | 'danger' | 'neutral';
+export type Tone = 'ok' | 'info' | 'warn' | 'danger' | 'neutral';
 
 export interface StatusView {
   label: string;

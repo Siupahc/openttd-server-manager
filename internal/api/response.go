@@ -8,9 +8,20 @@ import (
 
 // Error codes of the JSON error envelope.
 const (
-	CodeNotFound         = "NOT_FOUND"
-	CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
-	CodeInternal         = "INTERNAL_ERROR"
+	CodeNotFound           = "NOT_FOUND"
+	CodeMethodNotAllowed   = "METHOD_NOT_ALLOWED"
+	CodeInternal           = "INTERNAL_ERROR"
+	CodeUnauthorized       = "UNAUTHORIZED"
+	CodeBadRequest         = "BAD_REQUEST"
+	CodeInvalidInput       = "INVALID_INPUT"
+	CodeInvalidCredentials = "INVALID_CREDENTIALS"
+	CodeAlreadyConfigured  = "ALREADY_CONFIGURED"
+	CodeConflict           = "CONFLICT"
+	CodeNoPortsAvailable   = "NO_PORTS_AVAILABLE"
+	CodeServerNotRunning   = "SERVER_NOT_RUNNING"
+	CodeAdminUnavailable   = "ADMIN_UNAVAILABLE"
+	CodeRateLimited        = "RATE_LIMITED"
+	CodeTooLarge           = "PAYLOAD_TOO_LARGE"
 )
 
 // ErrorBody describes a failed request.

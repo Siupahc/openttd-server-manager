@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -461,5 +462,392 @@ func TestCrossOriginRejected(t *testing.T) {
 	}
 	if resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Errorf("response = %+v", resp)
+	}
+}
+
+type commandFunc func(ctx context.Context, serverID, command string) ([]RconLine, error)
+
+func (f commandFunc) ExecuteConsoleCommand(ctx context.Context, serverID, command string) ([]RconLine, error) {
+	return f(ctx, serverID, command)
+}
+
+func TestConsoleCommandSuccess(t *testing.T) {
+	calls := make(chan string, 1)
+	f := newFixture(t, Options{Commands: commandFunc(func(ctx context.Context, serverID, command string) ([]RconLine, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			return nil, errors.New("no deadline")
+		}
+		calls <- serverID + " " + command
+		return []RconLine{{Colour: 3, Output: "line one"}, {Output: "line two"}}, nil
+	})})
+	sender, other := dial(t, f.url), dial(t, f.url)
+
+	send(t, sender, `{"type":"console.command","serverId":"srv_a","data":{"command":"status","requestId":"r1"}}`)
+	msg := expect(t, sender, "server.rcon_result")
+	if got := <-calls; got != "srv_a status" {
+		t.Errorf("handler called with %q", got)
+	}
+	if msg.ServerID != "srv_a" || msg.Data["requestId"] != "r1" || msg.Data["command"] != "status" {
+		t.Errorf("result = %+v", msg)
+	}
+	if _, ok := msg.Data["error"]; ok {
+		t.Errorf("unexpected error field: %+v", msg.Data)
+	}
+	lines := msg.Data["lines"].([]any)
+	if len(lines) != 2 {
+		t.Fatalf("lines = %v", lines)
+	}
+	if first := lines[0].(map[string]any); first["colour"] != float64(3) || first["output"] != "line one" {
+		t.Errorf("first line = %v", first)
+	}
+	// The result is private to the sender.
+	roundTrip(t, other)
+}
+
+func TestConsoleCommandError(t *testing.T) {
+	f := newFixture(t, Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
+		return nil, errors.New("server is not running")
+	})})
+	conn := dial(t, f.url)
+	send(t, conn, `{"type":"console.command","serverId":"a","data":{"command":"status"}}`)
+	msg := expect(t, conn, "server.rcon_result")
+	if msg.Data["error"] != "server is not running" || msg.Data["command"] != "status" {
+		t.Errorf("result = %+v", msg.Data)
+	}
+	if lines, ok := msg.Data["lines"].([]any); !ok || len(lines) != 0 {
+		t.Errorf("lines = %#v, want an empty array", msg.Data["lines"])
+	}
+	if _, ok := msg.Data["requestId"]; ok {
+		t.Errorf("requestId should be omitted: %+v", msg.Data)
+	}
+}
+
+func TestConsoleCommandInvalid(t *testing.T) {
+	var calls atomic.Int32
+	f := newFixture(t, Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
+		calls.Add(1)
+		return nil, nil
+	})})
+	conn := dial(t, f.url)
+	long := strings.Repeat("x", maxServerIDLen+1)
+	for _, raw := range []string{
+		`{"type":"console.command","data":{"command":"status"}}`,
+		`{"type":"console.command","serverId":"` + long + `","data":{"command":"status"}}`,
+		`{"type":"console.command","serverId":"a"}`,
+		`{"type":"console.command","serverId":"a","data":null}`,
+		`{"type":"console.command","serverId":"a","data":"status"}`,
+		`{"type":"console.command","serverId":"a","data":{"command":5}}`,
+		`{"type":"console.command","serverId":"a","data":{"command":""}}`,
+		`{"type":"console.command","serverId":"a","data":{"command":"  "}}`,
+		`{"type":"console.command","serverId":"a","data":{"command":"help","requestId":"` + long + `"}}`,
+	} {
+		send(t, conn, raw)
+		if got := expect(t, conn, "error").Data["code"]; got != CodeInvalidMessage {
+			t.Errorf("%s: code = %v", raw, got)
+		}
+	}
+	roundTrip(t, conn)
+	if n := calls.Load(); n != 0 {
+		t.Errorf("handler called %d times", n)
+	}
+}
+
+func TestConsoleCommandConcurrencyLimit(t *testing.T) {
+	started := make(chan struct{}, 2*maxInFlightCommands)
+	release := make(chan struct{})
+	f := newFixture(t, Options{Commands: commandFunc(func(ctx context.Context, _, _ string) ([]RconLine, error) {
+		started <- struct{}{}
+		select {
+		case <-release:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})})
+	conn, other := dial(t, f.url), dial(t, f.url)
+	const command = `{"type":"console.command","serverId":"a","data":{"command":"status"}}`
+	wait := func() {
+		t.Helper()
+		select {
+		case <-started:
+		case <-time.After(testTimeout):
+			t.Fatal("command did not start")
+		}
+	}
+	for range maxInFlightCommands {
+		send(t, conn, command)
+		wait()
+	}
+	// Even a rejected command is answered with a result, carrying its ID.
+	for requestID, raw := range map[string]string{
+		"over": `{"type":"console.command","serverId":"a","data":{"command":"status","requestId":"over"}}`,
+		"":     command,
+	} {
+		send(t, conn, raw)
+		msg := expect(t, conn, "server.rcon_result")
+		if got, _ := msg.Data["requestId"].(string); got != requestID || msg.ServerID != "a" ||
+			msg.Data["command"] != "status" || msg.Data["error"] != "too many commands in progress" {
+			t.Errorf("rejection = %+v", msg)
+		}
+		if lines, ok := msg.Data["lines"].([]any); !ok || len(lines) != 0 {
+			t.Errorf("lines = %#v, want an empty array", msg.Data["lines"])
+		}
+	}
+	// The read loop is not stalled, and other clients have their own limit.
+	roundTrip(t, conn)
+	send(t, other, command)
+	wait()
+
+	close(release)
+	for range maxInFlightCommands {
+		expect(t, conn, "server.rcon_result")
+	}
+	expect(t, other, "server.rcon_result")
+	send(t, conn, command)
+	expect(t, conn, "server.rcon_result")
+}
+
+func TestConsoleCommandTimeout(t *testing.T) {
+	f := newFixture(t, Options{
+		CommandTimeout: 20 * time.Millisecond,
+		Commands: commandFunc(func(ctx context.Context, _, _ string) ([]RconLine, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}),
+	})
+	conn := dial(t, f.url)
+	send(t, conn, `{"type":"console.command","serverId":"a","data":{"command":"status"}}`)
+	if got := expect(t, conn, "server.rcon_result").Data["error"]; got != context.DeadlineExceeded.Error() {
+		t.Errorf("error = %v", got)
+	}
+}
+
+// A disconnect and a hub shutdown both cancel running commands.
+func TestConsoleCommandCancelled(t *testing.T) {
+	for name, end := range map[string]func(*testing.T, fixture, *websocket.Conn){
+		"disconnect": func(_ *testing.T, _ fixture, conn *websocket.Conn) { _ = conn.CloseNow() },
+		"shutdown": func(t *testing.T, f fixture, conn *websocket.Conn) {
+			readCtx := testContext(t)
+			go func() { _, _, _ = conn.Read(readCtx) }() // answers the close handshake
+			if err := f.hub.Shutdown(testContext(t)); err != nil {
+				t.Errorf("Shutdown: %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			started, cancelled := make(chan struct{}), make(chan error, 1)
+			f := newFixture(t, Options{CommandTimeout: time.Hour, Commands: commandFunc(func(ctx context.Context, _, _ string) ([]RconLine, error) {
+				close(started)
+				<-ctx.Done()
+				cancelled <- ctx.Err()
+				return nil, ctx.Err()
+			})})
+			conn := dial(t, f.url)
+			send(t, conn, `{"type":"console.command","serverId":"a","data":{"command":"status"}}`)
+			<-started
+			end(t, f, conn)
+			select {
+			case err := <-cancelled:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("ctx.Err() = %v", err)
+				}
+			case <-time.After(testTimeout):
+				t.Fatal("command was not cancelled")
+			}
+			waitFor(t, "unregistration", func() bool { return f.hub.ClientCount() == 0 })
+		})
+	}
+}
+
+func TestConsoleCommandPanic(t *testing.T) {
+	f := newFixture(t, Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
+		panic("secret detail")
+	})})
+	conn := dial(t, f.url)
+	send(t, conn, `{"type":"console.command","serverId":"a","data":{"command":"status"}}`)
+	if got := expect(t, conn, "server.rcon_result").Data["error"]; got != "internal error" {
+		t.Errorf("error = %v", got)
+	}
+	roundTrip(t, conn)
+}
+
+// Creation and deletion concern every client, whatever it subscribed to.
+func TestServerCreatedAndDeletedReachAllClients(t *testing.T) {
+	f := newFixture(t, Options{})
+	subscribed, plain := dial(t, f.url), dial(t, f.url)
+	send(t, subscribed, `{"type":"subscribe","serverId":"other","topics":["logs"]}`)
+	roundTrip(t, subscribed)
+
+	f.bus.Publish(events.Event{Type: events.TypeServerCreated, ServerID: "a", Data: map[string]any{"id": "a"}})
+	f.bus.Publish(events.Event{Type: events.TypeServerDeleted, ServerID: "a", Data: map[string]any{"id": "a"}})
+	for _, conn := range []*websocket.Conn{subscribed, plain} {
+		for _, typ := range []events.EventType{events.TypeServerCreated, events.TypeServerDeleted} {
+			if msg := expect(t, conn, string(typ)); msg.ServerID != "a" || msg.Data["id"] != "a" {
+				t.Errorf("event = %+v", msg)
+			}
+		}
+	}
+}
+
+// sessionFromQuery is a SessionExtractor for tests: the session ID comes from
+// the "session" parameter, and its lifetime from "ttl".
+func sessionFromQuery(r *http.Request) (string, time.Time) {
+	var expiresAt time.Time
+	if ttl, err := time.ParseDuration(r.URL.Query().Get("ttl")); err == nil {
+		expiresAt = time.Now().Add(ttl)
+	}
+	return r.URL.Query().Get("session"), expiresAt
+}
+
+const statusCommand = `{"type":"console.command","serverId":"a","data":{"command":"status"}}`
+
+func expectClosed(t *testing.T, conn *websocket.Conn, reason string) {
+	t.Helper()
+	_, data, err := conn.Read(testContext(t))
+	var closed websocket.CloseError
+	if !errors.As(err, &closed) || closed.Code != StatusSessionEnded || closed.Reason != reason {
+		t.Errorf("read = %q, %v; want close %d %q", data, err, StatusSessionEnded, reason)
+	}
+}
+
+// blockingCommands returns a handler whose single command runs until cancelled.
+func blockingCommands() (handler commandFunc, started chan struct{}, cancelled chan error) {
+	started, cancelled = make(chan struct{}, 1), make(chan error, 1)
+	return func(ctx context.Context, _, _ string) ([]RconLine, error) {
+		started <- struct{}{}
+		<-ctx.Done()
+		cancelled <- ctx.Err()
+		return nil, ctx.Err()
+	}, started, cancelled
+}
+
+func expectCancelled(t *testing.T, cancelled <-chan error) {
+	t.Helper()
+	select {
+	case err := <-cancelled:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("ctx.Err() = %v", err)
+		}
+	case <-time.After(testTimeout):
+		t.Fatal("command was not cancelled")
+	}
+}
+
+func TestDisconnectSession(t *testing.T) {
+	handler, started, cancelled := blockingCommands()
+	f := newFixture(t, Options{SessionExtractor: sessionFromQuery, Commands: handler, CommandTimeout: time.Hour})
+	first, second := dial(t, f.url+"?session=gone&ttl=1000000h"), dial(t, f.url+"?session=gone")
+	other, anonymous := dial(t, f.url+"?session=kept&ttl=1h"), dial(t, f.url)
+	send(t, first, statusCommand)
+	<-started
+
+	f.hub.DisconnectSession("")
+	f.hub.DisconnectSession("unknown")
+	roundTrip(t, second)
+	roundTrip(t, anonymous)
+
+	f.hub.DisconnectSession("gone")
+	// The running command is aborted before the client takes part in the close
+	// handshake, and its result is not delivered.
+	expectCancelled(t, cancelled)
+	expectClosed(t, first, reasonSessionRevoked)
+	expectClosed(t, second, reasonSessionRevoked)
+	roundTrip(t, other)
+	roundTrip(t, anonymous)
+	waitFor(t, "unregistration", func() bool { return f.hub.ClientCount() == 2 })
+
+	// An upgrade authenticated just before the revocation is refused.
+	expectClosed(t, dialRaw(t, f.url+"?session=gone"), reasonSessionRevoked)
+}
+
+func TestIdleConnectionClosesAtSessionExpiry(t *testing.T) {
+	f := newFixture(t, Options{SessionExtractor: sessionFromQuery})
+	lasting := dial(t, f.url+"?session=b&ttl=1h")
+	start := time.Now()
+	expiring := dial(t, f.url+"?session=a&ttl=500ms")
+	expectClosed(t, expiring, reasonSessionExpired)
+	if elapsed := time.Since(start); elapsed < 500*time.Millisecond {
+		t.Errorf("closed after %v, before the expiry", elapsed)
+	}
+	roundTrip(t, lasting)
+	waitFor(t, "unregistration", func() bool { return f.hub.ClientCount() == 1 })
+}
+
+func TestSessionExpiryCancelsCommands(t *testing.T) {
+	handler, _, cancelled := blockingCommands()
+	f := newFixture(t, Options{SessionExtractor: sessionFromQuery, Commands: handler, CommandTimeout: time.Hour})
+	conn := dial(t, f.url+"?session=a&ttl=500ms")
+	send(t, conn, statusCommand)
+	expectCancelled(t, cancelled)
+	expectClosed(t, conn, reasonSessionExpired)
+}
+
+func TestExpiredSessionIsRefused(t *testing.T) {
+	f := newFixture(t, Options{SessionExtractor: sessionFromQuery})
+	expectClosed(t, dialRaw(t, f.url+"?session=a&ttl=-1s"), reasonSessionExpired)
+}
+
+// The expiry is checked before every message, whether or not the timer, which
+// may lag behind the wall clock, has fired.
+func TestExpiredClientCannotRunCommands(t *testing.T) {
+	var calls atomic.Int32
+	hub := &Hub{opts: Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
+		calls.Add(1)
+		return nil, nil
+	})}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c := &client{
+		send: make(chan []byte, 1), quit: make(chan struct{}),
+		commandSlots: make(chan struct{}, 1), commandCtx: ctx, cancelCommands: cancel,
+		expiresAt: time.Now().Add(-time.Second),
+	}
+	var tasks sync.WaitGroup
+	hub.handle(c, &tasks, []byte(statusCommand))
+	tasks.Wait()
+
+	select {
+	case <-c.quit:
+	default:
+		t.Fatal("expired client was not stopped")
+	}
+	if c.closeCode != StatusSessionEnded || c.closeReason != reasonSessionExpired {
+		t.Errorf("closed with %d %q", c.closeCode, c.closeReason)
+	}
+	if calls.Load() != 0 || len(c.send) != 0 || ctx.Err() == nil {
+		t.Errorf("calls = %d, replies = %d, ctx.Err() = %v", calls.Load(), len(c.send), ctx.Err())
+	}
+}
+
+func TestNoSnapshotAfterDisconnect(t *testing.T) {
+	var hub *Hub
+	ready := make(chan struct{})
+	f := newFixture(t, Options{
+		SessionExtractor: sessionFromQuery,
+		Snapshot: snapshotFunc(func(context.Context) (any, error) {
+			<-ready
+			hub.DisconnectSession("a")
+			return map[string]any{"servers": []any{}}, nil
+		}),
+	})
+	hub = f.hub
+	close(ready)
+	conn := dialRaw(t, f.url+"?session=a")
+	expect(t, conn, "system.hello")
+	expectClosed(t, conn, reasonSessionRevoked)
+}
+
+func TestRevocationsAreBounded(t *testing.T) {
+	h := &Hub{revoked: make(map[string]time.Time)}
+	start := time.Now()
+	for i := range maxRevocations + 10 {
+		h.rememberRevocationLocked(strconv.Itoa(i), start.Add(time.Duration(i)))
+	}
+	if _, ok := h.revoked["0"]; ok || len(h.revoked) != maxRevocations {
+		t.Errorf("revocations = %d, oldest kept = %v", len(h.revoked), ok)
+	}
+	h.rememberRevocationLocked("later", start.Add(2*revocationTTL))
+	if len(h.revoked) != 1 {
+		t.Errorf("outdated revocations kept: %d", len(h.revoked))
 	}
 }

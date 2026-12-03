@@ -2,13 +2,20 @@
   import Activity from '@lucide/svelte/icons/activity';
   import Archive from '@lucide/svelte/icons/archive';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+  import LogOut from '@lucide/svelte/icons/log-out';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
+  import Plus from '@lucide/svelte/icons/plus';
   import Settings from '@lucide/svelte/icons/settings';
+  import UserRound from '@lucide/svelte/icons/user-round';
   import X from '@lucide/svelte/icons/x';
+  import { auth } from '../lib/auth.svelte';
   import { formatVersion } from '../lib/format';
   import type { IconComponent } from '../lib/icons';
-  import { link, router, type RouteName } from '../lib/router.svelte';
+  import { link, router, serverHref, type RouteName } from '../lib/router.svelte';
+  import { serverStateView } from '../lib/server-meta';
+  import { servers } from '../lib/servers.svelte';
+  import type { Tone } from '../lib/status';
   import { system } from '../lib/system.svelte';
   import { ws } from '../lib/ws.svelte';
   import BrandMark from './BrandMark.svelte';
@@ -34,6 +41,17 @@
     { label: 'Settings', icon: Settings },
   ];
 
+  const dotClasses: Record<Tone, string> = {
+    ok: 'bg-emerald-400',
+    info: 'animate-pulse bg-sky-400 motion-reduce:animate-none',
+    warn: 'bg-amber-400',
+    danger: 'bg-rose-500',
+    neutral: 'bg-zinc-600',
+  };
+
+  const activeServer = $derived(
+    router.route.name === 'server-detail' ? router.route.params.id : null,
+  );
   const version = $derived(ws.serverVersion ?? system.info?.version ?? null);
   const hideWhenCollapsed = $derived(collapsed ? 'lg:hidden' : '');
   const centerWhenCollapsed = $derived(collapsed ? 'lg:justify-center lg:px-0' : '');
@@ -93,6 +111,58 @@
       {/each}
     </ul>
 
+    <div class={hideWhenCollapsed}>
+      <div class="mb-1 flex items-center justify-between gap-2 pr-1 pl-3">
+        <p class="text-[11px] font-semibold tracking-wider text-zinc-600 uppercase">Servers</p>
+        <a
+          href="/servers/new"
+          use:link
+          onclick={onclose}
+          class="rounded-md p-1 hover:bg-zinc-800 hover:text-zinc-100 {router.route.name ===
+          'server-create'
+            ? 'text-emerald-300'
+            : 'text-zinc-500'}"
+          title="Create Server"
+          aria-label="Create Server"
+        >
+          <Plus class="size-4" />
+        </a>
+      </div>
+      {#if servers.totalCount === 0}
+        <p class="px-3 py-1 text-xs text-zinc-600">
+          {servers.hydrated ? 'No servers yet' : 'Loading…'}
+        </p>
+      {:else}
+        <ul class="space-y-0.5">
+          {#each servers.list as server (server.id)}
+            {@const view = serverStateView(server.runtime.state)}
+            {@const active = activeServer === server.id}
+            <li>
+              <a
+                href={serverHref(server.id)}
+                use:link
+                onclick={onclose}
+                title="{server.name} · {view.label}"
+                aria-current={active ? 'page' : undefined}
+                class="flex items-center gap-3 rounded-lg border px-3 py-1.5 text-sm transition-colors {active
+                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+                  : 'border-transparent text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100'}"
+              >
+                <span class="mx-1.25 size-2 shrink-0 rounded-full {dotClasses[view.tone]}"></span>
+                <span class="min-w-0 flex-1 truncate">{server.name}</span>
+                <span class="sr-only">{view.label}</span>
+                {#if server.runtime.playerCount > 0}
+                  <span class="font-mono text-xs text-zinc-500" title="Connected players">
+                    {server.runtime.playerCount}
+                  </span>
+                {/if}
+              </a>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+
     <div>
       <p class="mb-1 px-3 text-[11px] font-semibold tracking-wider text-zinc-600 uppercase {hideWhenCollapsed}">
         Coming soon
@@ -114,7 +184,26 @@
     </div>
   </nav>
 
-  <div class="border-t border-zinc-800 p-3">
+  <div class="space-y-2 border-t border-zinc-800 p-3">
+    <div class="flex items-center gap-2 {collapsed ? 'lg:justify-center' : ''}">
+      <UserRound class="ml-1 size-4.5 shrink-0 text-zinc-500 {hideWhenCollapsed}" />
+      <span
+        class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-200 {hideWhenCollapsed}"
+        title="Signed in as {auth.user?.username}"
+      >
+        {auth.user?.username}
+      </span>
+      <button
+        type="button"
+        class="flex items-center gap-1.5 rounded-md p-1.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+        title="Log out {auth.user?.username}"
+        aria-label="Log out"
+        onclick={() => auth.logout()}
+      >
+        <LogOut class="size-4.5" />
+        <span class={hideWhenCollapsed}>Logout</span>
+      </button>
+    </div>
     <div class="flex items-center justify-between gap-2 {centerWhenCollapsed}">
       <div class="min-w-0 px-1 text-xs text-zinc-500 {hideWhenCollapsed}">
         Backend

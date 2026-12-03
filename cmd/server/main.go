@@ -11,13 +11,16 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"openttd-server-manager/internal/api"
+	"openttd-server-manager/internal/auth"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/db"
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/server"
 	"openttd-server-manager/internal/ws"
 	"openttd-server-manager/web"
 )
@@ -28,7 +31,13 @@ var version string
 const (
 	readHeaderTimeout = 10 * time.Second
 	idleTimeout       = 2 * time.Minute
-	shutdownTimeout   = 15 * time.Second
+	pruneInterval     = time.Hour
+
+	// Shutdown budget per stage. The manager gets the largest share: it has to
+	// stop the OpenTTD processes, killing those that take too long.
+	httpShutdownTimeout    = 10 * time.Second
+	hubShutdownTimeout     = 5 * time.Second
+	managerShutdownTimeout = 25 * time.Second
 )
 
 func main() {
@@ -59,8 +68,9 @@ func run(ctx context.Context) (err error) {
 		return fmt.Errorf("prepare data directory: %w", err)
 	}
 
-	// Deferred calls run in reverse order: the hub is shut down first, then
-	// the event bus is closed and finally the database.
+	// Shutdown stops the HTTP server, the hub and the server manager. Deferred
+	// calls then run in reverse order: the session pruning ends, the event bus
+	// is closed and finally the database.
 	conn, err := db.Open(ctx, cfg.DBPath())
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
@@ -77,7 +87,39 @@ func run(ctx context.Context) (err error) {
 	bus := events.NewBus(logger)
 	defer bus.Close()
 
-	hub, err := ws.NewHub(ws.Options{Bus: bus, Version: build, Logger: logger})
+	authSvc, err := auth.NewService(conn, auth.Options{Logger: logger})
+	if err != nil {
+		return fmt.Errorf("create auth service: %w", err)
+	}
+	if err := authSvc.Bootstrap(ctx, cfg.AdminUser, cfg.AdminPassword); err != nil {
+		return fmt.Errorf("bootstrap admin account from ADMIN_USER and ADMIN_PASSWORD: %w", err)
+	}
+	pruneSessions(ctx, authSvc, logger)
+	pruneCtx, stopPruning := context.WithCancel(ctx)
+	var pruning sync.WaitGroup
+	pruning.Go(func() { pruneSessionsEvery(pruneCtx, pruneInterval, authSvc, logger) })
+	defer func() {
+		stopPruning()
+		pruning.Wait()
+	}()
+
+	manager, err := server.NewManager(server.Options{Config: cfg, DB: conn, Bus: bus, Logger: logger})
+	if err != nil {
+		return fmt.Errorf("create server manager: %w", err)
+	}
+	if err := manager.LoadExisting(ctx); err != nil {
+		return fmt.Errorf("load existing servers: %w", err)
+	}
+
+	hub, err := ws.NewHub(ws.Options{
+		Bus:      bus,
+		Snapshot: manager,
+		Commands: &commandAdapter{runner: manager, logger: logger},
+		Version:  build,
+		Logger:   logger,
+
+		SessionExtractor: webSocketSession,
+	})
 	if err != nil {
 		return fmt.Errorf("create websocket hub: %w", err)
 	}
@@ -90,8 +132,12 @@ func run(ctx context.Context) (err error) {
 		Config:    cfg,
 		WebSocket: hub,
 		WebFS:     webFS,
+		Auth:      authSvc,
+		Servers:   manager,
 		Version:   build,
 		Logger:    logger,
+
+		SessionDisconnector: hub,
 	})
 	if err != nil {
 		return fmt.Errorf("create api server: %w", err)
@@ -112,12 +158,19 @@ func run(ctx context.Context) (err error) {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpServer.Serve(listener) }()
 
+	// Only now that the manager is reachable, and sure to be shut down below,
+	// are processes launched. A server that fails to start must not take the
+	// manager down.
+	if err := manager.StartAutoStartServers(ctx); err != nil {
+		logger.Error("auto start servers", "error", err)
+	}
+
 	select {
 	case err := <-serveErr:
-		return errors.Join(fmt.Errorf("serve http: %w", err), shutdown(httpServer, hub))
+		return errors.Join(fmt.Errorf("serve http: %w", err), shutdown(httpServer, hub, manager))
 	case <-ctx.Done():
 		logger.Info("shutting down")
-		if err := shutdown(httpServer, hub); err != nil {
+		if err := shutdown(httpServer, hub, manager); err != nil {
 			return err
 		}
 		if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
@@ -127,18 +180,107 @@ func run(ctx context.Context) (err error) {
 	}
 }
 
-// shutdown stops the HTTP server and then the WebSocket hub, whose hijacked
-// connections http.Server.Shutdown does not track.
-func shutdown(httpServer *http.Server, hub *ws.Hub) error {
-	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
+// shutdown stops the HTTP server, then the WebSocket hub, whose hijacked
+// connections http.Server.Shutdown does not track, and finally the OpenTTD
+// servers. Every stage runs, with its own time limit, even if one before it
+// failed.
+func shutdown(httpServer *http.Server, hub *ws.Hub, manager *server.Manager) error {
+	stage := func(timeout time.Duration, stop func(context.Context) error) error {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		return stop(ctx)
+	}
+	return errors.Join(
+		stage(httpShutdownTimeout, func(ctx context.Context) error {
+			if err := httpServer.Shutdown(ctx); err != nil {
+				return errors.Join(fmt.Errorf("shut down http server: %w", err), httpServer.Close())
+			}
+			return nil
+		}),
+		stage(hubShutdownTimeout, func(ctx context.Context) error {
+			err := hub.Shutdown(ctx)
+			if errors.Is(err, context.DeadlineExceeded) {
+				// A peer that never answers the close handshake, such as a
+				// sleeping laptop, has been cut off. That is no failure.
+				slog.Warn("dropped unresponsive websocket clients", "error", err)
+				return nil
+			}
+			return err
+		}),
+		stage(managerShutdownTimeout, manager.Shutdown),
+	)
+}
 
-	var errs []error
-	if err := httpServer.Shutdown(ctx); err != nil {
-		errs = append(errs, fmt.Errorf("shut down http server: %w", err), httpServer.Close())
+// pruneSessions removes expired sessions. A failure is not fatal: expired
+// sessions are rejected anyway.
+func pruneSessions(ctx context.Context, authSvc *auth.Service, logger *slog.Logger) {
+	n, err := authSvc.PruneExpiredSessions(ctx)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		logger.Warn("prune expired sessions", "error", err)
+	case n > 0:
+		logger.Debug("pruned expired sessions", "count", n)
 	}
-	if err := hub.Shutdown(ctx); err != nil {
-		errs = append(errs, err)
+}
+
+// pruneSessionsEvery prunes periodically until ctx is done.
+func pruneSessionsEvery(ctx context.Context, interval time.Duration, authSvc *auth.Service, logger *slog.Logger) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pruneSessions(ctx, authSvc, logger)
+		}
 	}
-	return errors.Join(errs...)
+}
+
+// webSocketSession ties a WebSocket connection to the login session that
+// authenticated its upgrade request, so that it ends with it.
+func webSocketSession(r *http.Request) (sessionID string, expiresAt time.Time) {
+	session, ok := auth.SessionFromContext(r.Context())
+	if !ok {
+		return "", time.Time{}
+	}
+	return session.TokenHash, session.ExpiresAt
+}
+
+// commandAdapter runs the console commands of WebSocket clients on the server
+// manager.
+type commandAdapter struct {
+	runner api.ServerService
+	logger *slog.Logger
+}
+
+var _ ws.CommandHandler = (*commandAdapter)(nil)
+
+// ExecuteConsoleCommand implements ws.CommandHandler. The returned errors are
+// shown to clients, so internal details are only logged.
+func (a *commandAdapter) ExecuteConsoleCommand(ctx context.Context, serverID, command string) ([]ws.RconLine, error) {
+	output, err := a.runner.RunCommand(ctx, serverID, command)
+	if err != nil {
+		return nil, a.publicError(serverID, err)
+	}
+	lines := make([]ws.RconLine, 0, len(output))
+	for _, line := range output {
+		lines = append(lines, ws.RconLine{Colour: line.Colour, Output: line.Output})
+	}
+	return lines, nil
+}
+
+func (a *commandAdapter) publicError(serverID string, err error) error {
+	_, code, message := api.DescribeServerError(err)
+	if code != api.CodeInternal {
+		return errors.New(message)
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return errors.New("command timed out; it may still be executed")
+	case errors.Is(err, context.Canceled):
+		return errors.New("command cancelled")
+	}
+	a.logger.Error("run console command", "serverId", serverID, "error", err)
+	return errors.New("command failed")
 }

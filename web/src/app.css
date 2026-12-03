@@ -40,4 +40,29 @@
   .btn-secondary {
     @apply border-zinc-700 bg-zinc-800/60 text-zinc-200 enabled:hover:border-zinc-600 enabled:hover:bg-zinc-800;
   }
+
+  /* Anchors styled as buttons never match `:enabled`. */
+  a.btn-primary {
+    @apply hover:bg-emerald-500;
+  }
+
+  a.btn-secondary {
+    @apply hover:border-zinc-600 hover:bg-zinc-800;
+  }
+
+  .btn-danger {
+    @apply border-rose-500/50 bg-rose-600 text-white enabled:hover:bg-rose-500;
+  }
+
+  .input {
+    @apply w-full min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 enabled:hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-rose-500/70;
+  }
+
+  .checkbox {
+    @apply size-4 shrink-0 cursor-pointer accent-emerald-500;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800/60 px-1.5 py-0.5 text-xs whitespace-nowrap text-zinc-300;
+  }
 }

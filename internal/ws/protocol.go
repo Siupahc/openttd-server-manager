@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"openttd-server-manager/internal/events"
 )
 
@@ -52,6 +54,34 @@ const (
 	CodeSnapshotFailed = "SNAPSHOT_FAILED"
 )
 
+// StatusSessionEnded is the close code of connections whose session was revoked
+// or has expired. It lies in the range reserved for applications and mirrors
+// HTTP 401.
+const StatusSessionEnded websocket.StatusCode = 4401
+
+// CommandData is the payload of a "console.command" client message.
+type CommandData struct {
+	Command string `json:"command"`
+	// RequestID is optional and echoed in the result, so that the client can
+	// match it with its request.
+	RequestID string `json:"requestId,omitempty"`
+}
+
+// RconLine is one line of console command output.
+type RconLine struct {
+	Colour uint16 `json:"colour"` // OpenTTD TextColour
+	Output string `json:"output"`
+}
+
+// RconResultData is the payload of "server.rcon_result". It answers a
+// "console.command" and is only sent to the client that issued it.
+type RconResultData struct {
+	RequestID string     `json:"requestId,omitempty"`
+	Command   string     `json:"command"`
+	Lines     []RconLine `json:"lines"` // never null
+	Error     string     `json:"error,omitempty"`
+}
+
 // HelloData is the payload of "system.hello".
 type HelloData struct {
 	Version    string `json:"version"`
@@ -70,7 +100,8 @@ type ErrorData struct {
 }
 
 // topicFor returns the topic a client must subscribe to in order to receive
-// events of type t. Events without a topic are delivered to every client.
+// events of type t. Events without a topic, such as "server.created",
+// "server.deleted" and "server.state_changed", are delivered to every client.
 func topicFor(t events.EventType) (string, bool) {
 	switch t {
 	case events.TypeServerLog:

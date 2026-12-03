@@ -9,9 +9,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"runtime/debug"
+	"slices"
+	"strings"
 	"time"
 
+	"openttd-server-manager/internal/auth"
 	"openttd-server-manager/internal/config"
 )
 
@@ -20,11 +24,26 @@ import (
 //	go build -ldflags "-X main.version=1.2.3" ./cmd/server
 var Version = "0.1.0-dev"
 
-// Options configures a Server. WebSocket and WebFS are required.
+// SessionDisconnector closes the long lived connections of a login session.
+// *ws.Hub implements it.
+type SessionDisconnector interface {
+	// DisconnectSession takes the session's auth.SessionInfo.TokenHash.
+	DisconnectSession(sessionID string)
+}
+
+// Options configures a Server. WebSocket, WebFS, Auth and Servers are required.
 type Options struct {
 	Config    config.Config
 	WebSocket http.Handler
 	WebFS     fs.FS
+	Auth      *auth.Service
+	// SessionDisconnector is told about logouts. It defaults to WebSocket if
+	// that implements it.
+	SessionDisconnector SessionDisconnector
+	// Servers is implemented by *server.Manager.
+	Servers ServerService
+	// LoginRateLimit limits login attempts; the zero value selects the defaults.
+	LoginRateLimit LoginRateLimit
 	// Version defaults to the package variable Version.
 	Version string
 	Logger  *slog.Logger
@@ -37,7 +56,13 @@ type Server struct {
 	logger    *slog.Logger
 	startedAt time.Time
 	openttd   *openttdProbe
-	handler   http.Handler
+	auth      *auth.Service
+	servers   ServerService
+	logins    *rateLimiter
+	sessions  SessionDisconnector // may be nil
+	// trustedProxies may report client addresses in X-Forwarded-For.
+	trustedProxies []netip.Prefix
+	handler        http.Handler
 }
 
 // New creates a Server and registers its routes.
@@ -47,6 +72,16 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.WebFS == nil {
 		return nil, errors.New("new api server: nil web filesystem")
+	}
+	if opts.Auth == nil {
+		return nil, errors.New("new api server: nil auth service")
+	}
+	if opts.Servers == nil {
+		return nil, errors.New("new api server: nil server service")
+	}
+	if opts.SessionDisconnector == nil {
+		// Stays nil if the handler does not implement it.
+		opts.SessionDisconnector, _ = opts.WebSocket.(SessionDisconnector)
 	}
 	if opts.Version == "" {
 		opts.Version = Version
@@ -60,17 +95,16 @@ func New(opts Options) (*Server, error) {
 		logger:    opts.Logger,
 		startedAt: time.Now(),
 		openttd:   newOpenTTDProbe(opts.Config.OpenTTDBin, opts.Logger),
+		auth:      opts.Auth,
+		servers:   opts.Servers,
+		logins:    newRateLimiter(opts.LoginRateLimit),
+		sessions:  opts.SessionDisconnector,
+
+		trustedProxies: slices.Clone(opts.Config.TrustedProxies),
 	}
 
 	mux := http.NewServeMux()
-	// get registers a GET route and a JSON 405 for every other method.
-	get := func(pattern string, handler http.Handler) {
-		mux.Handle("GET "+pattern, handler)
-		mux.HandleFunc(pattern, methodNotAllowed)
-	}
-	get("/api/health", http.HandlerFunc(s.handleHealth))
-	get("/api/v1/system/info", http.HandlerFunc(s.handleSystemInfo))
-	get("/api/ws", opts.WebSocket)
+	s.registerRoutes(mux, opts.WebSocket)
 	// Unknown API paths must never fall through to the SPA.
 	mux.HandleFunc("/api", notFound)
 	mux.HandleFunc("/api/", notFound)
@@ -89,9 +123,53 @@ func notFound(w http.ResponseWriter, _ *http.Request) {
 	WriteError(w, http.StatusNotFound, CodeNotFound, "resource not found")
 }
 
-func methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Allow", "GET, HEAD")
+func methodNotAllowed(w http.ResponseWriter, allow string) {
+	w.Header().Set("Allow", allow)
 	WriteError(w, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "method not allowed")
+}
+
+// registerRoutes registers the API endpoints. Every other method on one of
+// their paths is answered with a JSON 405 listing the supported ones.
+func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
+	allowed := make(map[string][]string)
+	public := func(method, pattern string, handler http.Handler) {
+		mux.Handle(method+" "+pattern, handler)
+		allowed[pattern] = append(allowed[pattern], method)
+		if method == http.MethodGet {
+			allowed[pattern] = append(allowed[pattern], http.MethodHead) // implied by ServeMux
+		}
+	}
+	requireAuth := s.auth.RequireAuth(unauthorized)
+	protected := func(method, pattern string, handler http.Handler) {
+		public(method, pattern, requireAuth(handler))
+	}
+	f := func(h http.HandlerFunc) http.Handler { return h }
+
+	public(http.MethodGet, "/api/health", f(s.handleHealth))
+	public(http.MethodGet, "/api/v1/auth/status", f(s.handleAuthStatus))
+	public(http.MethodPost, "/api/v1/auth/setup", f(s.handleSetup))
+	public(http.MethodPost, "/api/v1/auth/login", f(s.handleLogin))
+	public(http.MethodPost, "/api/v1/auth/logout", f(s.handleLogout))
+
+	protected(http.MethodGet, "/api/v1/auth/me", f(s.handleMe))
+	protected(http.MethodGet, "/api/v1/system/info", f(s.handleSystemInfo))
+	protected(http.MethodGet, "/api/ws", webSocket)
+	protected(http.MethodGet, "/api/v1/servers", f(s.handleListServers))
+	protected(http.MethodPost, "/api/v1/servers", f(s.handleCreateServer))
+	protected(http.MethodGet, "/api/v1/servers/{id}", f(s.handleGetServer))
+	protected(http.MethodDelete, "/api/v1/servers/{id}", f(s.handleDeleteServer))
+	protected(http.MethodPost, "/api/v1/servers/{id}/start", f(s.handleStartServer))
+	protected(http.MethodPost, "/api/v1/servers/{id}/stop", f(s.handleStopServer))
+	protected(http.MethodPost, "/api/v1/servers/{id}/restart", f(s.handleRestartServer))
+	protected(http.MethodGet, "/api/v1/servers/{id}/logs", f(s.handleServerLogs))
+	protected(http.MethodPost, "/api/v1/servers/{id}/command", f(s.handleServerCommand))
+
+	for pattern, methods := range allowed {
+		allow := strings.Join(methods, ", ")
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) {
+			methodNotAllowed(w, allow)
+		})
+	}
 }
 
 // responseRecorder remembers what has been sent to the client.
