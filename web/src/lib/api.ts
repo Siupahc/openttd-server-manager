@@ -239,6 +239,29 @@ export type ServerGameType = 'local' | 'invite-only' | 'public';
 
 export type Landscape = 'temperate' | 'arctic' | 'tropic' | 'toyland';
 
+export type TownName =
+  | 'english'
+  | 'french'
+  | 'german'
+  | 'american'
+  | 'latin'
+  | 'silly'
+  | 'swedish'
+  | 'dutch'
+  | 'finnish'
+  | 'polish'
+  | 'slovak'
+  | 'norwegian'
+  | 'hungarian'
+  | 'austrian'
+  | 'romanian'
+  | 'czech'
+  | 'swiss'
+  | 'danish'
+  | 'turkish'
+  | 'italian'
+  | 'catalan';
+
 export interface Player {
   clientId: number;
   name: string;
@@ -305,6 +328,7 @@ export interface ConfigSummary {
   mapY: number;
   landscape: string;
   startingYear: number;
+  townName: string;
   autosave: string;
   hasServerPassword: boolean;
   hasRconPassword: boolean;
@@ -357,6 +381,8 @@ export interface CreateServerRequest {
   gamePort?: number;
   autoRestart?: boolean;
   autoStart?: boolean;
+  /** Defaults to `true` when omitted. */
+  loadLatestAutosave?: boolean;
   serverPassword?: string;
   rconPassword?: string;
   serverGameType?: ServerGameType;
@@ -369,6 +395,7 @@ export interface CreateServerRequest {
   mapY?: number;
   landscape?: Landscape;
   startingYear?: number;
+  townName?: TownName;
   autosave?: string;
   /** Empty or omitted runs the default system binary. */
   openttdVersion?: string;

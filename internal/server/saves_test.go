@@ -14,6 +14,7 @@ import (
 
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/openttd/ini"
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
 )
@@ -425,5 +426,81 @@ func TestConcurrentConfigurationAndLifecycle(t *testing.T) {
 	wg.Wait()
 	if err := h.m.Delete(ctx, v.ID, true); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCreateDefaultsAndTownName(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx := context.Background()
+
+	readTownName := func(id string) string {
+		t.Helper()
+		f, err := ini.LoadFile(filepath.Join(h.dir(id), ini.MainConfigName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _ := f.Get("game_creation", "town_name")
+		return ini.Unquote(v)
+	}
+
+	def := h.create(t, CreateRequest{Name: "Defaults"}, "")
+	if !def.LoadLatestAutosave {
+		t.Errorf("default LoadLatestAutosave = false, want true")
+	}
+	if def.Config.TownName != "english" {
+		t.Errorf("default TownName = %q, want %q", def.Config.TownName, "english")
+	}
+	if got := readTownName(def.ID); got != "english" {
+		t.Errorf("openttd.cfg town_name = %q, want %q", got, "english")
+	}
+
+	custom := h.create(t, CreateRequest{
+		Name:               "French",
+		TownName:           "french",
+		LoadLatestAutosave: ptr(false),
+	}, "")
+	if custom.LoadLatestAutosave {
+		t.Errorf("explicit LoadLatestAutosave = true, want false")
+	}
+	if custom.Config.TownName != "french" {
+		t.Errorf("custom TownName = %q, want %q", custom.Config.TownName, "french")
+	}
+	if got := readTownName(custom.ID); got != "french" {
+		t.Errorf("openttd.cfg town_name = %q, want %q", got, "french")
+	}
+
+	if _, err := h.m.Create(ctx, CreateRequest{Name: "BadTown", TownName: "atlantis"}); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("invalid town name err = %v, want ErrInvalidInput", err)
+	}
+}
+
+func TestSaveBeforeQuit(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	v := h.create(t, CreateRequest{Name: "AutoSaveOnStop"}, "")
+	h.useConsole(t, v.ID)
+
+	// Stopping a running server saves into save/autosave/exit.sav before quit.
+	h.running(t, v.ID)
+	h.stop(t, v.ID)
+	files, err := h.m.ListSaves(v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(savePaths(files), "autosave/exit.sav") {
+		t.Fatalf("saves after Stop = %v, want autosave/exit.sav", savePaths(files))
+	}
+	h.awaitLog(t, v.ID, SourceSystem, "Saved game to autosave/exit.sav before stopping")
+
+	// Shutdown (container stop) also saves into save/autosave/exit.sav before quit.
+	if err := h.m.DeleteSave(ctx, v.ID, "autosave/exit.sav"); err != nil {
+		t.Fatal(err)
+	}
+	h.running(t, v.ID)
+	if err := h.m.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(h.dir(v.ID), "save", "autosave", "exit.sav")); err != nil {
+		t.Fatalf("autosave/exit.sav missing after Shutdown: %v", err)
 	}
 }

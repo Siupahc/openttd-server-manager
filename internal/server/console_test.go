@@ -125,7 +125,7 @@ func (c *fakeConsole) runLocked(command string) ([]admin.RconLine, error) {
 		}
 		c.cwd = next
 	case "save":
-		path := filepath.Join(c.root, "save", arg+".sav")
+		path := filepath.Join(c.cwd, arg+".sav")
 		first, delay := completeSave, c.slowSaves
 		if delay > 0 {
 			first = partialSave

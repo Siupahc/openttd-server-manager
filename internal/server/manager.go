@@ -105,8 +105,10 @@ type Timing struct {
 	// SaveTimeout (30s) bounds the wait for OpenTTD to finish writing a
 	// savegame in the background. A savegame whose format has no recognisable
 	// end counts as written once it stopped changing for SaveSettle (500ms).
-	SaveTimeout time.Duration
-	SaveSettle  time.Duration
+	// SaveOnStopTimeout (10s) bounds the automatic save taken before quitting.
+	SaveTimeout       time.Duration
+	SaveSettle        time.Duration
+	SaveOnStopTimeout time.Duration
 }
 
 func (t Timing) withDefaults() Timing {
@@ -126,6 +128,7 @@ func (t Timing) withDefaults() Timing {
 	def(&t.MetricsInterval, process.DefaultMetricsInterval)
 	def(&t.SaveTimeout, 30*time.Second)
 	def(&t.SaveSettle, 500*time.Millisecond)
+	def(&t.SaveOnStopTimeout, 10*time.Second)
 	if len(t.ReconnectBackoff) == 0 {
 		t.ReconnectBackoff = []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second}
 	}
@@ -434,6 +437,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 		MapY:             req.MapY,
 		Landscape:        req.Landscape,
 		StartingYear:     req.StartingYear,
+		TownName:         req.TownName,
 		Autosave:         req.Autosave,
 	})
 	if errors.Is(err, ini.ErrInvalidParams) || errors.Is(err, ini.ErrInvalidEntry) {
@@ -453,13 +457,18 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 	if err := writeServerDir(dir, configs); err != nil {
 		return ServerView{}, fmt.Errorf("create server %s: %w", id, err)
 	}
+	loadLatestAutosave := true
+	if req.LoadLatestAutosave != nil {
+		loadLatestAutosave = *req.LoadLatestAutosave
+	}
 	now := time.Now().UTC()
 	rec := record{
 		ID: id, Name: req.Name, Description: req.Description,
 		GamePort: gamePort, AdminPort: adminPort,
 		AutoRestart: req.AutoRestart, AutoStart: req.AutoStart,
-		OpenTTDVersion: req.OpenTTDVersion,
-		CreatedAt:      now, UpdatedAt: now,
+		LoadLatestAutosave: loadLatestAutosave,
+		OpenTTDVersion:     req.OpenTTDVersion,
+		CreatedAt:          now, UpdatedAt: now,
 	}
 	i, err := m.newInstance(rec, dir, summarize(configs))
 	if err == nil {
@@ -558,7 +567,7 @@ func (m *Manager) Delete(ctx context.Context, id string, force bool) error {
 		if !force {
 			return fmt.Errorf("%w: server %s is running", ErrConflict, id)
 		}
-		switch err := m.stopLocked(ctx, i); {
+		switch err := m.stopLocked(ctx, i, false); {
 		case err == nil:
 			m.record(ctx, id, noteFrom(ctx, activity.ActionServerStopped, "Server stopped for its deletion"))
 		case !errors.Is(err, ErrNotRunning):

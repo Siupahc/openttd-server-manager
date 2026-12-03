@@ -1,5 +1,5 @@
 /** Labels and options describing OpenTTD servers. */
-import type { Landscape, ServerGameType, ServerState, ServerView } from './api';
+import type { Landscape, ServerGameType, ServerState, ServerView, TownName } from './api';
 import { capitalize } from './format';
 import type { StatusView } from './status';
 
@@ -20,6 +20,35 @@ export const LANDSCAPES: readonly Option<Landscape>[] = [
   { value: 'tropic', label: 'Tropic' },
   { value: 'toyland', label: 'Toyland' },
 ];
+
+export const TOWN_NAMES: readonly Option<TownName>[] = [
+  { value: 'english', label: 'English (Original)' },
+  { value: 'french', label: 'French' },
+  { value: 'german', label: 'German' },
+  { value: 'american', label: 'English (Additional)' },
+  { value: 'latin', label: 'Latin-American' },
+  { value: 'silly', label: 'Silly' },
+  { value: 'swedish', label: 'Swedish' },
+  { value: 'dutch', label: 'Dutch' },
+  { value: 'finnish', label: 'Finnish' },
+  { value: 'polish', label: 'Polish' },
+  { value: 'slovak', label: 'Slovak' },
+  { value: 'norwegian', label: 'Norwegian' },
+  { value: 'hungarian', label: 'Hungarian' },
+  { value: 'austrian', label: 'Austrian' },
+  { value: 'romanian', label: 'Romanian' },
+  { value: 'czech', label: 'Czech' },
+  { value: 'swiss', label: 'Swiss' },
+  { value: 'danish', label: 'Danish' },
+  { value: 'turkish', label: 'Turkish' },
+  { value: 'italian', label: 'Italian' },
+  { value: 'catalan', label: 'Catalan' },
+];
+
+export function townNameLabel(townName: string): string {
+  const match = TOWN_NAMES.find((option) => option.value === townName);
+  return match ? match.label : townName ? capitalize(townName) : '—';
+}
 
 /** Short form for badges and summaries. */
 export function gameTypeLabel(type: string): string {

@@ -7,10 +7,10 @@
   import Card from '../components/Card.svelte';
   import FormField from '../components/FormField.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
-  import { ApiError, createServer, type Landscape, type ServerGameType } from '../lib/api';
+  import { ApiError, createServer, type Landscape, type ServerGameType, type TownName } from '../lib/api';
   import { utf8Length } from '../lib/format';
   import { link, router, serverHref } from '../lib/router.svelte';
-  import { AUTOSAVE_OPTIONS, GAME_TYPES, LANDSCAPES, MAP_SIZES } from '../lib/server-meta';
+  import { AUTOSAVE_OPTIONS, GAME_TYPES, LANDSCAPES, MAP_SIZES, TOWN_NAMES } from '../lib/server-meta';
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -44,12 +44,14 @@
   let maxCompanies = $state<number | null>(15);
   let minActiveClients = $state<number | null>(0);
   let landscape = $state<Landscape>('temperate');
+  let townName = $state<TownName>('english');
   let mapX = $state(9);
   let mapY = $state(9);
   let startingYear = $state<number | null>(1950);
   let autosave = $state('monthly');
   let autoStart = $state(false);
   let autoRestart = $state(true);
+  let loadLatestAutosave = $state(true);
   /** Empty runs the default system binary. */
   let openttdVersion = $state('');
 
@@ -161,12 +163,14 @@
         maxCompanies: maxCompanies ?? undefined,
         minActiveClients: minActiveClients ?? 0,
         landscape,
+        townName,
         mapX,
         mapY,
         startingYear: startingYear ?? undefined,
         autosave,
         autoStart,
         autoRestart,
+        loadLatestAutosave,
         openttdVersion: openttdVersion || undefined,
       });
       servers.upsert(server, since);
@@ -347,6 +351,14 @@
         </select>
       </FormField>
 
+      <FormField id="townName" label="Town names" hint="Style of town names generated on new maps.">
+        <select id="townName" class="input" bind:value={townName}>
+          {#each TOWN_NAMES as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </FormField>
+
       <FormField id="autosave" label="Autosave" hint="Intervals are in real time.">
         <select id="autosave" class="input" bind:value={autosave}>
           {#each AUTOSAVE_OPTIONS as option (option.value)}
@@ -359,6 +371,15 @@
 
   <Card title="Lifecycle">
     <div class="space-y-3 p-4 sm:p-5">
+      <label class="flex cursor-pointer items-start gap-3 text-sm">
+        <input type="checkbox" class="checkbox mt-0.5" bind:checked={loadLatestAutosave} />
+        <span>
+          <span class="block font-medium text-zinc-200">Always resume latest autosave on start</span>
+          <span class="block text-xs text-zinc-500">
+            Resumes the newest autosave (including the save taken on stop/shutdown), or generates a new map when none exists yet.
+          </span>
+        </span>
+      </label>
       <label class="flex cursor-pointer items-start gap-3 text-sm">
         <input type="checkbox" class="checkbox mt-0.5" bind:checked={autoStart} />
         <span>

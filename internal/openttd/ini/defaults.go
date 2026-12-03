@@ -39,6 +39,18 @@ const (
 	LandscapeToyland   = "toyland"
 )
 
+// DefaultTownName is the default style of generated town names.
+const DefaultTownName = "english"
+
+// validTownNames are the built-in town name styles accepted by OpenTTD 15.3
+// for game_creation.town_name.
+var validTownNames = []string{
+	"english", "french", "german", "american", "latin", "silly", "swedish",
+	"dutch", "finnish", "polish", "slovak", "norwegian", "hungarian",
+	"austrian", "romanian", "czech", "swiss", "danish", "turkish", "italian",
+	"catalan",
+}
+
 const (
 	// iniVersion is the configuration format version written by OpenTTD 15.3.
 	// openttd.cfg must carry it: without it OpenTTD assumes a file from before
@@ -114,6 +126,7 @@ type ServerConfigParams struct {
 	MapY         int    // log2 of the map height, 6..12, default 9 (512)
 	Landscape    string // Landscape*, default LandscapeTemperate
 	StartingYear int    // 1..5000000, default 1950
+	TownName     string // game_creation.town_name, default DefaultTownName ("english")
 
 	// Autosave is the real-time autosave interval: "off", "monthly" (10 min),
 	// "quarterly" (30), "half year" (60), "yearly" (120) or a number of minutes
@@ -133,6 +146,7 @@ func (p *ServerConfigParams) ApplyDefaultsAndValidate() error {
 	setDefault(&p.MapY, defaultMapBits)
 	setDefault(&p.Landscape, LandscapeTemperate)
 	setDefault(&p.StartingYear, defaultYear)
+	setDefault(&p.TownName, DefaultTownName)
 	setDefault(&p.Autosave, defaultAutosave)
 
 	var errs []error
@@ -185,6 +199,9 @@ func (p *ServerConfigParams) ApplyDefaultsAndValidate() error {
 	}
 	if !slices.Contains([]string{LandscapeTemperate, LandscapeArctic, LandscapeTropic, LandscapeToyland}, p.Landscape) {
 		fail("landscape must be temperate, arctic, tropic or toyland, got %q", p.Landscape)
+	}
+	if !slices.Contains(validTownNames, p.TownName) {
+		fail("town name style %q is not a valid built-in OpenTTD town name set", p.TownName)
 	}
 
 	checkRange("max clients", p.MaxClients, minClients, maxClients)
@@ -270,6 +287,7 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 		{"network", "min_active_clients", itoa(params.MinActiveClients)},
 		{"game_creation", "landscape", params.Landscape},
 		{"game_creation", "starting_year", itoa(params.StartingYear)},
+		{"game_creation", "town_name", params.TownName},
 		{"game_creation", "map_x", itoa(params.MapX)},
 		{"game_creation", "map_y", itoa(params.MapY)},
 		{"version", "ini_version", iniVersion},

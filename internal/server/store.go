@@ -233,6 +233,7 @@ func summarize(c *ini.ServerConfigs) ConfigSummary {
 		MapY:              number("game_creation", "map_y"),
 		Landscape:         text(c.Main, "game_creation", "landscape"),
 		StartingYear:      number("game_creation", "starting_year"),
+		TownName:          text(c.Main, "game_creation", "town_name"),
 		Autosave:          autosaveName(text(c.Main, "gui", "autosave_interval")),
 		HasServerPassword: text(c.Secrets, "network", "server_password") != "",
 		HasRconPassword:   text(c.Secrets, "network", "rcon_password") != "",

@@ -320,7 +320,7 @@ func TestCreateGetListDelete(t *testing.T) {
 	}
 	wantConfig := ConfigSummary{
 		ServerGameType: "local", MaxClients: 10, MaxCompanies: 15, MapX: 7, MapY: 8, Landscape: "arctic",
-		StartingYear: 1962, Autosave: "quarterly", HasServerPassword: true, HasRconPassword: true,
+		StartingYear: 1962, TownName: "english", Autosave: "quarterly", HasServerPassword: true, HasRconPassword: true,
 	}
 	if v.Config != wantConfig {
 		t.Errorf("config = %+v, want %+v", v.Config, wantConfig)
@@ -634,7 +634,8 @@ func TestLifecycleWithAdminBridge(t *testing.T) {
 	if r.State != StateStopped || r.PID != 0 || r.AdminConnected || r.StartedAt != nil || r.ExitCode == nil || *r.ExitCode != 0 || r.LastError != "" || r.PlayerCount != 0 {
 		t.Errorf("runtime after stop = %+v", r)
 	}
-	if _, _, commands := second.history(); !slices.Equal(commands, []string{"quit"}) {
+	// Stop attempts saveBeforeQuit (starting with pwd) before sending quit.
+	if _, _, commands := second.history(); !slices.Equal(commands, []string{"pwd", "quit"}) {
 		t.Errorf("commands = %v", commands)
 	}
 	h.rec.awaitStates(t, v.ID, StateStarting, StateRunning, StateStopping, StateStopped)

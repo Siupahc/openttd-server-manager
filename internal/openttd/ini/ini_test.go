@@ -387,7 +387,7 @@ func TestDefaults(t *testing.T) {
 	want := ServerConfigParams{
 		ServerName: "x", GamePort: 1, AdminPort: 2, AdminPassword: "p",
 		ServerGameType: "local", MaxClients: 25, MaxCompanies: 15, MinActiveClients: 0,
-		MapX: 9, MapY: 9, Landscape: "temperate", StartingYear: 1950, Autosave: "monthly",
+		MapX: 9, MapY: 9, Landscape: "temperate", StartingYear: 1950, TownName: "english", Autosave: "monthly",
 	}
 	if p != want {
 		t.Errorf("got %+v, want %+v", p, want)
@@ -405,6 +405,8 @@ func TestValidation(t *testing.T) {
 		"autosave off":      func(p *ServerConfigParams) { p.Autosave = "off" },
 		"autosave minutes":  func(p *ServerConfigParams) { p.Autosave = "1440" },
 		"autosave halfyear": func(p *ServerConfigParams) { p.Autosave = "half year" },
+		"town name french":  func(p *ServerConfigParams) { p.TownName = "french" },
+		"town name catalan": func(p *ServerConfigParams) { p.TownName = "catalan" },
 	}
 	for name, change := range valid {
 		p := validParams()
@@ -416,6 +418,7 @@ func TestValidation(t *testing.T) {
 
 	invalid := map[string]func(*ServerConfigParams){
 		"no name":           func(p *ServerConfigParams) { p.ServerName = "   " },
+		"bad town name":     func(p *ServerConfigParams) { p.TownName = "klingon" },
 		"name too long":     func(p *ServerConfigParams) { p.ServerName = strings.Repeat("n", 80) },
 		"name too long utf": func(p *ServerConfigParams) { p.ServerName = strings.Repeat("é", 40) },
 		"name newline":      func(p *ServerConfigParams) { p.ServerName = "a\n[network]" },

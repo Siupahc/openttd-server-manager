@@ -92,7 +92,7 @@ func TestUpdateServer(t *testing.T) {
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "Before", ServerPassword: "keep-me"}, "")
-	if v.StartupSave != "" || v.LoadLatestAutosave || v.Runtime.PendingRestart == nil {
+	if v.StartupSave != "" || !v.LoadLatestAutosave || v.Runtime.PendingRestart == nil {
 		t.Errorf("new view = %+v", v)
 	}
 

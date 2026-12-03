@@ -21,6 +21,10 @@ import (
 const (
 	// quitCommand ends a dedicated server cleanly, on the rcon and on stdin.
 	quitCommand = "quit"
+	// exitSaveStem and exitSavePath name the automatic save written before a
+	// clean stop or container shutdown, matching OpenTTD's own exit.sav naming.
+	exitSaveStem = "exit"
+	exitSavePath = "autosave/exit.sav"
 	// drainTimeout is how long the admin events that were still under way get
 	// to arrive after the process exited.
 	drainTimeout = 2 * time.Second
@@ -66,7 +70,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 		return err
 	}
 	defer release()
-	if err := m.stopLocked(ctx, i); err != nil {
+	if err := m.stopLocked(ctx, i, true); err != nil {
 		return err
 	}
 	m.record(ctx, id, noteFrom(ctx, activity.ActionServerStopped, "Server stopped"))
@@ -83,7 +87,7 @@ func (m *Manager) Restart(ctx context.Context, id string) error {
 	if m.isClosing() {
 		return errShuttingDown
 	}
-	if err := m.stopLocked(ctx, i); err != nil && !errors.Is(err, ErrNotRunning) {
+	if err := m.stopLocked(ctx, i, true); err != nil && !errors.Is(err, ErrNotRunning) {
 		return fmt.Errorf("restart server %s: %w", id, err)
 	}
 	if err := ctx.Err(); err != nil {
@@ -359,8 +363,10 @@ func (m *Manager) autoRestart(i *instance, generation uint64) {
 	}
 }
 
-// stopLocked stops an active server. The caller holds i.op.
-func (m *Manager) stopLocked(ctx context.Context, i *instance) error {
+// stopLocked stops an active server. When saveBeforeStop is true and the server
+// is running with an admin session, it saves the game to autosave/exit.sav
+// before sending quit. The caller holds i.op.
+func (m *Manager) stopLocked(ctx context.Context, i *instance, saveBeforeStop bool) error {
 	i.mu.Lock()
 	i.cancelRestartLocked()
 	x := i.run
@@ -374,17 +380,67 @@ func (m *Manager) stopLocked(ctx context.Context, i *instance) error {
 		return nil
 	}
 	x.stopRequested = true
+	wasRunning := i.state == StateRunning
 	client := x.client
 	i.state = StateStopping
 	m.publishStateLocked(i)
 	i.mu.Unlock()
 	m.systemLog(i, "Stopping server")
 
+	if saveBeforeStop && wasRunning && client != nil && ctx.Err() == nil {
+		m.saveBeforeQuit(ctx, i, x, client)
+	}
+
 	if err := m.endProcess(ctx, i, x, client); err != nil {
 		return fmt.Errorf("stop server %s: %w", i.id, err)
 	}
 	<-x.handled
 	return nil
+}
+
+// saveBeforeQuit saves the running game into save/autosave/exit.sav so that a
+// subsequent start with LoadLatestAutosave resumes from the exact state at stop
+// or container shutdown. Failures are logged and never prevent the stop.
+func (m *Manager) saveBeforeQuit(ctx context.Context, i *instance, x *execution, client AdminClient) {
+	autosaveDir := filepath.Join(i.dir, saveDirName, "autosave")
+	if err := os.MkdirAll(autosaveDir, serverDirPerm); err != nil {
+		m.logger.Warn("save before stopping: prepare autosave directory", "serverId", i.id, "error", err)
+		return
+	}
+
+	i.saveMu.Lock()
+	defer i.saveMu.Unlock()
+
+	saveCtx, cancel := context.WithTimeout(ctx, m.timing.SaveOnStopTimeout)
+	defer cancel()
+
+	if err := m.changeDirectory(saveCtx, i, client, autosaveDir); err != nil {
+		m.logger.Warn("save before stopping: change console directory", "serverId", i.id, "error", err)
+		return
+	}
+
+	since := time.Now()
+	lines, err := m.consoleCommand(saveCtx, i, client, "save "+consoleQuote(exitSaveStem))
+	if err != nil {
+		m.logger.Warn("save before stopping", "serverId", i.id, "error", err)
+		m.systemLog(i, "Warning: could not save game before stopping: "+err.Error())
+		return
+	}
+	if line, failed := saveFailure(lines); failed {
+		m.logger.Warn("save before stopping refused", "serverId", i.id, "output", line)
+		m.systemLog(i, "Warning: could not save game before stopping: "+line)
+		return
+	}
+	if _, err := m.awaitSave(saveCtx, i, x, exitSavePath, since); err != nil {
+		m.logger.Warn("wait for save before stopping", "serverId", i.id, "error", err)
+		m.systemLog(i, "Warning: save before stopping did not finish in time: "+err.Error())
+		return
+	}
+	m.logger.Info("saved game before stopping", "serverId", i.id, "path", exitSavePath)
+	m.systemLog(i, "Saved game to "+exitSavePath+" before stopping")
+	if !m.isClosing() {
+		m.publishSaves(i)
+	}
 }
 
 // endProcess tries the rcon, then stdin, then signals.
@@ -460,7 +516,7 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 			if !active {
 				return
 			}
-			switch err := m.stopLocked(ctx, i); {
+			switch err := m.stopLocked(ctx, i, true); {
 			case err == nil:
 				m.record(ctx, i.id, systemNote(activity.ActionServerStopped, "Server stopped as the manager shut down"))
 			case !errors.Is(err, ErrNotRunning):

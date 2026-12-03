@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ServerView } from '../lib/api';
   import { capitalize, formatDateTime } from '../lib/format';
-  import { autosaveLabel, gameTypeLabel } from '../lib/server-meta';
+  import { autosaveLabel, gameTypeLabel, townNameLabel } from '../lib/server-meta';
   import Card from './Card.svelte';
 
   let { server }: { server: ServerView } = $props();
@@ -23,6 +23,7 @@
       },
       { label: 'Map size', value: `${size(config.mapX)}×${size(config.mapY)}` },
       { label: 'Landscape', value: config.landscape ? capitalize(config.landscape) : '—' },
+      { label: 'Town names', value: townNameLabel(config.townName) },
       { label: 'Starting year', value: String(config.startingYear || '—') },
       { label: 'Autosave', value: autosaveLabel(config.autosave) },
       { label: 'Startup save', value: server.startupSave || 'None (new random map)' },
