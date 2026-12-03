@@ -58,6 +58,10 @@ services:
       LOG_LEVEL: info
       # Optional: behind Nginx / Traefik / Caddy
       # TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12"
+
+networks:
+  default:
+    enable_ipv6: true
 ```
 
 2. On Linux hosts, create `./data` owned by UID/GID `1000` (the non-root user inside the container) before the first launch:
@@ -66,6 +70,8 @@ services:
 mkdir -p data && sudo chown -R 1000:1000 data
 docker compose up -d
 ```
+
+The servers accept players over both IPv4 and IPv6. `enable_ipv6` needs Docker 27 or newer, and your host needs an IPv6 address for players to reach it over IPv6.
 
 3. Open **`http://localhost:8080`** and create your admin account through the first-run setup screen.
 

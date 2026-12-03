@@ -63,8 +63,8 @@ const (
 
 	// serverClientName is the name the dedicated server itself chats under.
 	serverClientName = "Server"
-	// bindAddress listens on all IPv4 interfaces.
-	bindAddress = "0.0.0.0"
+	// bindSection lists the addresses OpenTTD listens on.
+	bindSection = "server_bind_addresses"
 
 	mainPerm    os.FileMode = 0o640
 	privatePerm os.FileMode = 0o640
@@ -286,7 +286,7 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build %s: %w", PrivateConfigName, err)
 	}
-	if err := private.SetRawLines("server_bind_addresses", []string{bindAddress}); err != nil {
+	if _, err := ApplyBindAddresses(private); err != nil {
 		return nil, fmt.Errorf("build %s: %w", PrivateConfigName, err)
 	}
 
@@ -301,6 +301,31 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 	}
 
 	return &ServerConfigs{Main: mainCfg, Private: private, Secrets: secrets}, nil
+}
+
+// BindAddresses returns the [server_bind_addresses] of every managed server:
+// all IPv4 and all IPv6 interfaces. OpenTTD opens its game (TCP and UDP) and
+// admin sockets on each of them, makes the IPv6 ones IPv6-only so both can
+// coexist, and keeps running on the others if one cannot be opened (a host
+// without IPv6).
+func BindAddresses() []string {
+	return []string{"0.0.0.0", "::"}
+}
+
+// ApplyBindAddresses sets [server_bind_addresses] of a private.cfg to
+// BindAddresses and reports whether that changed anything.
+func ApplyBindAddresses(private *File) (bool, error) {
+	if private == nil {
+		return false, errors.New("apply bind addresses: no private.cfg")
+	}
+	want := BindAddresses()
+	if private.HasSection(bindSection) && slices.Equal(private.RawLines(bindSection), want) {
+		return false, nil
+	}
+	if err := private.SetRawLines(bindSection, want); err != nil {
+		return false, fmt.Errorf("apply bind addresses: %w", err)
+	}
+	return true, nil
 }
 
 // WriteServerConfigs writes openttd.cfg, private.cfg (both 0640) and

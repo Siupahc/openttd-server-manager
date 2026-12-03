@@ -198,7 +198,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 		}
 	}
 	private := loadConfig(t, dir, "private.cfg")
-	if lines := private.RawLines("server_bind_addresses"); !slices.Equal(lines, []string{"0.0.0.0"}) {
+	if lines := private.RawLines("server_bind_addresses"); !slices.Equal(lines, ini.BindAddresses()) {
 		t.Errorf("bind addresses = %q", lines)
 	}
 	if v, _ := private.Get("network", "client_name"); v != "old" {

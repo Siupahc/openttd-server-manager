@@ -845,6 +845,46 @@ func TestLoadExistingAndAutoStart(t *testing.T) {
 	}
 }
 
+func TestLoadExistingUpgradesBindAddresses(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	v := h.create(t, CreateRequest{Name: "old"}, "")
+	path := filepath.Join(h.opts.Config.ServersDir(), v.ID, ini.PrivateConfigName)
+	// A server created by a manager that only listened on IPv4.
+	private, err := ini.LoadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := private.SetRawLines("server_bind_addresses", []string{"0.0.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := private.WriteFile(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.m.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	m := h.newManager(t)
+	h.m, h.net.manager = m, m
+	if err := m.LoadExisting(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.view(t, v.ID).Runtime; r.LastError != "" {
+		t.Errorf("lastError = %q", r.LastError)
+	}
+	upgraded, err := ini.LoadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := upgraded.RawLines("server_bind_addresses"); !slices.Equal(got, ini.BindAddresses()) {
+		t.Errorf("bind addresses = %q", got)
+	}
+	if name, _ := upgraded.Get("network", "server_name"); ini.Unquote(name) != "old" {
+		t.Errorf("server_name = %q", name)
+	}
+}
+
 func TestShutdown(t *testing.T) {
 	h := newHarness(t, func(o *Options) { o.Timing.RestartBackoff = []time.Duration{time.Hour} })
 	ctx := context.Background()

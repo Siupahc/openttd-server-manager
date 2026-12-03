@@ -50,7 +50,6 @@ const (
 	privateConfigPerm = 0o600
 
 	fallbackINIVersion = "7"
-	bindSection        = "server_bind_addresses"
 )
 
 // restoredDirs are the directories of a server that a restore replaces as a
@@ -460,11 +459,11 @@ func validINIVersion(v string) bool {
 }
 
 // mergePrivate adjusts a restored private.cfg; current is nil if there is none.
-func mergePrivate(restored, current *ini.File) error {
-	if current == nil || !current.HasSection(bindSection) {
-		return nil
-	}
-	return restored.SetRawLines(bindSection, current.RawLines(bindSection))
+// The bind addresses belong to the manager: an archive made by an older
+// version may only list IPv4.
+func mergePrivate(restored, _ *ini.File) error {
+	_, err := ini.ApplyBindAddresses(restored)
+	return err
 }
 
 // errRollback marks a failed swap that could not be undone completely.

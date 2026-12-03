@@ -46,3 +46,11 @@ services:
       # newer releases of the manager, or disable update checks completely.
       # UPDATE_CHECK_REPO: "Siupahc/openttd-server-manager"
       # DISABLE_UPDATE_CHECK: "false"
+
+networks:
+  default:
+    # IPv6 inside the container, so that players connecting over IPv6 reach
+    # OpenTTD with their own address (needed for IP bans) instead of Docker's
+    # gateway address. Docker 27+ picks a private IPv6 subnet by itself and
+    # publishes the ports above over both IPv4 and IPv6.
+    enable_ipv6: true

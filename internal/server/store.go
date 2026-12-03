@@ -198,6 +198,19 @@ func loadConfigs(dir string) (*ini.ServerConfigs, error) {
 	return &configs, nil
 }
 
+// upgradeBindAddresses brings the bind addresses of a server created by an
+// older manager (IPv4 only) up to date. It runs before any server starts.
+func upgradeBindAddresses(dir string, configs *ini.ServerConfigs) error {
+	changed, err := ini.ApplyBindAddresses(configs.Private)
+	if err != nil || !changed {
+		return err
+	}
+	if err := ini.WriteServerConfigs(dir, configs); err != nil {
+		return fmt.Errorf("write bind addresses: %w", err)
+	}
+	return nil
+}
+
 // summarize extracts the non-secret settings. Absent keys are left zero.
 func summarize(c *ini.ServerConfigs) ConfigSummary {
 	text := func(f *ini.File, section, key string) string {

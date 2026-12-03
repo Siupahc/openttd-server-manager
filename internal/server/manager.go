@@ -507,6 +507,10 @@ func (m *Manager) LoadExisting(ctx context.Context) error {
 			problem = "read configuration: " + err.Error()
 		} else {
 			summary = summarize(configs)
+			if err := upgradeBindAddresses(dir, configs); err != nil {
+				m.logger.Error("update server bind addresses", "serverId", rec.ID, "error", err)
+				problem = err.Error()
+			}
 		}
 		i, err := m.newInstance(rec, dir, summary)
 		if err != nil {

@@ -137,7 +137,7 @@ func (h *harness) bansFile(t *testing.T, id string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name, _ := private.Get("network", "server_name"); name == "" || !slices.Equal(private.RawLines("server_bind_addresses"), []string{"0.0.0.0"}) {
+	if name, _ := private.Get("network", "server_name"); name == "" || !slices.Equal(private.RawLines("server_bind_addresses"), ini.BindAddresses()) {
 		t.Errorf("private.cfg was damaged:\n%s", private)
 	}
 	return private.RawLines("bans")

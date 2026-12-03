@@ -62,7 +62,7 @@ web/
    - `openttd.cfg` MUST carry `[version] ini_version = 7` or OpenTTD 15.3 silently ignores `private.cfg` and `secrets.cfg`.
    - Shared assets (e.g., OpenGFX baseset) live in `<DATA_DIR>/shared/` or system baseset paths.
    - Always launch OpenTTD with `-x` (do not overwrite config files on exit) so the manager stays the single source of truth for configuration.
-   - OpenTTD 15.3 binds both game and admin ports using `[server_bind_addresses]` in `private.cfg` (`0.0.0.0`), so allocate each instance's `server_admin_port` in a dedicated **unpublished** internal range (e.g. `14000–14999`, outside `PORT_RANGE_START..PORT_RANGE_END`), generate a strong 32-char `admin_password` (OpenTTD's max length) in `secrets.cfg` (`0600`), and authenticate via `AdminJoinSecure` (X25519 PAKE + encrypted session).
+   - OpenTTD 15.3 binds both game and admin ports using `[server_bind_addresses]` in `private.cfg` (`0.0.0.0` and `::`, so IPv4 and IPv6), so allocate each instance's `server_admin_port` in a dedicated **unpublished** internal range (e.g. `14000–14999`, outside `PORT_RANGE_START..PORT_RANGE_END`), generate a strong 32-char `admin_password` (OpenTTD's max length) in `secrets.cfg` (`0600`), and authenticate via `AdminJoinSecure` (X25519 PAKE + encrypted session).
 4. **Security**:
    - Validate and sanitize all file paths (prevent path traversal on saves/configs/uploads).
    - Never expose `secrets.cfg` passwords or internal admin ports over unauthenticated routes or logs.

@@ -482,7 +482,7 @@ func TestGenerateServerConfigs(t *testing.T) {
 		wantValue(t, configs.Main, c.section, c.key, c.value)
 	}
 	wantValue(t, configs.Private, "network", "server_name", "My Server")
-	if got := configs.Private.RawLines("server_bind_addresses"); !slices.Equal(got, []string{"0.0.0.0"}) {
+	if got := configs.Private.RawLines("server_bind_addresses"); !slices.Equal(got, BindAddresses()) {
 		t.Errorf("bind addresses = %q", got)
 	}
 	wantValue(t, configs.Secrets, "network", "admin_password", params.AdminPassword)
@@ -553,5 +553,44 @@ func TestGenerateSecretPassword(t *testing.T) {
 		if _, err := GenerateSecretPassword(n); err == nil {
 			t.Errorf("GenerateSecretPassword(%d) succeeded", n)
 		}
+	}
+}
+
+func TestApplyBindAddresses(t *testing.T) {
+	f, err := Parse(strings.NewReader(`[network]
+client_name = Server
+
+[server_bind_addresses]
+0.0.0.0
+
+[bans]
+1.2.3.4
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, err := ApplyBindAddresses(f)
+	if err != nil || !changed {
+		t.Fatalf("first apply = %v, %v", changed, err)
+	}
+	if got := f.RawLines("server_bind_addresses"); !slices.Equal(got, []string{"0.0.0.0", "::"}) {
+		t.Errorf("bind addresses = %q", got)
+	}
+	if got := f.RawLines("bans"); !slices.Equal(got, []string{"1.2.3.4"}) {
+		t.Errorf("bans = %q", got)
+	}
+	if changed, err := ApplyBindAddresses(f); err != nil || changed {
+		t.Errorf("second apply = %v, %v", changed, err)
+	}
+
+	empty, err := Parse(strings.NewReader("[network]\nclient_name = Server\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := ApplyBindAddresses(empty); err != nil || !changed || !slices.Equal(empty.RawLines("server_bind_addresses"), BindAddresses()) {
+		t.Errorf("apply to a file without the section = %v, %v", changed, err)
+	}
+	if _, err := ApplyBindAddresses(nil); err == nil {
+		t.Error("nil file accepted")
 	}
 }
