@@ -10,7 +10,22 @@
   import { ApiError, createServer, type Landscape, type ServerGameType, type TownName } from '../lib/api';
   import { utf8Length } from '../lib/format';
   import { link, router, serverHref } from '../lib/router.svelte';
-  import { AUTOSAVE_OPTIONS, GAME_TYPES, LANDSCAPES, MAP_SIZES, TOWN_NAMES } from '../lib/server-meta';
+  import {
+    AUTOSAVE_OPTIONS,
+    GAME_TYPES,
+    INDUSTRY_DENSITY_OPTIONS,
+    LANDSCAPES,
+    MAP_SIZES,
+    RIVER_OPTIONS,
+    SEA_LEVEL_OPTIONS,
+    SMOOTHNESS_OPTIONS,
+    TERRAIN_TYPES,
+    TOWN_COUNT_OPTIONS,
+    TOWN_NAMES,
+    VARIETY_OPTIONS,
+    WATER_BORDER_EDGES,
+    WATER_BORDER_RANDOM,
+  } from '../lib/server-meta';
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -26,6 +41,10 @@
     | 'maxCompanies'
     | 'minActiveClients'
     | 'startingYear'
+    | 'customTerrainType'
+    | 'customTownNumber'
+    | 'customIndustryNumber'
+    | 'customSeaLevel'
     | 'openttdVersion';
 
   // OpenTTD silently truncates longer strings, so the limits are in bytes.
@@ -48,7 +67,25 @@
   let mapX = $state(9);
   let mapY = $state(9);
   let startingYear = $state<number | null>(1950);
+  let terrainType = $state(1);
+  let customTerrainType = $state<number | null>(30);
+  let variety = $state(0);
+  let smoothness = $state(1);
+  let amountOfRivers = $state(2);
+  let numberTowns = $state(2);
+  let customTownNumber = $state<number | null>(20);
+  let industryDensity = $state(4);
+  let customIndustryNumber = $state<number | null>(20);
+  let seaLevel = $state(0);
+  let customSeaLevel = $state<number | null>(10);
+  let borderMode = $state<'manual' | 'random'>('manual');
+  /** Bitmask (NE=1, SE=2, SW=4, NW=8) used when `borderMode === 'manual'`. */
+  let waterBordersMask = $state(15);
   let autosave = $state('monthly');
+
+  function toggleWaterBorder(bit: number): void {
+    waterBordersMask = waterBordersMask ^ bit;
+  }
   let autoStart = $state(false);
   let autoRestart = $state(true);
   let loadLatestAutosave = $state(true);
@@ -117,6 +154,10 @@
       maxCompanies: checkInteger(maxCompanies, 1, 15),
       minActiveClients: checkInteger(minActiveClients, 0, 255),
       startingYear: checkInteger(startingYear, 1, 5_000_000),
+      customTerrainType: terrainType === 5 ? checkInteger(customTerrainType, 1, 255) : undefined,
+      customTownNumber: numberTowns === 4 ? checkInteger(customTownNumber, 1, 5_000) : undefined,
+      customIndustryNumber: industryDensity === 6 ? checkInteger(customIndustryNumber, 1, 5_000) : undefined,
+      customSeaLevel: seaLevel === 4 ? checkInteger(customSeaLevel, 1, 90) : undefined,
       openttdVersion: versionGone ? 'This version is not installed any more.' : undefined,
     };
     return Object.fromEntries(Object.entries(all).filter(([, message]) => message !== undefined));
@@ -167,6 +208,18 @@
         mapX,
         mapY,
         startingYear: startingYear ?? undefined,
+        terrainType,
+        customTerrainType: terrainType === 5 ? (customTerrainType ?? undefined) : undefined,
+        variety,
+        smoothness,
+        amountOfRivers,
+        numberTowns,
+        customTownNumber: numberTowns === 4 ? (customTownNumber ?? undefined) : undefined,
+        industryDensity,
+        customIndustryNumber: industryDensity === 6 ? (customIndustryNumber ?? undefined) : undefined,
+        seaLevel,
+        customSeaLevel: seaLevel === 4 ? (customSeaLevel ?? undefined) : undefined,
+        waterBorders: borderMode === 'random' ? WATER_BORDER_RANDOM : waterBordersMask,
         autosave,
         autoStart,
         autoRestart,
@@ -319,7 +372,7 @@
 
   <Card title="World generation" description="Used when a new map is generated">
     <div class="grid gap-x-4 gap-y-2 p-4 sm:grid-cols-2 sm:p-5">
-      <FormField id="landscape" label="Landscape">
+      <FormField id="landscape" label="Climate">
         <select id="landscape" class="input" bind:value={landscape}>
           {#each LANDSCAPES as option (option.value)}
             <option value={option.value}>{option.label}</option>
@@ -351,6 +404,14 @@
         </select>
       </FormField>
 
+      <FormField id="terrainType" label="Terrain type">
+        <select id="terrainType" class="input" bind:value={terrainType}>
+          {#each TERRAIN_TYPES as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </FormField>
+
       <FormField id="townName" label="Town names" hint="Style of town names generated on new maps.">
         <select id="townName" class="input" bind:value={townName}>
           {#each TOWN_NAMES as option (option.value)}
@@ -359,7 +420,169 @@
         </select>
       </FormField>
 
-      <FormField id="autosave" label="Autosave" hint="Intervals are in real time.">
+      {#if terrainType === 5}
+        <FormField
+          id="customTerrainType"
+          label="Custom max terrain height"
+          hint="Maximum height level (1 to 255)."
+          error={shown('customTerrainType')}
+          class="sm:col-span-2"
+        >
+          <input
+            {...control('customTerrainType')}
+            class="input"
+            type="number"
+            min="1"
+            max="255"
+            bind:value={customTerrainType}
+          />
+        </FormField>
+      {/if}
+
+      <FormField id="variety" label="Variety distribution">
+        <select id="variety" class="input" bind:value={variety}>
+          {#each VARIETY_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </FormField>
+
+      <FormField id="numberTowns" label="No. of towns">
+        <select id="numberTowns" class="input" bind:value={numberTowns}>
+          {#each TOWN_COUNT_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </FormField>
+
+      {#if numberTowns === 4}
+        <FormField
+          id="customTownNumber"
+          label="Custom town count"
+          hint="1 to 5,000 towns."
+          error={shown('customTownNumber')}
+          class="sm:col-span-2"
+        >
+          <input
+            {...control('customTownNumber')}
+            class="input"
+            type="number"
+            min="1"
+            max="5000"
+            bind:value={customTownNumber}
+          />
+        </FormField>
+      {/if}
+
+      <FormField id="smoothness" label="Smoothness">
+        <select id="smoothness" class="input" bind:value={smoothness}>
+          {#each SMOOTHNESS_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </FormField>
+
+      <FormField id="industryDensity" label="No. of industries">
+        <select id="industryDensity" class="input" bind:value={industryDensity}>
+          {#each INDUSTRY_DENSITY_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </FormField>
+
+      {#if industryDensity === 6}
+        <FormField
+          id="customIndustryNumber"
+          label="Custom industry count"
+          hint="1 to 5,000 industries."
+          error={shown('customIndustryNumber')}
+          class="sm:col-span-2"
+        >
+          <input
+            {...control('customIndustryNumber')}
+            class="input"
+            type="number"
+            min="1"
+            max="5000"
+            bind:value={customIndustryNumber}
+          />
+        </FormField>
+      {/if}
+
+      <FormField id="amountOfRivers" label="Rivers">
+        <select id="amountOfRivers" class="input" bind:value={amountOfRivers}>
+          {#each RIVER_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </FormField>
+
+      <FormField id="seaLevel" label="Sea level">
+        <select id="seaLevel" class="input" bind:value={seaLevel}>
+          {#each SEA_LEVEL_OPTIONS as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </FormField>
+
+      {#if seaLevel === 4}
+        <FormField
+          id="customSeaLevel"
+          label="Custom sea level (%)"
+          hint="Percentage of map covered by sea (1 to 90)."
+          error={shown('customSeaLevel')}
+          class="sm:col-span-2"
+        >
+          <input
+            {...control('customSeaLevel')}
+            class="input"
+            type="number"
+            min="1"
+            max="90"
+            bind:value={customSeaLevel}
+          />
+        </FormField>
+      {/if}
+
+      <div class="space-y-2 sm:col-span-2">
+        <FormField
+          id="borderMode"
+          label="Map edges"
+          hint={borderMode === 'random'
+            ? 'Each edge is randomly chosen between water and freeform land.'
+            : 'Click any edge below to toggle between Water and Freeform (land).'}
+        >
+          <select id="borderMode" class="input" bind:value={borderMode}>
+            <option value="manual">Manual</option>
+            <option value="random">Random</option>
+          </select>
+        </FormField>
+
+        <div class="grid grid-cols-2 gap-2">
+          {#each WATER_BORDER_EDGES as edge (edge.bit)}
+            {@const isWater = (waterBordersMask & edge.bit) !== 0}
+            <button
+              type="button"
+              disabled={borderMode === 'random'}
+              onclick={() => toggleWaterBorder(edge.bit)}
+              aria-pressed={borderMode === 'manual' ? isWater : undefined}
+              class="flex items-center justify-between rounded-md border px-3 py-2 text-xs transition-colors {borderMode ===
+              'random'
+                ? 'cursor-not-allowed border-zinc-800 bg-zinc-900/50 text-zinc-500'
+                : isWater
+                  ? 'border-sky-500/40 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
+                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'}"
+            >
+              <span class="font-medium">{edge.label}</span>
+              <span class="font-mono text-[11px] uppercase">
+                {borderMode === 'random' ? 'Random' : isWater ? 'Water' : 'Freeform'}
+              </span>
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <FormField id="autosave" label="Autosave" hint="Intervals are in real time." class="sm:col-span-2">
         <select id="autosave" class="input" bind:value={autosave}>
           {#each AUTOSAVE_OPTIONS as option (option.value)}
             <option value={option.value}>{option.label}</option>

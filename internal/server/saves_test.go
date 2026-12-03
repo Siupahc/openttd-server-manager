@@ -457,6 +457,14 @@ func TestCreateDefaultsAndTownName(t *testing.T) {
 	custom := h.create(t, CreateRequest{
 		Name:               "French",
 		TownName:           "french",
+		TerrainType:        ptr(0),
+		Variety:            ptr(1),
+		Smoothness:         ptr(0),
+		AmountOfRivers:     ptr(1),
+		NumberTowns:        ptr(3),
+		IndustryDensity:    ptr(5),
+		SeaLevel:           ptr(0),
+		WaterBorders:       ptr(16),
 		LoadLatestAutosave: ptr(false),
 	}, "")
 	if custom.LoadLatestAutosave {
@@ -467,6 +475,25 @@ func TestCreateDefaultsAndTownName(t *testing.T) {
 	}
 	if got := readTownName(custom.ID); got != "french" {
 		t.Errorf("openttd.cfg town_name = %q, want %q", got, "french")
+	}
+	mainCfg, err := ini.LoadFile(filepath.Join(h.dir(custom.ID), ini.MainConfigName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct{ section, key, want string }{
+		{"difficulty", "terrain_type", "0"},
+		{"difficulty", "number_towns", "3"},
+		{"difficulty", "industry_density", "5"},
+		{"difficulty", "quantity_sea_lakes", "0"},
+		{"game_creation", "variety", "1"},
+		{"game_creation", "tgen_smoothness", "0"},
+		{"game_creation", "amount_of_rivers", "1"},
+		{"game_creation", "freeform_edges", "true"},
+		{"game_creation", "water_borders", "16"},
+	} {
+		if got, _ := mainCfg.Get(check.section, check.key); ini.Unquote(got) != check.want {
+			t.Errorf("%s.%s = %q, want %q", check.section, check.key, got, check.want)
+		}
 	}
 
 	if _, err := h.m.Create(ctx, CreateRequest{Name: "BadTown", TownName: "atlantis"}); !errors.Is(err, ErrInvalidInput) {

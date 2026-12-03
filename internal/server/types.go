@@ -148,25 +148,37 @@ type ServerView struct {
 // CreateRequest describes a new server. Zero values of optional fields select
 // the defaults of ini.ServerConfigParams.
 type CreateRequest struct {
-	Name               string `json:"name"`
-	Description        string `json:"description"`
-	GamePort           int    `json:"gamePort"` // 0 assigns a free port of the range
-	AutoRestart        bool   `json:"autoRestart"`
-	AutoStart          bool   `json:"autoStart"`
-	LoadLatestAutosave *bool  `json:"loadLatestAutosave"` // nil defaults to true
-	ServerPassword     string `json:"serverPassword"`
-	RconPassword       string `json:"rconPassword"`
-	ServerGameType     string `json:"serverGameType"`
-	MaxClients         int    `json:"maxClients"`
-	MaxCompanies       int    `json:"maxCompanies"`
-	MinActiveClients   int    `json:"minActiveClients"`
-	MapX               int    `json:"mapX"`
-	MapY               int    `json:"mapY"`
-	Landscape          string `json:"landscape"`
-	StartingYear       int    `json:"startingYear"`
-	TownName           string `json:"townName"`
-	Autosave           string `json:"autosave"`
-	OpenTTDVersion     string `json:"openttdVersion"` // empty: the default binary
+	Name                 string `json:"name"`
+	Description          string `json:"description"`
+	GamePort             int    `json:"gamePort"` // 0 assigns a free port of the range
+	AutoRestart          bool   `json:"autoRestart"`
+	AutoStart            bool   `json:"autoStart"`
+	LoadLatestAutosave   *bool  `json:"loadLatestAutosave"` // nil defaults to true
+	ServerPassword       string `json:"serverPassword"`
+	RconPassword         string `json:"rconPassword"`
+	ServerGameType       string `json:"serverGameType"`
+	MaxClients           int    `json:"maxClients"`
+	MaxCompanies         int    `json:"maxCompanies"`
+	MinActiveClients     int    `json:"minActiveClients"`
+	MapX                 int    `json:"mapX"`
+	MapY                 int    `json:"mapY"`
+	Landscape            string `json:"landscape"`
+	StartingYear         int    `json:"startingYear"`
+	TownName             string `json:"townName"`
+	TerrainType          *int   `json:"terrainType"`
+	CustomTerrainType    *int   `json:"customTerrainType"`
+	Variety              *int   `json:"variety"`
+	Smoothness           *int   `json:"smoothness"`
+	AmountOfRivers       *int   `json:"amountOfRivers"`
+	NumberTowns          *int   `json:"numberTowns"`
+	CustomTownNumber     *int   `json:"customTownNumber"`
+	IndustryDensity      *int   `json:"industryDensity"`
+	CustomIndustryNumber *int   `json:"customIndustryNumber"`
+	SeaLevel             *int   `json:"seaLevel"`
+	CustomSeaLevel       *int   `json:"customSeaLevel"`
+	WaterBorders         *int   `json:"waterBorders"`
+	Autosave             string `json:"autosave"`
+	OpenTTDVersion       string `json:"openttdVersion"` // empty: the default binary
 }
 
 // LogValue implements slog.LogValuer and keeps the passwords out of logs.

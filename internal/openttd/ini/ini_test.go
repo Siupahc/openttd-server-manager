@@ -407,6 +407,21 @@ func TestValidation(t *testing.T) {
 		"autosave halfyear": func(p *ServerConfigParams) { p.Autosave = "half year" },
 		"town name french":  func(p *ServerConfigParams) { p.TownName = "french" },
 		"town name catalan": func(p *ServerConfigParams) { p.TownName = "catalan" },
+		"world gen zero": func(p *ServerConfigParams) {
+			zero := 0
+			p.TerrainType, p.Variety, p.Smoothness, p.AmountOfRivers = &zero, &zero, &zero, &zero
+			p.NumberTowns, p.IndustryDensity, p.SeaLevel, p.WaterBorders = &zero, &zero, &zero, &zero
+		},
+		"world gen max": func(p *ServerConfigParams) {
+			v5, v3, v4, v6, v16 := 5, 3, 4, 6, 16
+			h, c, s := 255, 5000, 90
+			p.TerrainType, p.CustomTerrainType = &v5, &h
+			p.Variety, p.Smoothness, p.AmountOfRivers = &v5, &v3, &v3
+			p.NumberTowns, p.CustomTownNumber = &v4, &c
+			p.IndustryDensity, p.CustomIndustryNumber = &v6, &c
+			p.SeaLevel, p.CustomSeaLevel = &v4, &s
+			p.WaterBorders = &v16
+		},
 	}
 	for name, change := range valid {
 		p := validParams()
@@ -444,6 +459,15 @@ func TestValidation(t *testing.T) {
 		"late year":         func(p *ServerConfigParams) { p.StartingYear = 5_000_001 },
 		"autosave name":     func(p *ServerConfigParams) { p.Autosave = "weekly" },
 		"autosave minutes":  func(p *ServerConfigParams) { p.Autosave = "1441" },
+		"terrain too high":  func(p *ServerConfigParams) { v := 6; p.TerrainType = &v },
+		"smoothness high":   func(p *ServerConfigParams) { v := 4; p.Smoothness = &v },
+		"variety high":      func(p *ServerConfigParams) { v := 6; p.Variety = &v },
+		"rivers high":       func(p *ServerConfigParams) { v := 4; p.AmountOfRivers = &v },
+		"towns high":        func(p *ServerConfigParams) { v := 5; p.NumberTowns = &v },
+		"industries high":   func(p *ServerConfigParams) { v := 7; p.IndustryDensity = &v },
+		"sea level high":    func(p *ServerConfigParams) { v := 5; p.SeaLevel = &v },
+		"custom sea high":   func(p *ServerConfigParams) { v := 91; p.CustomSeaLevel = &v },
+		"water borders":     func(p *ServerConfigParams) { v := 17; p.WaterBorders = &v },
 	}
 	for name, change := range invalid {
 		p := validParams()

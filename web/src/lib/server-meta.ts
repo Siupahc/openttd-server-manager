@@ -50,6 +50,75 @@ export function townNameLabel(townName: string): string {
   return match ? match.label : townName ? capitalize(townName) : '—';
 }
 
+export const TERRAIN_TYPES: readonly Option<number>[] = [
+  { value: 0, label: 'Very flat' },
+  { value: 1, label: 'Flat' },
+  { value: 2, label: 'Hilly' },
+  { value: 3, label: 'Mountainous' },
+  { value: 4, label: 'Alpinist' },
+  { value: 5, label: 'Custom height' },
+];
+
+export const VARIETY_OPTIONS: readonly Option<number>[] = [
+  { value: 0, label: 'None' },
+  { value: 1, label: 'Very low' },
+  { value: 2, label: 'Low' },
+  { value: 3, label: 'Medium' },
+  { value: 4, label: 'High' },
+  { value: 5, label: 'Very high' },
+];
+
+export const SMOOTHNESS_OPTIONS: readonly Option<number>[] = [
+  { value: 0, label: 'Very smooth' },
+  { value: 1, label: 'Smooth' },
+  { value: 2, label: 'Rough' },
+  { value: 3, label: 'Very rough' },
+];
+
+export const RIVER_OPTIONS: readonly Option<number>[] = [
+  { value: 0, label: 'None' },
+  { value: 1, label: 'Few' },
+  { value: 2, label: 'Medium' },
+  { value: 3, label: 'Many' },
+];
+
+export const TOWN_COUNT_OPTIONS: readonly Option<number>[] = [
+  { value: 0, label: 'Very low' },
+  { value: 1, label: 'Low' },
+  { value: 2, label: 'Normal' },
+  { value: 3, label: 'High' },
+  { value: 4, label: 'Custom' },
+];
+
+export const INDUSTRY_DENSITY_OPTIONS: readonly Option<number>[] = [
+  { value: 0, label: 'Funding only' },
+  { value: 1, label: 'Minimal' },
+  { value: 2, label: 'Very low' },
+  { value: 3, label: 'Low' },
+  { value: 4, label: 'Normal' },
+  { value: 5, label: 'High' },
+  { value: 6, label: 'Custom' },
+];
+
+export const SEA_LEVEL_OPTIONS: readonly Option<number>[] = [
+  { value: 0, label: 'Very low' },
+  { value: 1, label: 'Low' },
+  { value: 2, label: 'Medium' },
+  { value: 3, label: 'High' },
+  { value: 4, label: 'Custom' },
+];
+
+/** OpenTTD water_borders value that randomises each map edge at generation. */
+export const WATER_BORDER_RANDOM = 16;
+
+/** Bit flags in game_creation.water_borders, ordered for the 2×2 edge grid. */
+export const WATER_BORDER_EDGES: readonly { bit: number; label: string }[] = [
+  { bit: 8, label: 'North-West' },
+  { bit: 1, label: 'North-East' },
+  { bit: 4, label: 'South-West' },
+  { bit: 2, label: 'South-East' },
+];
+
 /** Short form for badges and summaries. */
 export function gameTypeLabel(type: string): string {
   return type || 'unknown';

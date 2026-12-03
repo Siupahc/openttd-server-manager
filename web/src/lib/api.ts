@@ -396,6 +396,19 @@ export interface CreateServerRequest {
   landscape?: Landscape;
   startingYear?: number;
   townName?: TownName;
+  terrainType?: number;
+  customTerrainType?: number;
+  variety?: number;
+  smoothness?: number;
+  amountOfRivers?: number;
+  numberTowns?: number;
+  customTownNumber?: number;
+  industryDensity?: number;
+  customIndustryNumber?: number;
+  seaLevel?: number;
+  customSeaLevel?: number;
+  /** Bitmask (NE=1, SE=2, SW=4, NW=8) or 16 for Random. */
+  waterBorders?: number;
   autosave?: string;
   /** Empty or omitted runs the default system binary. */
   openttdVersion?: string;

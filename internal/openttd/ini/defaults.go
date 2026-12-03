@@ -67,11 +67,40 @@ const (
 	minYear, maxYear           = 1, 5_000_000
 	maxAutosaveMinutes         = 1440
 
-	defaultClients   = 25
-	defaultCompanies = 15
-	defaultMapBits   = 9 // 512 tiles
-	defaultYear      = 1950
-	defaultAutosave  = "monthly"
+	maxTerrainType          = 5
+	minCustomTerrainHeight  = 1
+	maxCustomTerrainHeight  = 255
+	maxVariety              = 5
+	maxSmoothness           = 3
+	maxAmountOfRivers       = 3
+	maxNumberTowns          = 4
+	minCustomTownNumber     = 1
+	maxCustomTownNumber     = 5000
+	maxIndustryDensity      = 6
+	minCustomIndustryNumber = 1
+	maxCustomIndustryNumber = 5000
+	maxSeaLevel             = 4
+	minCustomSeaLevel       = 1
+	maxCustomSeaLevel       = 90
+	maxWaterBorders         = 16
+
+	defaultClients              = 25
+	defaultCompanies            = 15
+	defaultMapBits              = 9 // 512 tiles
+	defaultYear                 = 1950
+	defaultAutosave             = "monthly"
+	defaultTerrainType          = 1 // Flat
+	defaultCustomTerrainHeight  = 30
+	defaultVariety              = 0 // None
+	defaultSmoothness           = 1 // Smooth
+	defaultAmountOfRivers       = 2 // Medium
+	defaultNumberTowns          = 2 // Normal
+	defaultCustomTownNumber     = 1
+	defaultIndustryDensity      = 4 // Normal
+	defaultCustomIndustryNumber = 1
+	defaultSeaLevel             = 0 // Very low
+	defaultCustomSeaLevel       = 1
+	defaultWaterBorders         = 15 // All water borders
 
 	// serverClientName is the name the dedicated server itself chats under.
 	serverClientName = "Server"
@@ -127,6 +156,21 @@ type ServerConfigParams struct {
 	Landscape    string // Landscape*, default LandscapeTemperate
 	StartingYear int    // 1..5000000, default 1950
 	TownName     string // game_creation.town_name, default DefaultTownName ("english")
+
+	// Optional world generation settings. Nil selects OpenTTD's default;
+	// pointer fields are used because 0 is a meaningful choice for most of them.
+	TerrainType          *int // difficulty.terrain_type, 0..5, default 1 (Flat)
+	CustomTerrainType    *int // game_creation.custom_terrain_type, 1..255, default 30
+	Variety              *int // game_creation.variety, 0..5, default 0 (None)
+	Smoothness           *int // game_creation.tgen_smoothness, 0..3, default 1 (Smooth)
+	AmountOfRivers       *int // game_creation.amount_of_rivers, 0..3, default 2 (Medium)
+	NumberTowns          *int // difficulty.number_towns, 0..4, default 2 (Normal)
+	CustomTownNumber     *int // game_creation.custom_town_number, 1..5000, default 1
+	IndustryDensity      *int // difficulty.industry_density, 0..6, default 4 (Normal)
+	CustomIndustryNumber *int // game_creation.custom_industry_number, 1..5000, default 1
+	SeaLevel             *int // difficulty.quantity_sea_lakes, 0..4, default 0 (Very low)
+	CustomSeaLevel       *int // game_creation.custom_sea_level, 1..90, default 1
+	WaterBorders         *int // game_creation.water_borders, 0..15 bitmask (NE=1,SE=2,SW=4,NW=8) or 16 (Random), default 15
 
 	// Autosave is the real-time autosave interval: "off", "monthly" (10 min),
 	// "quarterly" (30), "half year" (60), "yearly" (120) or a number of minutes
@@ -210,6 +254,23 @@ func (p *ServerConfigParams) ApplyDefaultsAndValidate() error {
 	checkRange("map x", p.MapX, minMapBits, maxMapBits)
 	checkRange("map y", p.MapY, minMapBits, maxMapBits)
 	checkRange("starting year", p.StartingYear, minYear, maxYear)
+	checkOptRange := func(name string, v *int, lo, hi int) {
+		if v != nil {
+			checkRange(name, *v, lo, hi)
+		}
+	}
+	checkOptRange("terrain type", p.TerrainType, 0, maxTerrainType)
+	checkOptRange("custom terrain height", p.CustomTerrainType, minCustomTerrainHeight, maxCustomTerrainHeight)
+	checkOptRange("variety distribution", p.Variety, 0, maxVariety)
+	checkOptRange("smoothness", p.Smoothness, 0, maxSmoothness)
+	checkOptRange("amount of rivers", p.AmountOfRivers, 0, maxAmountOfRivers)
+	checkOptRange("number of towns", p.NumberTowns, 0, maxNumberTowns)
+	checkOptRange("custom town number", p.CustomTownNumber, minCustomTownNumber, maxCustomTownNumber)
+	checkOptRange("industry density", p.IndustryDensity, 0, maxIndustryDensity)
+	checkOptRange("custom industry number", p.CustomIndustryNumber, minCustomIndustryNumber, maxCustomIndustryNumber)
+	checkOptRange("sea level", p.SeaLevel, 0, maxSeaLevel)
+	checkOptRange("custom sea level", p.CustomSeaLevel, minCustomSeaLevel, maxCustomSeaLevel)
+	checkOptRange("water borders", p.WaterBorders, 0, maxWaterBorders)
 
 	if _, err := autosaveMinutes(p.Autosave); err != nil {
 		errs = append(errs, err)
@@ -275,7 +336,14 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 	}
 	itoa := strconv.Itoa
 
-	mainCfg, err := build([]entry{
+	optInt := func(v *int, def int) int {
+		if v != nil {
+			return *v
+		}
+		return def
+	}
+
+	mainEntries := []entry{
 		{"gui", "autosave_interval", itoa(autosave)},
 		{"network", "server_port", itoa(params.GamePort)},
 		{"network", "server_admin_port", itoa(params.AdminPort)},
@@ -285,13 +353,36 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 		{"network", "max_clients", itoa(params.MaxClients)},
 		{"network", "max_companies", itoa(params.MaxCompanies)},
 		{"network", "min_active_clients", itoa(params.MinActiveClients)},
+		{"difficulty", "terrain_type", itoa(optInt(params.TerrainType, defaultTerrainType))},
+		{"difficulty", "number_towns", itoa(optInt(params.NumberTowns, defaultNumberTowns))},
+		{"difficulty", "industry_density", itoa(optInt(params.IndustryDensity, defaultIndustryDensity))},
+		{"difficulty", "quantity_sea_lakes", itoa(optInt(params.SeaLevel, defaultSeaLevel))},
 		{"game_creation", "landscape", params.Landscape},
 		{"game_creation", "starting_year", itoa(params.StartingYear)},
 		{"game_creation", "town_name", params.TownName},
 		{"game_creation", "map_x", itoa(params.MapX)},
 		{"game_creation", "map_y", itoa(params.MapY)},
-		{"version", "ini_version", iniVersion},
-	})
+		{"game_creation", "variety", itoa(optInt(params.Variety, defaultVariety))},
+		{"game_creation", "tgen_smoothness", itoa(optInt(params.Smoothness, defaultSmoothness))},
+		{"game_creation", "amount_of_rivers", itoa(optInt(params.AmountOfRivers, defaultAmountOfRivers))},
+		{"game_creation", "freeform_edges", "true"},
+		{"game_creation", "water_borders", itoa(optInt(params.WaterBorders, defaultWaterBorders))},
+	}
+	if params.CustomTerrainType != nil {
+		mainEntries = append(mainEntries, entry{"game_creation", "custom_terrain_type", itoa(*params.CustomTerrainType)})
+	}
+	if params.CustomTownNumber != nil {
+		mainEntries = append(mainEntries, entry{"game_creation", "custom_town_number", itoa(*params.CustomTownNumber)})
+	}
+	if params.CustomIndustryNumber != nil {
+		mainEntries = append(mainEntries, entry{"game_creation", "custom_industry_number", itoa(*params.CustomIndustryNumber)})
+	}
+	if params.CustomSeaLevel != nil {
+		mainEntries = append(mainEntries, entry{"game_creation", "custom_sea_level", itoa(*params.CustomSeaLevel)})
+	}
+	mainEntries = append(mainEntries, entry{"version", "ini_version", iniVersion})
+
+	mainCfg, err := build(mainEntries)
 	if err != nil {
 		return nil, fmt.Errorf("build %s: %w", MainConfigName, err)
 	}
