@@ -1,0 +1,25 @@
+# Frontend dependencies and build output.
+# web/dist/.gitkeep must stay tracked so //go:embed all:dist always compiles.
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Runtime data (SQLite, servers, saves). Anchored to the repository root so
+# that source packages which happen to be named "data" are not ignored.
+/data/
+
+# Go binaries, test and coverage output
+/bin/
+*.exe
+*.out
+coverage.*
+
+# Local environment files
+.env
+.env.local
+
+# OS / IDE junk
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

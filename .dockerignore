@@ -1,0 +1,23 @@
+# Keep the build context small and free of local state and secrets.
+.git
+
+# Frontend dependencies and build output are produced inside the image.
+**/node_modules
+web/dist/*
+!web/dist/.gitkeep
+
+# Runtime data and local build artifacts
+data
+bin
+**/*.exe
+**/*.out
+**/coverage.*
+**/.env*
+
+# Not needed to build the image
+README.md
+assets/
+.idea
+.vscode
+**/.DS_Store
+**/Thumbs.db

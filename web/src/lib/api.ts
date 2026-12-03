@@ -1,0 +1,133 @@
+/** Typed client for the manager's REST API. */
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+  };
+}
+
+export interface Health {
+  status: string;
+  version: string;
+}
+
+export interface SystemInfo {
+  version: string;
+  goVersion: string;
+  os: string;
+  arch: string;
+  openttdBin: string;
+  openttdAvailable: boolean;
+  openttdVersion: string;
+  dataDir: string;
+  portRange: { start: number; end: number };
+  uptimeSeconds: number;
+}
+
+export class ApiError extends Error {
+  /** Backend error code, or a client-side code such as `NETWORK_ERROR`. */
+  readonly code: string;
+  /** HTTP status, or `0` when no response was received. */
+  readonly status: number;
+
+  constructor(code: string, message: string, status: number, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ApiError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export interface RequestOptions extends RequestInit {
+  /** Value serialised as the JSON request body. Takes precedence over `body`. */
+  json?: unknown;
+  /** Abort the request after this many milliseconds. Ignored when `signal` is set. */
+  timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 10_000;
+
+function isErrorEnvelope(value: unknown): value is ApiErrorEnvelope {
+  if (typeof value !== 'object' || value === null || !('error' in value)) return false;
+  const { error } = value;
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    'message' in error &&
+    typeof error.message === 'string'
+  );
+}
+
+function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Performs a same-origin request and decodes the JSON response. Every failure
+ * other than a caller-initiated abort is thrown as an {@link ApiError}.
+ */
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { json, timeoutMs = DEFAULT_TIMEOUT_MS, headers, signal, body, ...init } = options;
+
+  const requestHeaders = new Headers(headers);
+  requestHeaders.set('Accept', 'application/json');
+  if (json !== undefined) requestHeaders.set('Content-Type', 'application/json');
+
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(path, {
+      credentials: 'same-origin',
+      ...init,
+      headers: requestHeaders,
+      body: json !== undefined ? JSON.stringify(json) : body,
+      signal: signal ?? AbortSignal.timeout(timeoutMs),
+    });
+    text = await response.text();
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    const timedOut = cause instanceof DOMException && cause.name === 'TimeoutError';
+    throw new ApiError(
+      timedOut ? 'TIMEOUT' : 'NETWORK_ERROR',
+      timedOut ? 'The manager did not respond in time' : 'Could not reach the manager',
+      0,
+      { cause },
+    );
+  }
+
+  const parsed = parseJson(text);
+
+  if (!response.ok) {
+    if (parsed.ok && isErrorEnvelope(parsed.value)) {
+      const { code, message } = parsed.value.error;
+      throw new ApiError(code, message, response.status);
+    }
+    throw new ApiError(
+      `HTTP_${response.status}`,
+      `Request failed with status ${response.status}`,
+      response.status,
+    );
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  if (!parsed.ok) {
+    throw new ApiError('INVALID_RESPONSE', 'The manager returned a non-JSON response', response.status);
+  }
+  return parsed.value as T;
+}
+
+export function getHealth(options?: RequestOptions): Promise<Health> {
+  return apiFetch<Health>('/api/health', options);
+}
+
+export function getSystemInfo(options?: RequestOptions): Promise<SystemInfo> {
+  return apiFetch<SystemInfo>('/api/v1/system/info', options);
+}

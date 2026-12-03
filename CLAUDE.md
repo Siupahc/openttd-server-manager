@@ -1,0 +1,135 @@
+# OpenTTD Server Manager — Engineering Guidelines
+
+## Project Overview
+
+OpenTTD Server Manager is a self-hosted web control panel (inspired by Crafty Controller) for deploying and managing multiple OpenTTD dedicated servers from a single Docker container.
+
+- **UI Language**: English.
+- **Target Deployment**: Single Docker container (`docker-compose.yml`) with one persistent `/data` volume, running the Go manager binary + embedded Svelte SPA + supervised OpenTTD server processes.
+- **Target Architectures**: `linux/amd64` initially, designed to keep `linux/arm64` (e.g., Raspberry Pi) easy to add.
+
+## Tech Stack
+
+- **Backend**: Go 1.25+, stdlib `net/http` (`http.ServeMux` method+pattern routing), `log/slog` structured logging.
+- **Database**: SQLite via `modernc.org/sqlite` (pure Go, **no CGO**).
+- **WebSocket**: `github.com/coder/websocket`.
+- **Frontend**: Svelte 5 (runes `$state`, `$derived`, `$effect`), Vite, TypeScript (strict), Tailwind CSS v4 (`@tailwindcss/vite`), pure SPA embedded into the Go binary via `//go:embed`.
+- **Go Module Path**: `openttd-server-manager`
+
+## Repository Layout
+
+```text
+cmd/server/             # Go entrypoint
+internal/
+  api/                  # HTTP handlers, middleware, SPA static serving
+  auth/                 # Authentication & sessions (Milestone 1+)
+  config/               # App configuration from environment variables
+  db/                   # SQLite connection & embedded SQL migrations
+  events/               # Typed in-process EventBus (pub/sub)
+  openttd/
+    admin/              # Native Go OpenTTD TCP Admin Port client (Milestone 1+)
+    ini/                # INI parser/writer for openttd.cfg & secrets.cfg (Milestone 1+)
+    settings/           # Structured OpenTTD settings catalog (Milestone 2+)
+  process/              # os/exec supervisor, log ring buffer, metrics (Milestone 1+)
+  saves/                # Savegame (.sav/.scn) management (Milestone 2+)
+  server/               # Domain orchestrator (Milestone 1+)
+  ws/                   # WebSocket Hub, client sessions, topic filtering
+web/
+  embed.go              # //go:embed all:dist helper for Go
+  dist/                 # Built frontend assets (contains .gitkeep in git)
+  src/                  # Svelte 5 SPA source
+```
+
+## Core Architecture Principles
+
+1. **Event-Driven, Zero Polling**:
+   - All live UI state flows through a single WebSocket (`/api/ws`) backed by `internal/events.Bus`.
+   - New WebSocket connections receive an initial `system.hello` + `snapshot`, then incremental push events only.
+   - Never introduce client-side `setInterval` polling for server status, logs, or player counts.
+2. **Single Binary Deployment**:
+   - `web/embed.go` embeds `web/dist` via `//go:embed all:dist`.
+   - Keep `web/dist/.gitkeep` intact so `go build ./...` and `go test ./...` always work without build tags, even before `npm run build`.
+   - In development, Vite runs on `:5173` and proxies `/api` (HTTP + WS) to Go on `:8080`.
+3. **OpenTTD Isolation & Source of Truth**:
+   - Each OpenTTD server lives in `<DATA_DIR>/servers/<server-id>/` with its own `openttd.cfg`, `secrets.cfg`, `save/`, and `logs/`.
+   - Shared assets (e.g., OpenGFX baseset) live in `<DATA_DIR>/shared/` or system baseset paths.
+   - Always launch OpenTTD with `-x` (do not overwrite `openttd.cfg` on exit) so the manager stays the single source of truth for configuration.
+   - Bind each instance's `server_admin_port` strictly to `127.0.0.1` with a generated `admin_password` in `secrets.cfg`, using `AdminJoinSecure` for OpenTTD 14/15+ compatibility.
+4. **Security**:
+   - Validate and sanitize all file paths (prevent path traversal on saves/configs/uploads).
+   - Never expose `secrets.cfg` passwords or internal admin ports over unauthenticated routes or logs.
+   - Use parameterized SQL queries exclusively.
+
+## API & WebSocket Contracts
+
+### HTTP REST API
+- Healthcheck: `GET /api/health` -> `200 OK` `{ "status": "ok", "version": "<ver>" }`
+- Versioned endpoints: `/api/v1/...`
+- JSON error envelope:
+  ```json
+  {
+    "error": {
+      "code": "NOT_FOUND",
+      "message": "Human readable message"
+    }
+  }
+  ```
+
+### WebSocket Protocol (`/api/ws`)
+All messages are UTF-8 JSON objects.
+
+**Server -> Client**:
+```json
+{
+  "type": "system.hello",
+  "serverId": "",
+  "timestamp": "2026-12-03T12:00:00Z",
+  "data": {}
+}
+```
+Standard event types:
+- `system.hello` — `{ "version": string, "serverTime": string }`
+- `snapshot` — `{ "servers": [] }` (full initial state on connect)
+- `pong` — `{ "timestamp": string }`
+- `error` — `{ "code": string, "message": string }`
+- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`
+
+**Client -> Server**:
+```json
+{
+  "type": "subscribe",
+  "serverId": "srv-123",
+  "topics": ["logs", "console", "metrics"],
+  "data": {}
+}
+```
+Standard client message types: `subscribe`, `unsubscribe`, `ping`, `console.command`, `chat.send`.
+
+## Coding Conventions
+
+### Go
+- Keep packages focused and dependencies minimal; prefer the standard library.
+- Pass `context.Context` as the first parameter for I/O, DB, and lifecycle operations.
+- Wrap errors with `fmt.Errorf("context: %w", err)`; never silently discard errors.
+- Avoid global mutable state; inject dependencies explicitly via constructors.
+- Write unit tests (`*_test.go`) for every new package, especially concurrency-sensitive code (`events`, `ws`, `db`, `api`).
+- Always verify with `go vet ./...` and `go test -race ./...` (or `go test ./...` if CGO is unavailable on Windows for `-race`).
+
+### Frontend (Svelte 5 + TypeScript)
+- Use Svelte 5 runes (`$state`, `$derived`, `$props`, `$effect`) — no legacy Svelte 4 `export let` or `writable` stores.
+- Strict TypeScript (`strict: true`, no `any`).
+- Tailwind CSS v4 utility classes, dark-mode-first design, crisp dashboard aesthetics (clean borders, clear status indicators, high contrast).
+- Verify with `npm run check` and `npm run build` in `web/`.
+
+## Environment Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `LISTEN_ADDR` | `:8080` | HTTP/WS listen address |
+| `DATA_DIR` | `./data` | Persistent data directory (SQLite, servers, shared assets) |
+| `OPENTTD_BIN` | `openttd` | Path or name of OpenTTD binary |
+| `PORT_RANGE_START` | `3979` | First game port auto-assigned to managed servers |
+| `PORT_RANGE_END` | `3999` | Last game port auto-assigned to managed servers |
+| `LOG_LEVEL` | `info` | Log level (`debug`, `info`, `warn`, `error`) |
+| `ADMIN_USER` | *(empty)* | Optional bootstrap admin username |
+| `ADMIN_PASSWORD` | *(empty)* | Optional bootstrap admin password |

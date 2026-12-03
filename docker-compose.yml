@@ -1,0 +1,36 @@
+# OpenTTD Server Manager
+#
+#   docker compose up -d --build     then open http://localhost:8080
+#
+# Linux hosts: the container runs as UID/GID 1000, so create the data directory
+# with matching ownership before the first start (Docker would create it as root):
+#
+#   mkdir -p data && sudo chown -R 1000:1000 data
+
+services:
+  openttd-manager:
+    build: .
+    # For published releases, replace "build: ." with a versioned image tag:
+    # image: ghcr.io/<owner>/openttd-server-manager:<version>
+    container_name: openttd-manager
+    restart: unless-stopped
+    # Time to shut down cleanly before Docker kills the container.
+    stop_grace_period: 30s
+    ports:
+      - "8080:8080" # web UI and API
+      # Game ports of the managed servers. Keep both sides identical, and in
+      # line with PORT_RANGE_START / PORT_RANGE_END below.
+      - "3979-3999:3979-3999/tcp"
+      - "3979-3999:3979-3999/udp"
+    volumes:
+      - ./data:/data # database, server directories, saves
+    environment:
+      LISTEN_ADDR: ":8080"
+      DATA_DIR: /data
+      OPENTTD_BIN: /usr/local/bin/openttd
+      PORT_RANGE_START: "3979"
+      PORT_RANGE_END: "3999"
+      LOG_LEVEL: info # debug, info, warn, error
+      # Optional: bootstrap the first admin account.
+      # ADMIN_USER: admin
+      # ADMIN_PASSWORD: change-me

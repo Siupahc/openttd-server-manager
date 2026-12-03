@@ -1,0 +1,552 @@
+// Package ws serves the manager's single WebSocket endpoint and relays events
+// from the in-process bus to connected clients.
+package ws
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"openttd-server-manager/internal/events"
+)
+
+// SnapshotProvider supplies the full state sent to every new connection.
+type SnapshotProvider interface {
+	GetSnapshot(ctx context.Context) (any, error)
+}
+
+type emptySnapshot struct{}
+
+func (emptySnapshot) GetSnapshot(context.Context) (any, error) {
+	return map[string]any{"servers": []any{}}, nil
+}
+
+// Options configures a Hub. Bus is required; zero values select the defaults.
+type Options struct {
+	Bus      *events.Bus
+	Snapshot SnapshotProvider
+	Version  string
+	Logger   *slog.Logger
+
+	// OriginPatterns lists additional allowed Origin hosts. By default only
+	// same-origin browser connections are accepted.
+	OriginPatterns []string
+
+	// SendBuffer is the number of messages queued per client before it is
+	// considered too slow and disconnected.
+	SendBuffer      int
+	BusBuffer       int
+	ReadLimit       int64
+	WriteTimeout    time.Duration
+	PingInterval    time.Duration
+	PongTimeout     time.Duration
+	SnapshotTimeout time.Duration
+}
+
+const (
+	defaultSendBuffer      = 1024
+	defaultBusBuffer       = 4096
+	defaultReadLimit       = 32 << 10
+	defaultWriteTimeout    = 10 * time.Second
+	defaultPingInterval    = 30 * time.Second
+	defaultPongTimeout     = 10 * time.Second
+	defaultSnapshotTimeout = 10 * time.Second
+
+	maxSubscriptions = 1024
+	maxServerIDLen   = 128
+)
+
+func (o *Options) setDefaults() {
+	if o.Snapshot == nil {
+		o.Snapshot = emptySnapshot{}
+	}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.SendBuffer <= 0 {
+		o.SendBuffer = defaultSendBuffer
+	}
+	if o.BusBuffer <= 0 {
+		o.BusBuffer = defaultBusBuffer
+	}
+	if o.ReadLimit <= 0 {
+		o.ReadLimit = defaultReadLimit
+	}
+	if o.WriteTimeout <= 0 {
+		o.WriteTimeout = defaultWriteTimeout
+	}
+	if o.PingInterval <= 0 {
+		o.PingInterval = defaultPingInterval
+	}
+	if o.PongTimeout <= 0 {
+		o.PongTimeout = defaultPongTimeout
+	}
+	if o.SnapshotTimeout <= 0 {
+		o.SnapshotTimeout = defaultSnapshotTimeout
+	}
+}
+
+// Hub tracks WebSocket clients and relays bus events to them.
+type Hub struct {
+	opts        Options
+	unsubscribe func()
+	relayDone   chan struct{}
+
+	mu       sync.RWMutex
+	clients  map[*client]struct{}
+	closed   bool
+	handlers sync.WaitGroup
+}
+
+// NewHub creates a hub and starts relaying events from opts.Bus. Call Shutdown
+// to release it.
+func NewHub(opts Options) (*Hub, error) {
+	if opts.Bus == nil {
+		return nil, errors.New("new hub: nil event bus")
+	}
+	opts.setDefaults()
+	ch, unsubscribe := opts.Bus.Subscribe(events.Filter{Buffer: opts.BusBuffer})
+	h := &Hub{
+		opts:        opts,
+		unsubscribe: unsubscribe,
+		relayDone:   make(chan struct{}),
+		clients:     make(map[*client]struct{}),
+	}
+	go h.relay(ch)
+	return h, nil
+}
+
+// ClientCount returns the number of connected clients.
+func (h *Hub) ClientCount() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return len(h.clients)
+}
+
+// Shutdown stops relaying events, closes every connection and waits for their
+// handlers to return. If ctx expires first, connections are dropped abruptly.
+func (h *Hub) Shutdown(ctx context.Context) error {
+	h.mu.Lock()
+	h.closed = true
+	for c := range h.clients {
+		c.stop(websocket.StatusGoingAway, "server shutting down")
+	}
+	h.mu.Unlock()
+	h.unsubscribe()
+
+	done := make(chan struct{})
+	go func() {
+		h.handlers.Wait()
+		<-h.relayDone
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		h.mu.RLock()
+		for c := range h.clients {
+			c.abort()
+		}
+		h.mu.RUnlock()
+		return fmt.Errorf("shut down websocket hub: %w", ctx.Err())
+	}
+}
+
+func (h *Hub) relay(ch <-chan events.Event) {
+	defer close(h.relayDone)
+	for evt := range ch {
+		h.broadcast(evt)
+	}
+}
+
+func (h *Hub) broadcast(evt events.Event) {
+	payload, err := encode(evt.Type, evt.ServerID, evt.Timestamp, evt.Data)
+	if err != nil {
+		h.opts.Logger.Error("dropping event", "type", evt.Type, "serverId", evt.ServerID, "error", err)
+		return
+	}
+	topic, scoped := topicFor(evt.Type)
+
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for c := range h.clients {
+		if !scoped || c.wants(evt.ServerID, topic) {
+			c.enqueue(payload)
+		}
+	}
+}
+
+func (h *Hub) register(c *client) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.closed {
+		return false
+	}
+	h.clients[c] = struct{}{}
+	h.handlers.Add(1)
+	return true
+}
+
+func (h *Hub) unregister(c *client) {
+	h.mu.Lock()
+	delete(h.clients, c)
+	h.mu.Unlock()
+	h.handlers.Done()
+}
+
+// ServeHTTP upgrades the request and serves the connection until it ends.
+func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: h.opts.OriginPatterns})
+	if err != nil {
+		// Accept has already written the HTTP error response.
+		h.opts.Logger.Debug("websocket upgrade rejected", "error", err)
+		return
+	}
+	conn.SetReadLimit(h.opts.ReadLimit)
+
+	c := &client{
+		conn: conn,
+		send: make(chan []byte, h.opts.SendBuffer),
+		quit: make(chan struct{}),
+		subs: make(map[subscription]struct{}),
+	}
+	// Registering before the snapshot is built means no event published in
+	// the meantime gets lost; it is queued and sent after the snapshot.
+	if !h.register(c) {
+		h.closeConn(conn, websocket.StatusGoingAway, "server shutting down")
+		return
+	}
+	defer h.unregister(c)
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	if err := h.greet(ctx, c); err != nil {
+		h.opts.Logger.Warn("websocket handshake failed", "error", err)
+		h.closeConn(conn, websocket.StatusInternalError, "handshake failed")
+		return
+	}
+
+	var wg sync.WaitGroup
+	wg.Go(func() { h.writeLoop(ctx, c) })
+	wg.Go(func() { h.keepAlive(ctx, c) })
+
+	err = h.readLoop(ctx, c)
+	h.opts.Logger.Debug("websocket connection ended", "error", err)
+
+	c.stop(websocket.StatusNormalClosure, "")
+	cancel()
+	wg.Wait()
+	c.abort()
+}
+
+// greet sends system.hello followed by the snapshot.
+func (h *Hub) greet(ctx context.Context, c *client) error {
+	now := time.Now().UTC()
+	hello, err := encode(events.TypeSystemHello, "", now, HelloData{
+		Version:    h.opts.Version,
+		ServerTime: now.Format(time.RFC3339),
+	})
+	if err != nil {
+		return err
+	}
+	if err := h.write(ctx, c, hello); err != nil {
+		return fmt.Errorf("send hello: %w", err)
+	}
+
+	snapshot, err := h.snapshot(ctx)
+	if err != nil {
+		// The client only gets a generic message; details stay in our logs.
+		if msg, encErr := errorMessage("", CodeSnapshotFailed, "failed to build snapshot"); encErr == nil {
+			err = errors.Join(err, h.write(ctx, c, msg))
+		}
+		return err
+	}
+	if err := h.write(ctx, c, snapshot); err != nil {
+		return fmt.Errorf("send snapshot: %w", err)
+	}
+	return nil
+}
+
+func (h *Hub) snapshot(ctx context.Context) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, h.opts.SnapshotTimeout)
+	defer cancel()
+	data, err := h.opts.Snapshot.GetSnapshot(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get snapshot: %w", err)
+	}
+	return encode(events.TypeSnapshot, "", time.Now(), data)
+}
+
+func (h *Hub) write(ctx context.Context, c *client, payload []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, h.opts.WriteTimeout)
+	defer cancel()
+	if err := c.conn.Write(ctx, websocket.MessageText, payload); err != nil {
+		return fmt.Errorf("write message: %w", err)
+	}
+	return nil
+}
+
+// writeLoop is the only writer once the greeting has been sent. It also
+// performs the close handshake when the client is stopped.
+func (h *Hub) writeLoop(ctx context.Context, c *client) {
+	for {
+		// Stopping takes priority over draining the queue.
+		select {
+		case <-c.quit:
+			h.closeConn(c.conn, c.closeCode, c.closeReason)
+			return
+		default:
+		}
+		select {
+		case <-c.quit:
+		case <-ctx.Done():
+			// ctx is cancelled only after quit is closed, or when the HTTP
+			// server abandons the request.
+			select {
+			case <-c.quit:
+			default:
+				c.abort()
+				return
+			}
+		case payload := <-c.send:
+			if err := h.write(ctx, c, payload); err != nil {
+				h.opts.Logger.Debug("websocket write failed", "error", err)
+				c.abort() // unblocks the read loop
+				return
+			}
+		}
+	}
+}
+
+// keepAlive pings the peer so that dead connections are detected. Pongs are
+// processed by the concurrently running read loop.
+func (h *Hub) keepAlive(ctx context.Context, c *client) {
+	ticker := time.NewTicker(h.opts.PingInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.quit:
+			return
+		case <-ticker.C:
+			pingCtx, cancel := context.WithTimeout(ctx, h.opts.PongTimeout)
+			err := c.conn.Ping(pingCtx)
+			cancel()
+			if err != nil {
+				if ctx.Err() == nil {
+					h.opts.Logger.Debug("websocket ping failed", "error", err)
+					c.abort()
+				}
+				return
+			}
+		}
+	}
+}
+
+func (h *Hub) readLoop(ctx context.Context, c *client) error {
+	for {
+		typ, data, err := c.conn.Read(ctx)
+		if err != nil {
+			return fmt.Errorf("read message: %w", err)
+		}
+		if typ != websocket.MessageText {
+			h.replyError(c, "", CodeInvalidMessage, "messages must be UTF-8 JSON text")
+			continue
+		}
+		h.handle(c, data)
+	}
+}
+
+func (h *Hub) handle(c *client, data []byte) {
+	var msg ClientMessage
+	if err := json.Unmarshal(data, &msg); err != nil {
+		h.replyError(c, "", CodeInvalidMessage, "message is not a valid JSON object")
+		return
+	}
+	switch msg.Type {
+	case ClientPing:
+		now := time.Now().UTC()
+		h.reply(c, events.TypePong, msg.ServerID, PongData{Timestamp: now.Format(time.RFC3339)})
+	case ClientSubscribe, ClientUnsubscribe:
+		h.updateSubscriptions(c, msg)
+	case ClientConsoleCommand, ClientChatSend:
+		h.replyError(c, msg.ServerID, CodeUnsupported, fmt.Sprintf("%q is not supported yet", msg.Type))
+	case "":
+		h.replyError(c, msg.ServerID, CodeInvalidMessage, `missing "type"`)
+	default:
+		h.replyError(c, msg.ServerID, CodeUnsupported, fmt.Sprintf("unknown message type %q", truncate(msg.Type)))
+	}
+}
+
+// updateSubscriptions applies every valid topic of msg and reports the unknown
+// ones.
+func (h *Hub) updateSubscriptions(c *client, msg ClientMessage) {
+	if msg.ServerID == "" || len(msg.ServerID) > maxServerIDLen {
+		h.replyError(c, "", CodeInvalidMessage, fmt.Sprintf(`%s requires a "serverId" (or %q)`, msg.Type, Wildcard))
+		return
+	}
+	if len(msg.Topics) == 0 {
+		h.replyError(c, msg.ServerID, CodeInvalidMessage, fmt.Sprintf(`%s requires a non-empty "topics" array`, msg.Type))
+		return
+	}
+	var known, unknown []string
+	for _, topic := range msg.Topics {
+		if validTopic(topic) {
+			known = append(known, topic)
+		} else {
+			unknown = append(unknown, truncate(topic))
+		}
+	}
+	if msg.Type == ClientUnsubscribe {
+		c.unsubscribe(msg.ServerID, known)
+	} else if !c.subscribe(msg.ServerID, known) {
+		h.replyError(c, msg.ServerID, CodeLimitExceeded, "too many subscriptions")
+		return
+	}
+	if len(unknown) > 0 {
+		h.replyError(c, msg.ServerID, CodeUnknownTopic, "unknown topics: "+truncate(strings.Join(unknown, ", ")))
+	}
+}
+
+func (h *Hub) reply(c *client, t events.EventType, serverID string, data any) {
+	payload, err := encode(t, serverID, time.Now(), data)
+	if err != nil {
+		h.opts.Logger.Error("dropping reply", "type", t, "error", err)
+		return
+	}
+	c.enqueue(payload)
+}
+
+func (h *Hub) replyError(c *client, serverID, code, message string) {
+	h.reply(c, events.TypeError, serverID, ErrorData{Code: code, Message: message})
+}
+
+func errorMessage(serverID, code, message string) ([]byte, error) {
+	return encode(events.TypeError, serverID, time.Now(), ErrorData{Code: code, Message: message})
+}
+
+func (h *Hub) closeConn(conn *websocket.Conn, code websocket.StatusCode, reason string) {
+	if err := conn.Close(code, reason); err != nil {
+		h.opts.Logger.Debug("websocket close", "error", err)
+	}
+}
+
+// truncate bounds client-controlled strings that are echoed back.
+func truncate(s string) string {
+	const limit = 64
+	if len(s) <= limit {
+		return s
+	}
+	return strings.ToValidUTF8(s[:limit], "") + "..."
+}
+
+type subscription struct {
+	serverID string
+	topic    string
+}
+
+type client struct {
+	conn *websocket.Conn
+	send chan []byte
+
+	// quit is closed once by stop, after closeCode and closeReason are set.
+	quit        chan struct{}
+	stopOnce    sync.Once
+	closeCode   websocket.StatusCode
+	closeReason string
+
+	mu   sync.RWMutex
+	subs map[subscription]struct{}
+}
+
+// stop asks the write loop to close the connection gracefully. It never blocks.
+func (c *client) stop(code websocket.StatusCode, reason string) {
+	c.stopOnce.Do(func() {
+		c.closeCode, c.closeReason = code, reason
+		close(c.quit)
+	})
+}
+
+// abort drops the connection without a close handshake.
+func (c *client) abort() {
+	// The only possible error is that the connection is already closed.
+	_ = c.conn.CloseNow()
+}
+
+// enqueue queues a message without blocking. A client that cannot keep up is
+// disconnected, so that it reconnects and starts again from a fresh snapshot
+// instead of silently missing state changes.
+func (c *client) enqueue(payload []byte) {
+	select {
+	case c.send <- payload:
+	default:
+		c.stop(websocket.StatusTryAgainLater, "client too slow")
+	}
+}
+
+// subscribe adds the topics for serverID. It changes nothing and returns false
+// if the per-client limit would be exceeded.
+func (c *client) subscribe(serverID string, topics []string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	added := make(map[subscription]struct{}, len(topics))
+	for _, topic := range topics {
+		key := subscription{serverID, topic}
+		if _, ok := c.subs[key]; !ok {
+			added[key] = struct{}{}
+		}
+	}
+	if len(c.subs)+len(added) > maxSubscriptions {
+		return false
+	}
+	for key := range added {
+		c.subs[key] = struct{}{}
+	}
+	return true
+}
+
+// unsubscribe removes the topics for serverID. The wildcard topic removes every
+// topic of that server ID, and serverID "*" together with topic "*" removes all
+// subscriptions.
+func (c *client) unsubscribe(serverID string, topics []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, topic := range topics {
+		if topic != Wildcard {
+			delete(c.subs, subscription{serverID, topic})
+			continue
+		}
+		for key := range c.subs {
+			if serverID == Wildcard || key.serverID == serverID {
+				delete(c.subs, key)
+			}
+		}
+	}
+}
+
+func (c *client) wants(serverID, topic string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, key := range [...]subscription{
+		{serverID, topic},
+		{serverID, Wildcard},
+		{Wildcard, topic},
+		{Wildcard, Wildcard},
+	} {
+		if _, ok := c.subs[key]; ok {
+			return true
+		}
+	}
+	return false
+}
