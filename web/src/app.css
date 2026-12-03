@@ -23,7 +23,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-emerald-400);
+    outline: 2px solid var(--color-orange-400);
     outline-offset: 2px;
   }
 }
@@ -34,7 +34,7 @@
   }
 
   .btn-primary {
-    @apply border-emerald-500/50 bg-emerald-600 text-white enabled:hover:bg-emerald-500;
+    @apply border-orange-500/50 bg-orange-600 text-white enabled:hover:bg-orange-500;
   }
 
   .btn-secondary {
@@ -43,7 +43,7 @@
 
   /* Anchors styled as buttons never match `:enabled`. */
   a.btn-primary {
-    @apply hover:bg-emerald-500;
+    @apply hover:bg-orange-500;
   }
 
   a.btn-secondary {
@@ -59,7 +59,7 @@
   }
 
   .checkbox {
-    @apply size-4 shrink-0 cursor-pointer accent-emerald-500;
+    @apply size-4 shrink-0 cursor-pointer accent-orange-500;
   }
 
   .badge {

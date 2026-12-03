@@ -98,7 +98,7 @@
             aria-label={item.label}
             aria-current={active ? 'page' : undefined}
             class="flex items-center gap-3 rounded-lg border px-3 py-2 text-sm font-medium transition-colors {centerWhenCollapsed} {active
-              ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+              ? 'border-orange-500/25 bg-orange-500/10 text-orange-300'
               : 'border-transparent text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100'}"
           >
             <item.icon class="size-4.5 shrink-0" />
@@ -117,7 +117,7 @@
           onclick={onclose}
           class="rounded-md p-1 hover:bg-zinc-800 hover:text-zinc-100 {router.route.name ===
           'server-create'
-            ? 'text-emerald-300'
+            ? 'text-orange-300'
             : 'text-zinc-500'}"
           title="Create Server"
           aria-label="Create Server"
@@ -142,7 +142,7 @@
                 title="{server.name} · {view.label}"
                 aria-current={active ? 'page' : undefined}
                 class="flex items-center gap-3 rounded-lg border px-3 py-1.5 text-sm transition-colors {active
-                  ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
+                  ? 'border-orange-500/25 bg-orange-500/10 text-orange-300'
                   : 'border-transparent text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100'}"
               >
                 <span class="mx-1.25 size-2 shrink-0 rounded-full {dotClasses[view.tone]}"></span>

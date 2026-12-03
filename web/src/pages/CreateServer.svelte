@@ -253,7 +253,7 @@
             {/if}
           </select>
         </FormField>
-        <a href="/system" use:link class="text-xs text-emerald-300 underline underline-offset-2">
+        <a href="/system" use:link class="text-xs text-orange-300 underline underline-offset-2">
           Install more versions
         </a>
       </div>

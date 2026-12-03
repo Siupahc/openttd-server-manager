@@ -20,7 +20,7 @@
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
         <h3 class="truncate text-base font-semibold text-zinc-50">
-          <a {href} use:link class="hover:text-emerald-300" title={server.name}>{server.name}</a>
+          <a {href} use:link class="hover:text-orange-300" title={server.name}>{server.name}</a>
         </h3>
         {#if server.description}
           <p class="line-clamp-2 text-sm break-words text-zinc-500">{server.description}</p>

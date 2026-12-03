@@ -194,7 +194,7 @@
               {#if !webhook.serverId}
                 <span class="badge">All servers</span>
               {:else if scope}
-                <a href={serverHref(scope.id)} use:link class="badge max-w-48 hover:border-emerald-500/50 hover:text-emerald-300">
+                <a href={serverHref(scope.id)} use:link class="badge max-w-48 hover:border-orange-500/50 hover:text-orange-300">
                   <span class="truncate">{scope.name}</span>
                 </a>
               {:else}

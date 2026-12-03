@@ -133,7 +133,7 @@
         <span class="min-w-0 font-mono text-sm break-all text-zinc-100">{file.name}</span>
         <span class="badge {kind.classes}">{kind.label}</span>
         {#if startup}
-          <span class="badge !border-emerald-500/40 !bg-emerald-500/15 !text-emerald-300">
+          <span class="badge !border-orange-500/40 !bg-orange-500/15 !text-orange-300">
             <Flag class="size-3" />
             Startup
           </span>
@@ -149,7 +149,7 @@
   <div class="flex flex-wrap items-center gap-1.5">
     <button
       type="button"
-      class="btn btn-secondary !px-2.5 !py-1 text-xs {startup ? '!text-emerald-300' : ''}"
+      class="btn btn-secondary !px-2.5 !py-1 text-xs {startup ? '!text-orange-300' : ''}"
       title={startup ? 'Start with a new map instead' : 'Load this file when the server starts'}
       disabled={busy !== null}
       onclick={toggleStartup}

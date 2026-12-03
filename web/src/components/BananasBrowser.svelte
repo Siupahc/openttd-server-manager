@@ -216,7 +216,7 @@
                     <span class="badge max-w-40"><span class="truncate">{tag}</span></span>
                   {/each}
                   {#if url}
-                    <a href={url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline underline-offset-2 hover:text-emerald-300">
+                    <a href={url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline underline-offset-2 hover:text-orange-300">
                       More info
                       <ExternalLink class="size-3" />
                     </a>

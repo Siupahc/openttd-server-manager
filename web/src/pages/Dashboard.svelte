@@ -107,7 +107,7 @@
         class="rounded-2xl border border-dashed border-zinc-700 bg-linear-to-b from-zinc-900/80 to-zinc-900/20 px-6 py-14 text-center"
       >
         <div
-          class="mx-auto flex size-14 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+          class="mx-auto flex size-14 items-center justify-center rounded-2xl border border-orange-500/30 bg-orange-500/10 text-orange-300"
         >
           <Server class="size-7" />
         </div>

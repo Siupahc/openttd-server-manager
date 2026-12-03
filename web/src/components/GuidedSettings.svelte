@@ -200,7 +200,7 @@
       {/each}
 
       {#if dirtyCount > 0}
-        <div class="sticky bottom-3 z-20 space-y-2 rounded-xl border border-emerald-500/40 bg-zinc-900/95 p-3 shadow-xl shadow-black/50 backdrop-blur sm:px-4">
+        <div class="sticky bottom-3 z-20 space-y-2 rounded-xl border border-orange-500/40 bg-zinc-900/95 p-3 shadow-xl shadow-black/50 backdrop-blur sm:px-4">
           {#if session.saveError}
             <p class="max-h-24 overflow-y-auto text-xs break-words whitespace-pre-wrap text-rose-300" role="alert">
               Could not save: {session.saveError}

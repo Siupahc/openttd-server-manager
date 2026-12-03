@@ -14,7 +14,7 @@
 
   const BADGE_CLASSES: Record<NonNullable<Tab['badgeTone']>, string> = {
     warn: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-    new: 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200',
+    new: 'border-orange-400/60 bg-orange-500/25 text-orange-200',
     neutral: 'border-zinc-700 bg-zinc-800 text-zinc-300',
   };
 
@@ -74,7 +74,7 @@
       aria-controls="{idPrefix}-panel-{tab.value}"
       tabindex={selected ? 0 : -1}
       class="inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 sm:px-4 text-sm font-medium transition-colors focus-visible:-outline-offset-2 {selected
-        ? 'border-emerald-400 text-zinc-50'
+        ? 'border-orange-400 text-zinc-50'
         : 'border-transparent text-zinc-400 hover:border-zinc-700 hover:text-zinc-100'}"
       onclick={() => onselect(tab.value)}
       onkeydown={(event) => navigate(event, index)}

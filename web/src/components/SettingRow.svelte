@@ -45,7 +45,7 @@
 
 <div
   class="grid gap-x-6 gap-y-2 border-l-2 px-4 py-3 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] {dirty
-    ? 'border-l-emerald-400 bg-emerald-500/5'
+    ? 'border-l-orange-400 bg-orange-500/5'
     : 'border-l-transparent'}"
 >
   <div class="min-w-0 space-y-1">
@@ -58,8 +58,8 @@
         </span>
       {/if}
       {#if dirty}
-        <span class="inline-flex items-center gap-1 text-xs text-emerald-300">
-          <span class="size-1.5 rounded-full bg-emerald-400"></span>
+        <span class="inline-flex items-center gap-1 text-xs text-orange-300">
+          <span class="size-1.5 rounded-full bg-orange-400"></span>
           Modified
         </span>
       {/if}

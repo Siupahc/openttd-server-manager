@@ -22,7 +22,7 @@
   const DEBUG_STDERR = /^(?:\[[^\]]*\] )?dbg: \[/;
 
   const LINE_CLASSES: Record<string, string> = {
-    command: 'font-semibold text-emerald-300',
+    command: 'font-semibold text-orange-300',
     rcon: 'text-sky-200',
     console: 'text-zinc-200',
     stdout: 'text-zinc-300',
@@ -220,7 +220,7 @@
         {#each QUICK_COMMANDS as quick (quick)}
           <button
             type="button"
-            class="badge font-mono hover:border-emerald-500/50 hover:text-emerald-300 disabled:opacity-50"
+            class="badge font-mono hover:border-orange-500/50 hover:text-orange-300 disabled:opacity-50"
             disabled={busy}
             onclick={() => runQuick(quick)}
           >
@@ -233,7 +233,7 @@
     <form class="flex items-center gap-2" onsubmit={submit}>
       <label class="relative min-w-0 flex-1">
         <span class="sr-only">Console command</span>
-        <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 font-mono text-sm text-emerald-400">
+        <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 font-mono text-sm text-orange-400">
           &gt;
         </span>
         <input

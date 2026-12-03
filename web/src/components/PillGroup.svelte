@@ -38,7 +38,7 @@
       class="inline-flex items-center gap-1.5 border text-xs font-medium transition-colors {mono
         ? 'font-mono'
         : ''} {segmented ? 'rounded-md px-3 py-1.5' : 'rounded-full px-3 py-1'} {selected
-        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+        ? 'border-orange-500/50 bg-orange-500/15 text-orange-200'
         : segmented
           ? 'border-transparent text-zinc-400 hover:text-zinc-100'
           : 'border-zinc-700 bg-zinc-900 text-zinc-400 hover:border-zinc-600 hover:text-zinc-100'}"

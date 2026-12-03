@@ -281,7 +281,7 @@
 
     <Card title="Add from library" description={full ? `At most ${MAX_ACTIVE_NEWGRFS} can be active` : 'NewGRFs not active yet'}>
       {#snippet actions()}
-        <a href="/newgrfs" use:link class="text-xs text-emerald-300 underline underline-offset-2">Manage library</a>
+        <a href="/newgrfs" use:link class="text-xs text-orange-300 underline underline-offset-2">Manage library</a>
       {/snippet}
 
       {#if library.error}
@@ -298,7 +298,7 @@
       {:else if library.data.length === 0}
         <p class="px-4 py-8 text-center text-sm text-zinc-500">
           The library is empty.
-          <a href="/newgrfs" use:link class="text-emerald-300 underline underline-offset-2">Upload NewGRFs</a>
+          <a href="/newgrfs" use:link class="text-orange-300 underline underline-offset-2">Upload NewGRFs</a>
         </p>
       {:else}
         <div class="border-b border-zinc-800 px-4 py-3 sm:px-5">

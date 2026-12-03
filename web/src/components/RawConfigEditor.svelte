@@ -187,7 +187,7 @@
       <span class="tabular-nums {tooLarge ? 'text-rose-300' : ''}">
         {formatBytes(session.bytes)} / {formatBytes(MAX_RAW_BYTES)}{tooLarge ? ' — too large' : ''}
       </span>
-      <span role="status" class={session.dirty ? 'text-emerald-300' : ''}>
+      <span role="status" class={session.dirty ? 'text-orange-300' : ''}>
         {session.dirty ? 'Unsaved edits' : 'No changes'}
       </span>
     </div>

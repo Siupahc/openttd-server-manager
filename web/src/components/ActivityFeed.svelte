@@ -104,7 +104,7 @@
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
               <span class="break-all">by <span class="text-zinc-400">{entry.actor}</span></span>
               {#if server}
-                <a href={serverHref(server.id)} use:link class="badge max-w-48 hover:border-emerald-500/50 hover:text-emerald-300">
+                <a href={serverHref(server.id)} use:link class="badge max-w-48 hover:border-orange-500/50 hover:text-orange-300">
                   <span class="truncate">{server.name}</span>
                 </a>
               {:else if global && entry.serverId && servers.hydrated}

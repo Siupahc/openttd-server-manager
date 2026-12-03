@@ -35,9 +35,9 @@
 {#if update?.updateAvailable && update.latestVersion !== dismissed}
   <div
     role="status"
-    class="mb-4 flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-linear-to-r from-emerald-500/10 to-sky-500/10 p-3 text-sm text-emerald-100 sm:mb-6"
+    class="mb-4 flex items-start gap-3 rounded-xl border border-orange-500/30 bg-linear-to-r from-orange-500/10 to-amber-500/10 p-3 text-sm text-orange-100 sm:mb-6"
   >
-    <CircleArrowUp class="mt-0.5 size-4.5 shrink-0 text-emerald-300" />
+    <CircleArrowUp class="mt-0.5 size-4.5 shrink-0 text-orange-300" />
     <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
       <p class="min-w-0 break-words">
         New version available: <strong class="font-mono">{formatVersion(update.latestVersion)}</strong>

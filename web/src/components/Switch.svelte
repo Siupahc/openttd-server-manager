@@ -21,7 +21,7 @@
   aria-describedby={describedby}
   {disabled}
   class="inline-flex h-6 w-11 shrink-0 items-center rounded-full border px-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 {checked
-    ? 'border-emerald-400/60 bg-emerald-600'
+    ? 'border-orange-400/60 bg-orange-600'
     : 'border-zinc-600 bg-zinc-800'}"
   onclick={() => onchange(!checked)}
 >

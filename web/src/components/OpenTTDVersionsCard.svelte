@@ -180,9 +180,9 @@
           Servers run the default binary.
         </Alert>
       {:else if upgrade}
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-100">
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-500/30 bg-orange-500/10 p-3 text-sm text-orange-100">
           <p class="flex min-w-0 flex-1 basis-60 items-start gap-2">
-            <Sparkles class="mt-0.5 size-4 shrink-0 text-emerald-300" />
+            <Sparkles class="mt-0.5 size-4 shrink-0 text-orange-300" />
             <span>
               OpenTTD <strong class="font-mono">{upgrade}</strong> is available. Once installed, pick it
               in a server's settings.
@@ -245,7 +245,7 @@
                 <div class="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
                   Used by
                   {#each row.usedBy as ref (ref.id)}
-                    <a href="{serverHref(ref.id)}?tab=settings" use:link class="badge max-w-48 hover:border-emerald-500/50 hover:text-emerald-300">
+                    <a href="{serverHref(ref.id)}?tab=settings" use:link class="badge max-w-48 hover:border-orange-500/50 hover:text-orange-300">
                       <span class="truncate">{ref.name}</span>
                     </a>
                   {/each}

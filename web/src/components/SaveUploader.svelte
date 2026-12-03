@@ -127,7 +127,7 @@
           aria-valuenow={percent}
           class="h-2 overflow-hidden rounded-full bg-zinc-800"
         >
-          <div class="h-full rounded-full bg-emerald-500" style="width: {percent}%"></div>
+          <div class="h-full rounded-full bg-orange-500" style="width: {percent}%"></div>
         </div>
         <div class="flex items-center justify-between gap-3">
           <p class="text-xs text-zinc-500" role="status">
@@ -140,15 +140,15 @@
       </div>
     {:else}
       <label
-        class="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed px-4 py-6 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-emerald-400 {dragging
-          ? 'border-emerald-400 bg-emerald-500/10'
+        class="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed px-4 py-6 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-orange-400 {dragging
+          ? 'border-orange-400 bg-orange-500/10'
           : 'border-zinc-700 bg-zinc-950 hover:border-zinc-500'}"
         ondragenter={dragOver}
         ondragover={dragOver}
         ondragleave={dragLeave}
         ondrop={drop}
       >
-        <CloudUpload class="size-6 {dragging ? 'text-emerald-300' : 'text-zinc-500'}" />
+        <CloudUpload class="size-6 {dragging ? 'text-orange-300' : 'text-zinc-500'}" />
         <span class="text-sm font-medium text-zinc-200">
           {dragging ? 'Drop to upload' : 'Drop a file here, or click to browse'}
         </span>

@@ -204,7 +204,7 @@
         {@const to = scopeView(message)}
         <div
           class="flex gap-3 border-l-2 px-3 py-1 hover:bg-zinc-900 sm:px-4 {message.senderType === 'admin'
-            ? 'border-emerald-500/60'
+            ? 'border-orange-500/60'
             : 'border-transparent'}"
         >
           <time
@@ -217,8 +217,8 @@
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
               {#if message.senderType === 'admin'}
-                <span class="badge !border-emerald-500/30 !bg-emerald-500/10 !text-emerald-300">Admin</span>
-                <span class="min-w-0 font-medium break-all text-emerald-200">{message.senderName}</span>
+                <span class="badge !border-orange-500/30 !bg-orange-500/10 !text-orange-300">Admin</span>
+                <span class="min-w-0 font-medium break-all text-orange-200">{message.senderName}</span>
               {:else if message.senderType === 'player'}
                 <span class="inline-flex min-w-0 items-center gap-1.5">
                   <CompanySwatch colour={senderColour(message)} />

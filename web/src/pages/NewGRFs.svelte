@@ -187,7 +187,7 @@
                   {:else}
                     Used by
                     {#each item.usedBy as ref (ref.id)}
-                      <a href="{serverHref(ref.id)}?tab=newgrfs" use:link class="badge max-w-48 hover:border-emerald-500/50 hover:text-emerald-300">
+                      <a href="{serverHref(ref.id)}?tab=newgrfs" use:link class="badge max-w-48 hover:border-orange-500/50 hover:text-orange-300">
                         <span class="truncate">{ref.name}</span>
                       </a>
                     {/each}
