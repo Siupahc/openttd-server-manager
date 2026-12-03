@@ -17,8 +17,10 @@ import (
 	"unicode/utf8"
 
 	"openttd-server-manager/internal/activity"
+	"openttd-server-manager/internal/backup"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/newgrf"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/ini"
 	"openttd-server-manager/internal/process"
@@ -149,6 +151,10 @@ type Options struct {
 	AdminDialer AdminDialer // default admin.Connect
 	// Activity receives the activity log; nil records nothing.
 	Activity *activity.Store
+	// NewGRFs is the NewGRF library and Backups the backup store. Without them
+	// the operations that need them fail.
+	NewGRFs *newgrf.Store
+	Backups *backup.Store
 }
 
 // Manager owns the managed servers. All methods are safe for concurrent use.
@@ -164,6 +170,12 @@ type Manager struct {
 	logCapacity int
 	dial        AdminDialer
 	activity    *activity.Store // may be nil
+	newgrfs     *newgrf.Store   // may be nil
+	backups     *backup.Store   // may be nil
+
+	// grfMu keeps servers from taking up NewGRFs (read lock) while a library
+	// file is checked and removed. It is taken before the locks of instances.
+	grfMu sync.RWMutex
 
 	ctx    context.Context // parent of all background work
 	cancel context.CancelFunc
@@ -221,6 +233,8 @@ func NewManager(opts Options) (*Manager, error) {
 		logCapacity: opts.LogCapacity,
 		dial:        opts.AdminDialer,
 		activity:    opts.Activity,
+		newgrfs:     opts.NewGRFs,
+		backups:     opts.Backups,
 		ctx:         ctx,
 		cancel:      cancel,
 		servers:     make(map[string]*instance),
@@ -317,6 +331,15 @@ func (m *Manager) Get(id string) (ServerView, error) {
 		return ServerView{}, err
 	}
 	return i.view(), nil
+}
+
+// ServerName returns the name of a server, empty if there is no such server.
+func (m *Manager) ServerName(id string) string {
+	i, err := m.lookup(id)
+	if err != nil {
+		return ""
+	}
+	return i.record().Name
 }
 
 // Logs returns the buffered terminal history of a server, oldest first.
@@ -539,7 +562,13 @@ func (m *Manager) Delete(ctx context.Context, id string, force bool) error {
 	m.logger.Info("server deleted", "serverId", id)
 	m.record(ctx, id, noteFrom(ctx, activity.ActionServerDeleted, "Deleted server "+name))
 
-	if err := os.RemoveAll(i.dir); err != nil {
+	err = os.RemoveAll(i.dir)
+	if m.backups != nil {
+		if backupErr := m.backups.DeleteServer(id); backupErr != nil {
+			m.logger.Warn("remove backups of deleted server", "serverId", id, "error", backupErr)
+		}
+	}
+	if err != nil {
 		return fmt.Errorf("server %s deleted, but its directory could not be removed: %w", id, err)
 	}
 	return nil

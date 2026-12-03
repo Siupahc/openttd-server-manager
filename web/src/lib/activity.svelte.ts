@@ -8,7 +8,15 @@ import { errorMessage, isUnauthorized } from './errors';
 import { ws } from './ws.svelte';
 
 /** An action group prefix, or empty for everything. */
-export type ActivityFilter = '' | 'server.' | 'player.' | 'company.' | 'config.' | 'save.';
+export type ActivityFilter =
+  | ''
+  | 'server.'
+  | 'player.'
+  | 'company.'
+  | 'config.'
+  | 'save.'
+  | 'backup.'
+  | 'newgrf.';
 
 export const ACTIVITY_FILTERS: readonly { value: ActivityFilter; label: string }[] = [
   { value: '', label: 'All' },
@@ -17,6 +25,8 @@ export const ACTIVITY_FILTERS: readonly { value: ActivityFilter; label: string }
   { value: 'company.', label: 'Companies' },
   { value: 'config.', label: 'Config' },
   { value: 'save.', label: 'Saves' },
+  { value: 'backup.', label: 'Backups' },
+  { value: 'newgrf.', label: 'NewGRFs' },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

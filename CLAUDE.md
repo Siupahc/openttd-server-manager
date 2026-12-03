@@ -24,9 +24,11 @@ internal/
   activity/             # Persistent SQLite activity log (Milestone 3+)
   api/                  # HTTP handlers, middleware, SPA static serving
   auth/                 # Authentication & sessions (Milestone 1+)
+  backup/               # Server backup archives, schedules & scheduler (Milestone 4+)
   config/               # App configuration from environment variables
   db/                   # SQLite connection & embedded SQL migrations
   events/               # Typed in-process EventBus (pub/sub)
+  newgrf/               # Shared NewGRF library, parser & per-server sync (Milestone 4+)
   openttd/
     admin/              # Native Go OpenTTD TCP Admin Port client (Milestone 1+)
     ini/                # INI parser/writer for openttd.cfg & secrets.cfg (Milestone 1+)
@@ -34,6 +36,7 @@ internal/
   process/              # os/exec supervisor, log ring buffer, metrics (Milestone 1+)
   saves/                # Savegame (.sav/.scn) management (Milestone 2+)
   server/               # Domain orchestrator (Milestone 1+)
+  webhooks/             # Outgoing webhooks: store, formats, dispatcher (Milestone 4+)
   ws/                   # WebSocket Hub, client sessions, topic filtering
 web/
   embed.go              # //go:embed all:dist helper for Go
@@ -94,7 +97,7 @@ Standard event types:
 - `snapshot` — `{ "servers": [] }` (full initial state on connect)
 - `pong` — `{ "timestamp": string }`
 - `error` — `{ "code": string, "message": string }`
-- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`, `server.activity`, `server.bans_changed`
+- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`, `server.activity`, `server.bans_changed`, `server.backups_changed`, `newgrfs.changed`, `webhooks.changed`
 
 **Client -> Server**:
 ```json

@@ -34,6 +34,9 @@ const (
 	TypeServerSavesChanged     EventType = "server.saves_changed"
 	TypeServerActivity         EventType = "server.activity"
 	TypeServerBansChanged      EventType = "server.bans_changed"
+	TypeServerBackupsChanged   EventType = "server.backups_changed"
+	TypeNewGRFsChanged         EventType = "newgrfs.changed"
+	TypeWebhooksChanged        EventType = "webhooks.changed"
 )
 
 // Event is a single message on the bus. Data is shared between all

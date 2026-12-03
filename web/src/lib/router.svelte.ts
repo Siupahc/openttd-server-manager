@@ -4,6 +4,8 @@ export type Route =
   | { name: 'dashboard'; title: string }
   | { name: 'server-create'; title: string }
   | { name: 'server-detail'; title: string; params: { id: string } }
+  | { name: 'newgrfs'; title: string }
+  | { name: 'webhooks'; title: string }
   | { name: 'system'; title: string }
   | { name: 'not-found'; title: string };
 
@@ -12,6 +14,8 @@ export type RouteName = Route['name'];
 const STATIC_ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
   ['/', { name: 'dashboard', title: 'Dashboard' }],
   ['/servers/new', { name: 'server-create', title: 'Create Server' }],
+  ['/newgrfs', { name: 'newgrfs', title: 'NewGRF Library' }],
+  ['/webhooks', { name: 'webhooks', title: 'Webhooks & Notifications' }],
   ['/system', { name: 'system', title: 'System & Diagnostics' }],
 ]);
 

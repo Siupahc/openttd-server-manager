@@ -392,7 +392,7 @@ func TestSessionDisconnectorSelection(t *testing.T) {
 	env := newTestEnv(t, testOptions{})
 	logout := func(opts Options, want int) {
 		t.Helper()
-		opts.WebFS, opts.Auth, opts.Servers = builtFS(), env.auth, env.servers
+		opts.WebFS, opts.Auth, opts.Servers, opts.Webhooks = builtFS(), env.auth, env.servers, env.webhooks
 		opts.Logger = slog.New(slog.DiscardHandler)
 		api, err := New(opts)
 		if err != nil {

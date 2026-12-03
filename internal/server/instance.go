@@ -21,6 +21,8 @@ import (
 // or chatMu is held, which keeps them in the order of the changes they describe.
 // mu is never held during disk I/O, database calls or rcon commands.
 //
+// backupMu is taken before mu and never while holding cfgMu.
+//
 // saveMu and listMu are taken before mu. saveMu is never combined with op or
 // cfgMu; listMu may be taken while cfgMu is held.
 type instance struct {
@@ -36,6 +38,8 @@ type instance struct {
 	// while it is still writing the previous one.
 	saveMu sync.Mutex
 	listMu sync.Mutex // keeps saves_changed events in the order of the listings
+	// backupMu does the same for backups_changed.
+	backupMu sync.Mutex
 
 	id        string
 	dir       string

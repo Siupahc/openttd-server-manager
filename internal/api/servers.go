@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"openttd-server-manager/internal/activity"
+	"openttd-server-manager/internal/backup"
+	"openttd-server-manager/internal/newgrf"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/process"
@@ -54,6 +56,18 @@ type ServerService interface {
 	ChatHistory(id string) ([]server.ChatMessage, error)
 	SendChat(ctx context.Context, id string, req server.SendChatRequest) (server.ChatMessage, error)
 	ListActivity(ctx context.Context, filter activity.ListFilter) ([]activity.Entry, error)
+
+	ListLibraryNewGRFs() ([]server.LibraryNewGRF, error)
+	UploadNewGRF(ctx context.Context, filename string, r io.Reader, overwrite bool) ([]newgrf.Item, error)
+	DeleteNewGRF(ctx context.Context, filename string, force bool) error
+	GetServerNewGRFs(id string) ([]server.ServerNewGRFEntry, error)
+	SetServerNewGRFs(ctx context.Context, id string, inputs []server.ServerNewGRFInput) ([]server.ServerNewGRFEntry, server.ServerView, error)
+
+	ListBackups(ctx context.Context, id string) (backup.Schedule, []backup.BackupFile, error)
+	SaveBackupSchedule(ctx context.Context, id string, s backup.Schedule) (backup.Schedule, error)
+	CreateBackup(ctx context.Context, id string, includeAutosaves bool) (backup.BackupFile, error)
+	OpenBackup(id, name string) (*os.File, backup.BackupFile, error)
+	DeleteBackup(ctx context.Context, id, name string) error
 }
 
 var _ ServerService = (*server.Manager)(nil)
@@ -101,9 +115,14 @@ func DescribeServerError(err error) (status int, code, message string) {
 	// secrets. Joined validation errors span several lines.
 	detail := func() string { return strings.ReplaceAll(err.Error(), "\n", "; ") }
 	switch {
-	// A missing savegame matches server.ErrNotFound too: this must come first.
+	// A missing savegame, NewGRF or backup matches server.ErrNotFound too:
+	// these must come first.
 	case errors.Is(err, saves.ErrNotFound):
 		return http.StatusNotFound, CodeNotFound, saves.ErrNotFound.Error()
+	case errors.Is(err, newgrf.ErrNotFound):
+		return http.StatusNotFound, CodeNotFound, newgrf.ErrNotFound.Error()
+	case errors.Is(err, backup.ErrNotFound):
+		return http.StatusNotFound, CodeNotFound, backup.ErrNotFound.Error()
 	case errors.Is(err, server.ErrNotFound):
 		// The error of a missing server only adds its ID to the sentinel. Others,
 		// such as that of a missing client, say what could not be found.

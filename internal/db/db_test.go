@@ -94,10 +94,10 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := Migrate(t.Context(), conn); err != nil {
 		t.Fatalf("Migrate after reopen: %v", err)
 	}
-	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log" {
+	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks" {
 		t.Errorf("applied versions = %q", got)
 	}
-	for _, table := range []string{"users", "sessions", "servers", "activity_log"} {
+	for _, table := range []string{"users", "sessions", "servers", "activity_log", "backup_schedules", "webhooks"} {
 		queryString(t, conn, "SELECT COUNT(*) FROM "+table)
 	}
 }
@@ -118,7 +118,7 @@ func TestMigrateAddsActivityLog(t *testing.T) {
 	if err := Migrate(t.Context(), conn); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log" {
+	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks" {
 		t.Errorf("applied versions = %q", got)
 	}
 	if got := queryString(t, conn, "SELECT COUNT(*) FROM servers"); got != "1" {

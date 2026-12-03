@@ -1,7 +1,9 @@
 /** Icon and colour of each kind of activity. */
 import ActivityIcon from '@lucide/svelte/icons/activity';
+import Archive from '@lucide/svelte/icons/archive';
 import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
 import Ban from '@lucide/svelte/icons/ban';
+import Blocks from '@lucide/svelte/icons/blocks';
 import Building2 from '@lucide/svelte/icons/building-2';
 import Eraser from '@lucide/svelte/icons/eraser';
 import FolderOpen from '@lucide/svelte/icons/folder-open';
@@ -46,6 +48,10 @@ const VIEWS: Record<string, [IconComponent, string]> = {
   'save.uploaded': [Upload, VIOLET],
   'save.loaded': [FolderOpen, VIOLET],
   'save.deleted': [Trash2, ROSE],
+  'backup.created': [Archive, VIOLET],
+  'backup.deleted': [Trash2, ROSE],
+  'newgrf.uploaded': [Blocks, SKY],
+  'newgrf.deleted': [Trash2, ROSE],
   'player.joined': [LogIn, EMERALD],
   'player.left': [LogOut, ZINC],
   'player.kicked': [UserX, AMBER],
@@ -59,5 +65,6 @@ const VIEWS: Record<string, [IconComponent, string]> = {
 
 export function activityView(action: string): ActivityView {
   const [icon, classes] = VIEWS[action] ?? [ActivityIcon, ZINC];
-  return { label: capitalize(action.replaceAll('.', ' ')), icon, classes };
+  const label = capitalize(action.replaceAll('.', ' ')).replace(/newgrf/i, 'NewGRF');
+  return { label, icon, classes };
 }

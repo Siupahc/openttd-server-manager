@@ -18,10 +18,13 @@ import (
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/api"
 	"openttd-server-manager/internal/auth"
+	"openttd-server-manager/internal/backup"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/db"
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/newgrf"
 	"openttd-server-manager/internal/server"
+	"openttd-server-manager/internal/webhooks"
 	"openttd-server-manager/internal/ws"
 	"openttd-server-manager/web"
 )
@@ -39,6 +42,8 @@ const (
 	httpShutdownTimeout    = 10 * time.Second
 	hubShutdownTimeout     = 5 * time.Second
 	managerShutdownTimeout = 25 * time.Second
+	schedulerStopTimeout   = 5 * time.Second
+	webhookShutdownTimeout = 5 * time.Second
 )
 
 func main() {
@@ -69,9 +74,10 @@ func run(ctx context.Context) (err error) {
 		return fmt.Errorf("prepare data directory: %w", err)
 	}
 
-	// Shutdown stops the HTTP server, the hub and the server manager. Deferred
-	// calls then run in reverse order: the session pruning ends, the event bus
-	// is closed and finally the database.
+	// Shutdown stops the HTTP server, the hub, the backup scheduler and the
+	// server manager. Deferred calls then run in reverse order: the pending
+	// webhook deliveries are made, the NewGRF library is closed, the session
+	// pruning ends, the event bus is closed and finally the database.
 	conn, err := db.Open(ctx, cfg.DBPath())
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
@@ -109,10 +115,40 @@ func run(ctx context.Context) (err error) {
 		return fmt.Errorf("create activity store: %w", err)
 	}
 
-	manager, err := server.NewManager(server.Options{Config: cfg, DB: conn, Bus: bus, Logger: logger, Activity: activityStore})
+	grfStore, err := newgrf.NewStore(cfg.NewGRFsDir())
+	if err != nil {
+		return fmt.Errorf("open newgrf library: %w", err)
+	}
+	defer func() {
+		if closeErr := grfStore.Close(); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
+	backupStore, err := backup.NewStore(conn, cfg.BackupsDir(), logger)
+	if err != nil {
+		return fmt.Errorf("create backup store: %w", err)
+	}
+	webhookStore, err := webhooks.NewStore(conn)
+	if err != nil {
+		return fmt.Errorf("create webhook store: %w", err)
+	}
+
+	manager, err := server.NewManager(server.Options{
+		Config: cfg, DB: conn, Bus: bus, Logger: logger, Activity: activityStore,
+		NewGRFs: grfStore, Backups: backupStore,
+	})
 	if err != nil {
 		return fmt.Errorf("create server manager: %w", err)
 	}
+	// Subscribed before anything can happen, and shut down after the manager, so
+	// that the events of the shutdown are delivered too.
+	dispatcher, err := webhooks.NewDispatcher(webhooks.DispatcherOptions{
+		Store: webhookStore, Bus: bus, ServerName: manager.ServerName, Logger: logger,
+	})
+	if err != nil {
+		return fmt.Errorf("start webhook dispatcher: %w", err)
+	}
+	defer shutdownDispatcher(dispatcher, logger)
 	if err := manager.LoadExisting(ctx); err != nil {
 		return fmt.Errorf("load existing servers: %w", err)
 	}
@@ -142,6 +178,7 @@ func run(ctx context.Context) (err error) {
 		WebFS:     webFS,
 		Auth:      authSvc,
 		Servers:   manager,
+		Webhooks:  &webhookService{Store: webhookStore, dispatcher: dispatcher, bus: bus},
 		Version:   build,
 		Logger:    logger,
 
@@ -166,6 +203,16 @@ func run(ctx context.Context) (err error) {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- httpServer.Serve(listener) }()
 
+	// The scheduler is stopped by shutdown, before the manager.
+	scheduler := backup.NewScheduler(backupStore, manager, logger)
+	schedulerCtx, cancelScheduler := context.WithCancel(ctx)
+	stopScheduler := func() {
+		cancelScheduler() // a running backup leaves nothing behind
+		scheduler.Wait()
+	}
+	defer stopScheduler()
+	scheduler.Start(schedulerCtx)
+
 	// Only now that the manager is reachable, and sure to be shut down below,
 	// are processes launched. A server that fails to start must not take the
 	// manager down.
@@ -175,10 +222,10 @@ func run(ctx context.Context) (err error) {
 
 	select {
 	case err := <-serveErr:
-		return errors.Join(fmt.Errorf("serve http: %w", err), shutdown(httpServer, hub, manager))
+		return errors.Join(fmt.Errorf("serve http: %w", err), shutdown(httpServer, hub, stopScheduler, manager))
 	case <-ctx.Done():
 		logger.Info("shutting down")
-		if err := shutdown(httpServer, hub, manager); err != nil {
+		if err := shutdown(httpServer, hub, stopScheduler, manager); err != nil {
 			return err
 		}
 		if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
@@ -189,10 +236,10 @@ func run(ctx context.Context) (err error) {
 }
 
 // shutdown stops the HTTP server, then the WebSocket hub, whose hijacked
-// connections http.Server.Shutdown does not track, and finally the OpenTTD
-// servers. Every stage runs, with its own time limit, even if one before it
-// failed.
-func shutdown(httpServer *http.Server, hub *ws.Hub, manager *server.Manager) error {
+// connections http.Server.Shutdown does not track, then the backup scheduler and
+// finally the OpenTTD servers. Every stage runs, with its own time limit, even
+// if one before it failed.
+func shutdown(httpServer *http.Server, hub *ws.Hub, stopScheduler func(), manager *server.Manager) error {
 	stage := func(timeout time.Duration, stop func(context.Context) error) error {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
@@ -215,8 +262,79 @@ func shutdown(httpServer *http.Server, hub *ws.Hub, manager *server.Manager) err
 			}
 			return err
 		}),
+		stage(schedulerStopTimeout, func(ctx context.Context) error {
+			stopped := make(chan struct{})
+			go func() {
+				defer close(stopped)
+				stopScheduler()
+			}()
+			select {
+			case <-stopped:
+				return nil
+			case <-ctx.Done():
+				return fmt.Errorf("stop backup scheduler: %w", ctx.Err())
+			}
+		}),
 		stage(managerShutdownTimeout, manager.Shutdown),
 	)
+}
+
+// shutdownDispatcher makes the pending webhook deliveries. Giving up on them is
+// no failure of the manager.
+func shutdownDispatcher(dispatcher *webhooks.Dispatcher, logger *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), webhookShutdownTimeout)
+	defer cancel()
+	if err := dispatcher.Shutdown(ctx); err != nil {
+		logger.Warn("dropped pending webhook deliveries", "error", err)
+	}
+}
+
+// webhookService is the webhook store of the API: it announces changes, and has
+// the dispatcher send test deliveries.
+type webhookService struct {
+	*webhooks.Store
+	dispatcher *webhooks.Dispatcher
+	bus        *events.Bus
+}
+
+var _ api.WebhookService = (*webhookService)(nil)
+
+// changed announces that a webhook was added, changed or removed.
+func (s *webhookService) changed(id string) {
+	s.bus.Publish(events.Event{Type: events.TypeWebhooksChanged, Data: map[string]string{"id": id}})
+}
+
+// Create implements api.WebhookService.
+func (s *webhookService) Create(ctx context.Context, req webhooks.CreateRequest) (webhooks.Webhook, error) {
+	hook, err := s.Store.Create(ctx, req)
+	if err == nil {
+		s.changed(hook.ID)
+	}
+	return hook, err
+}
+
+// Update implements api.WebhookService.
+func (s *webhookService) Update(ctx context.Context, id string, req webhooks.UpdateRequest) (webhooks.Webhook, error) {
+	hook, err := s.Store.Update(ctx, id, req)
+	if err == nil {
+		s.changed(id)
+	}
+	return hook, err
+}
+
+// Delete implements api.WebhookService.
+func (s *webhookService) Delete(ctx context.Context, id string) error {
+	err := s.Store.Delete(ctx, id)
+	if err == nil {
+		s.changed(id)
+	}
+	return err
+}
+
+// SendTest implements api.WebhookService. The dispatcher announces the recorded
+// outcome itself.
+func (s *webhookService) SendTest(ctx context.Context, id string) (webhooks.TestResult, error) {
+	return s.dispatcher.SendTest(ctx, id)
 }
 
 // pruneSessions removes expired sessions. A failure is not fatal: expired

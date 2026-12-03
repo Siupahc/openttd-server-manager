@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Archive from '@lucide/svelte/icons/archive';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import Blocks from '@lucide/svelte/icons/blocks';
   import Building2 from '@lucide/svelte/icons/building-2';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
   import History from '@lucide/svelte/icons/history';
@@ -13,12 +15,14 @@
   import { onMount, untrack } from 'svelte';
   import ActivityFeed from '../components/ActivityFeed.svelte';
   import Alert from '../components/Alert.svelte';
+  import BackupsPanel from '../components/BackupsPanel.svelte';
   import ChatPanel from '../components/ChatPanel.svelte';
   import CompaniesPanel from '../components/CompaniesPanel.svelte';
   import ConfigCard from '../components/ConfigCard.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import ConsoleTerminal from '../components/ConsoleTerminal.svelte';
   import LifecycleControls from '../components/LifecycleControls.svelte';
+  import NewGRFsPanel from '../components/NewGRFsPanel.svelte';
   import PendingRestartBanner from '../components/PendingRestartBanner.svelte';
   import PlayersModerationPanel from '../components/PlayersModerationPanel.svelte';
   import PlayersPanel from '../components/PlayersPanel.svelte';
@@ -48,7 +52,17 @@
       awaitingRestart > 0,
   );
 
-  const TABS = ['console', 'chat', 'players', 'companies', 'settings', 'saves', 'activity'] as const;
+  const TABS = [
+    'console',
+    'chat',
+    'players',
+    'companies',
+    'settings',
+    'newgrfs',
+    'saves',
+    'backups',
+    'activity',
+  ] as const;
   type Tab = (typeof TABS)[number];
 
   function parseTab(search: string): Tab {
@@ -96,7 +110,9 @@
       badge: awaitingRestart,
       badgeLabel: 'changes pending restart',
     },
+    { value: 'newgrfs' as const, label: 'NewGRFs', icon: Blocks },
     { value: 'saves' as const, label: 'Savegames', icon: HardDrive },
+    { value: 'backups' as const, label: 'Backups', icon: Archive },
     { value: 'activity' as const, label: 'Activity', icon: History },
   ]);
 
@@ -264,9 +280,21 @@
         {/if}
       </div>
 
+      <div id="server-panel-newgrfs" role="tabpanel" aria-labelledby="server-tab-newgrfs" hidden={tab !== 'newgrfs'}>
+        {#if tab === 'newgrfs' || opened.has('newgrfs')}
+          <NewGRFsPanel {server} />
+        {/if}
+      </div>
+
       <div id="server-panel-saves" role="tabpanel" aria-labelledby="server-tab-saves" hidden={tab !== 'saves'}>
         {#if tab === 'saves' || opened.has('saves')}
           <SavegamesPanel {server} />
+        {/if}
+      </div>
+
+      <div id="server-panel-backups" role="tabpanel" aria-labelledby="server-tab-backups" hidden={tab !== 'backups'}>
+        {#if tab === 'backups' || opened.has('backups')}
+          <BackupsPanel {server} />
         {/if}
       </div>
 

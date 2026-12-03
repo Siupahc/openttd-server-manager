@@ -1,9 +1,11 @@
 <script lang="ts">
   import CreateServer from '../pages/CreateServer.svelte';
   import Dashboard from '../pages/Dashboard.svelte';
+  import NewGRFs from '../pages/NewGRFs.svelte';
   import NotFound from '../pages/NotFound.svelte';
   import ServerDetail from '../pages/ServerDetail.svelte';
   import System from '../pages/System.svelte';
+  import Webhooks from '../pages/Webhooks.svelte';
   import { router } from '../lib/router.svelte';
   import Sidebar from './Sidebar.svelte';
   import Topbar from './Topbar.svelte';
@@ -68,6 +70,10 @@
       {#key router.route.params.id}
         <ServerDetail id={router.route.params.id} />
       {/key}
+    {:else if router.route.name === 'newgrfs'}
+      <NewGRFs />
+    {:else if router.route.name === 'webhooks'}
+      <Webhooks />
     {:else if router.route.name === 'system'}
       <System />
     {:else}

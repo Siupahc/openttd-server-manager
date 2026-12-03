@@ -1,5 +1,7 @@
 <script lang="ts">
   import Activity from '@lucide/svelte/icons/activity';
+  import Bell from '@lucide/svelte/icons/bell';
+  import Blocks from '@lucide/svelte/icons/blocks';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import LogOut from '@lucide/svelte/icons/log-out';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
@@ -31,6 +33,8 @@
 
   const navigation: { href: string; route: RouteName; label: string; icon: IconComponent }[] = [
     { href: '/', route: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { href: '/newgrfs', route: 'newgrfs', label: 'NewGRFs', icon: Blocks },
+    { href: '/webhooks', route: 'webhooks', label: 'Webhooks', icon: Bell },
     { href: '/system', route: 'system', label: 'System', icon: Activity },
   ];
 

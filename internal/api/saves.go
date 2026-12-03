@@ -109,10 +109,22 @@ func multipartForm(w http.ResponseWriter, r *http.Request, limit int64) (*multip
 	return nil, false
 }
 
-// handleUploadSave streams the "file" field of a form into the server, without
-// buffering it. An "overwrite" field only counts if it precedes the file.
+// uploadStore stores the content of an uploaded file and returns the body of the
+// response.
+type uploadStore func(filename string, body io.Reader, overwrite bool) (any, error)
+
+// handleUploadSave uploads a savegame or scenario.
 func (s *Server) handleUploadSave(w http.ResponseWriter, r *http.Request) {
-	form, ok := multipartForm(w, r, maxUploadBodyBytes)
+	s.receiveUpload(w, r, maxUploadBodyBytes, func(filename string, body io.Reader, overwrite bool) (any, error) {
+		return s.servers.UploadSave(r.Context(), r.PathValue("id"), filename, body, overwrite)
+	})
+}
+
+// receiveUpload streams the "file" field of a form of at most limit bytes into
+// store, without buffering it. An "overwrite" field only counts if it precedes
+// the file.
+func (s *Server) receiveUpload(w http.ResponseWriter, r *http.Request, limit int64, store uploadStore) {
+	form, ok := multipartForm(w, r, limit)
 	if !ok {
 		return
 	}
@@ -139,38 +151,44 @@ func (s *Server) handleUploadSave(w http.ResponseWriter, r *http.Request) {
 			}
 			overwrite = overwrite || strings.TrimSpace(string(value)) == "true"
 		case uploadFileField:
-			s.storeUpload(w, r, part, overwrite)
+			s.storeUpload(w, r, part, overwrite, store)
 			return
 		}
 	}
 }
 
-func (s *Server) storeUpload(w http.ResponseWriter, r *http.Request, part *multipart.Part, overwrite bool) {
+func (s *Server) storeUpload(w http.ResponseWriter, r *http.Request, part *multipart.Part,
+	overwrite bool, store uploadStore) {
 	filename := part.FileName()
 	if filename == "" {
 		WriteError(w, http.StatusBadRequest, CodeInvalidInput, "form field file needs a filename")
 		return
 	}
 	body := &uploadReader{r: part}
-	file, err := s.servers.UploadSave(r.Context(), r.PathValue("id"), filename, body, overwrite)
+	stored, err := store(filename, body, overwrite)
 	switch {
 	case err != nil && body.err != nil:
 		writeUploadReadError(w, body.err)
 	case err != nil:
 		s.serverError(w, r, err)
 	default:
-		WriteJSON(w, http.StatusCreated, file)
+		WriteJSON(w, http.StatusCreated, stored)
 	}
 }
 
 // savePathQuery returns the savegame named by the "path" query parameter.
 func savePathQuery(w http.ResponseWriter, r *http.Request) (string, bool) {
-	path := r.URL.Query().Get("path")
-	if path == "" {
-		WriteError(w, http.StatusBadRequest, CodeInvalidInput, "query parameter path is required")
+	return requiredQuery(w, r, "path")
+}
+
+// requiredQuery returns the query parameter name, which must not be empty.
+func requiredQuery(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
+	value := r.URL.Query().Get(name)
+	if value == "" {
+		WriteError(w, http.StatusBadRequest, CodeInvalidInput, "query parameter "+name+" is required")
 		return "", false
 	}
-	return path, true
+	return value, true
 }
 
 func (s *Server) handleDownloadSave(w http.ResponseWriter, r *http.Request) {
@@ -185,10 +203,17 @@ func (s *Server) handleDownloadSave(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close() // read only: a close error cannot lose data
 
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": file.Name})
+	s.sendDownload(w, r, f, "application/octet-stream", disposition, file.SizeBytes)
+}
+
+// sendDownload sends size bytes of content as an attachment.
+func (s *Server) sendDownload(w http.ResponseWriter, r *http.Request, content io.Reader,
+	contentType, disposition string, size int64) {
 	h := w.Header()
-	h.Set("Content-Type", "application/octet-stream")
-	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Name}))
-	h.Set("Content-Length", strconv.FormatInt(file.SizeBytes, 10))
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", disposition)
+	h.Set("Content-Length", strconv.FormatInt(size, 10))
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
@@ -197,8 +222,8 @@ func (s *Server) handleDownloadSave(w http.ResponseWriter, r *http.Request) {
 	}
 	// Never send more than announced, even if the file is growing. Should it
 	// have shrunk, the connection is closed short and the client notices.
-	if _, err := io.CopyN(w, f, file.SizeBytes); err != nil {
-		s.logger.DebugContext(r.Context(), "send savegame", "path", r.URL.Path, "error", err)
+	if _, err := io.CopyN(w, content, size); err != nil {
+		s.logger.DebugContext(r.Context(), "send download", "path", r.URL.Path, "error", err)
 	}
 }
 

@@ -83,6 +83,8 @@ type testEnv struct {
 	db      *sql.DB
 	auth    *auth.Service
 	servers *fakeServers
+	// webhooks is only used without testOptions.webhooks.
+	webhooks *fakeWebhooks
 }
 
 type testOptions struct {
@@ -94,6 +96,8 @@ type testOptions struct {
 	commands ws.CommandHandler
 	// servers builds the server service; nil selects a fakeServers.
 	servers func(config.Config, *sql.DB, *events.Bus) ServerService
+	// webhooks builds the webhook service; nil selects a fakeWebhooks.
+	webhooks func(*sql.DB, *events.Bus) WebhookService
 }
 
 func newTestEnv(t *testing.T, o testOptions) *testEnv {
@@ -142,9 +146,14 @@ func newTestEnv(t *testing.T, o testOptions) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	env.webhooks = &fakeWebhooks{}
+	var webhookService WebhookService = env.webhooks
+	if o.webhooks != nil {
+		webhookService = o.webhooks(conn, bus)
+	}
 	api, err := New(Options{
 		Config: *o.cfg, WebSocket: hub, WebFS: o.files, Version: "9.9.9", Logger: o.logger,
-		Auth: authSvc, Servers: service, LoginRateLimit: o.limit,
+		Auth: authSvc, Servers: service, Webhooks: webhookService, LoginRateLimit: o.limit,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +249,7 @@ func expectError(t *testing.T, resp *http.Response, body string, status int, cod
 func TestNewValidatesOptions(t *testing.T) {
 	valid := Options{
 		WebSocket: http.NotFoundHandler(), WebFS: builtFS(),
-		Auth: &auth.Service{}, Servers: &fakeServers{},
+		Auth: &auth.Service{}, Servers: &fakeServers{}, Webhooks: &fakeWebhooks{},
 	}
 	if _, err := New(valid); err != nil {
 		t.Fatalf("valid options: %v", err)
@@ -250,6 +259,7 @@ func TestNewValidatesOptions(t *testing.T) {
 		"web filesystem":    func(o *Options) { o.WebFS = nil },
 		"auth service":      func(o *Options) { o.Auth = nil },
 		"server service":    func(o *Options) { o.Servers = nil },
+		"webhook service":   func(o *Options) { o.Webhooks = nil },
 	} {
 		opts := valid
 		breakIt(&opts)

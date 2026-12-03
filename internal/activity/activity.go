@@ -38,6 +38,10 @@ const (
 	ActionCompanyFounded  = "company.founded"
 	ActionCompanyRemoved  = "company.removed"
 	ActionCompanyReset    = "company.reset"
+	ActionBackupCreated   = "backup.created"
+	ActionBackupDeleted   = "backup.deleted"
+	ActionNewGRFUploaded  = "newgrf.uploaded"
+	ActionNewGRFDeleted   = "newgrf.deleted"
 )
 
 // ActorSystem is the actor of entries recorded without one.

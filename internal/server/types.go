@@ -19,6 +19,8 @@
 //	server.chat             ChatMessage
 //	server.activity         activity.Entry
 //	server.bans_changed     BansChangedData
+//	server.backups_changed  BackupsChangedData
+//	newgrfs.changed         NewGRFsChangedData (no server ID)
 //
 // Log entry and chat message IDs increase per server (not across manager
 // restarts), so a client can merge the histories returned by Manager.Logs and

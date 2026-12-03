@@ -32,7 +32,8 @@ type SessionDisconnector interface {
 	DisconnectSession(sessionID string)
 }
 
-// Options configures a Server. WebSocket, WebFS, Auth and Servers are required.
+// Options configures a Server. WebSocket, WebFS, Auth, Servers and Webhooks are
+// required.
 type Options struct {
 	Config    config.Config
 	WebSocket http.Handler
@@ -43,6 +44,8 @@ type Options struct {
 	SessionDisconnector SessionDisconnector
 	// Servers is implemented by *server.Manager.
 	Servers ServerService
+	// Webhooks manages the outgoing webhooks.
+	Webhooks WebhookService
 	// LoginRateLimit limits login attempts; the zero value selects the defaults.
 	LoginRateLimit LoginRateLimit
 	// Version defaults to the package variable Version.
@@ -59,6 +62,7 @@ type Server struct {
 	openttd   *openttdProbe
 	auth      *auth.Service
 	servers   ServerService
+	webhooks  WebhookService
 	logins    *rateLimiter
 	sessions  SessionDisconnector // may be nil
 	// trustedProxies may report client addresses in X-Forwarded-For.
@@ -80,6 +84,9 @@ func New(opts Options) (*Server, error) {
 	if opts.Servers == nil {
 		return nil, errors.New("new api server: nil server service")
 	}
+	if opts.Webhooks == nil {
+		return nil, errors.New("new api server: nil webhook service")
+	}
 	if opts.SessionDisconnector == nil {
 		// Stays nil if the handler does not implement it.
 		opts.SessionDisconnector, _ = opts.WebSocket.(SessionDisconnector)
@@ -98,6 +105,7 @@ func New(opts Options) (*Server, error) {
 		openttd:   newOpenTTDProbe(opts.Config.OpenTTDBin, opts.Logger),
 		auth:      opts.Auth,
 		servers:   opts.Servers,
+		webhooks:  opts.Webhooks,
 		logins:    newRateLimiter(opts.LoginRateLimit),
 		sessions:  opts.SessionDisconnector,
 
@@ -188,6 +196,22 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	protected(http.MethodPost, "/api/v1/servers/{id}/chat", f(s.handleSendChat))
 	protected(http.MethodGet, "/api/v1/activity", f(s.handleListActivity))
 	protected(http.MethodGet, "/api/v1/servers/{id}/activity", f(s.handleServerActivity))
+
+	protected(http.MethodGet, "/api/v1/newgrfs", f(s.handleListNewGRFs))
+	protected(http.MethodDelete, "/api/v1/newgrfs", f(s.handleDeleteNewGRF))
+	protected(http.MethodPost, "/api/v1/newgrfs/upload", f(s.handleUploadNewGRF))
+	protected(http.MethodGet, "/api/v1/servers/{id}/newgrfs", f(s.handleGetServerNewGRFs))
+	protected(http.MethodPut, "/api/v1/servers/{id}/newgrfs", f(s.handlePutServerNewGRFs))
+	protected(http.MethodGet, "/api/v1/servers/{id}/backups", f(s.handleListBackups))
+	protected(http.MethodPost, "/api/v1/servers/{id}/backups", f(s.handleCreateBackup))
+	protected(http.MethodDelete, "/api/v1/servers/{id}/backups", f(s.handleDeleteBackup))
+	protected(http.MethodPut, "/api/v1/servers/{id}/backups/schedule", f(s.handlePutBackupSchedule))
+	protected(http.MethodGet, "/api/v1/servers/{id}/backups/download", f(s.handleDownloadBackup))
+	protected(http.MethodGet, "/api/v1/webhooks", f(s.handleListWebhooks))
+	protected(http.MethodPost, "/api/v1/webhooks", f(s.handleCreateWebhook))
+	protected(http.MethodPatch, "/api/v1/webhooks/{id}", f(s.handleUpdateWebhook))
+	protected(http.MethodDelete, "/api/v1/webhooks/{id}", f(s.handleDeleteWebhook))
+	protected(http.MethodPost, "/api/v1/webhooks/{id}/test", f(s.handleTestWebhook))
 
 	for pattern, methods := range allowed {
 		allow := strings.Join(methods, ", ")

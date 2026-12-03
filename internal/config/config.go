@@ -233,9 +233,19 @@ func (c Config) SharedDir() string {
 	return filepath.Join(c.DataDir, "shared")
 }
 
+// NewGRFsDir holds the shared library of uploaded NewGRF files and archives.
+func (c Config) NewGRFsDir() string {
+	return filepath.Join(c.SharedDir(), "newgrf")
+}
+
+// BackupsDir holds per-server backup archives.
+func (c Config) BackupsDir() string {
+	return filepath.Join(c.DataDir, "backups")
+}
+
 // EnsureDirs creates the data directory layout if it does not exist yet.
 func (c Config) EnsureDirs() error {
-	for _, dir := range []string{c.DataDir, c.ServersDir(), c.SharedDir()} {
+	for _, dir := range []string{c.DataDir, c.ServersDir(), c.SharedDir(), c.NewGRFsDir(), c.BackupsDir()} {
 		if err := os.MkdirAll(dir, dirPerm); err != nil {
 			return fmt.Errorf("create directory %q: %w", dir, err)
 		}

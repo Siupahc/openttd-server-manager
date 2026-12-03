@@ -589,17 +589,19 @@ export interface UploadOptions {
   signal?: AbortSignal;
 }
 
+/** Uploads a savegame or scenario, see {@link uploadFile}. */
+export function uploadSave(id: string, file: File, options: UploadOptions = {}): Promise<SaveFile> {
+  const query = options.overwrite ? '?overwrite=true' : '';
+  return uploadFile<SaveFile>(serverPath(id, `/saves/upload${query}`), file, options);
+}
+
 /**
- * Uploads a savegame or scenario. `XMLHttpRequest` because `fetch` cannot
- * report upload progress. An abort rejects with an `AbortError`; every other
- * failure is an {@link ApiError}.
+ * Posts a file as multipart field `file`. `XMLHttpRequest` because `fetch`
+ * cannot report upload progress. An abort rejects with an `AbortError`; every
+ * other failure is an {@link ApiError}.
  */
-export function uploadSave(
-  id: string,
-  file: File,
-  { overwrite = false, onProgress, signal }: UploadOptions = {},
-): Promise<SaveFile> {
-  return new Promise<SaveFile>((resolve, reject) => {
+function uploadFile<T>(url: string, file: File, { onProgress, signal }: UploadOptions): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
     const cancelled = (): DOMException => new DOMException('Upload cancelled', 'AbortError');
     if (signal?.aborted) {
       reject(cancelled());
@@ -610,7 +612,7 @@ export function uploadSave(
     const abort = (): void => xhr.abort();
     const settle = (): void => signal?.removeEventListener('abort', abort);
 
-    xhr.open('POST', serverPath(id, `/saves/upload${overwrite ? '?overwrite=true' : ''}`));
+    xhr.open('POST', url);
     xhr.withCredentials = true;
     xhr.setRequestHeader('Accept', 'application/json');
     xhr.upload.onprogress = (event) => {
@@ -621,7 +623,7 @@ export function uploadSave(
     xhr.onload = () => {
       settle();
       try {
-        resolve(decodeResponse<SaveFile>(xhr.status, xhr.responseText));
+        resolve(decodeResponse<T>(xhr.status, xhr.responseText));
       } catch (error) {
         reject(error);
       }
@@ -832,4 +834,221 @@ export function listActivity(
   const path = serverId === null ? '/api/v1/activity' : serverPath(serverId, '/activity');
   const search = params.toString();
   return apiFetch<{ entries: ActivityEntry[] }>(search ? `${path}?${search}` : path);
+}
+
+// --- NewGRFs ----------------------------------------------------------------
+
+export interface ServerRef {
+  id: string;
+  name: string;
+}
+
+export interface LibraryNewGRF {
+  /** Lowercase `<grfid>-<md5>`. */
+  id: string;
+  /** Library file, a `.grf` or a `.tar` archive. */
+  filename: string;
+  /** Path inside the archive. */
+  entryPath?: string;
+  grfid: string;
+  md5: string;
+  name: string;
+  description: string;
+  version: number;
+  sizeBytes: number;
+  uploadedAt: string;
+  usedBy: ServerRef[];
+}
+
+export interface ServerNewGRFEntry {
+  grfid: string;
+  md5: string;
+  filename: string;
+  params: number[];
+  name: string;
+  inLibrary: boolean;
+}
+
+export type NewGRFSelection = Pick<ServerNewGRFEntry, 'grfid' | 'md5' | 'params'>;
+
+/** The library is rescanned and files are copied between directories. */
+const NEWGRF_TIMEOUT_MS = 45_000;
+
+export function listNewGRFs(): Promise<{ items: LibraryNewGRF[] }> {
+  return apiFetch<{ items: LibraryNewGRF[] }>('/api/v1/newgrfs', { timeoutMs: NEWGRF_TIMEOUT_MS });
+}
+
+/** Adds a `.grf` or `.tar` file to the library, see {@link uploadFile}. */
+export function uploadNewGRF(
+  file: File,
+  options: UploadOptions = {},
+): Promise<{ items: LibraryNewGRF[] }> {
+  const query = options.overwrite ? '?overwrite=true' : '';
+  return uploadFile<{ items: LibraryNewGRF[] }>(`/api/v1/newgrfs/upload${query}`, file, options);
+}
+
+/** Deletes a library file; `force` is required while servers use it. */
+export function deleteNewGRF(filename: string, force = false): Promise<void> {
+  const params = new URLSearchParams({ filename });
+  if (force) params.set('force', 'true');
+  return apiFetch<void>(`/api/v1/newgrfs?${params.toString()}`, {
+    method: 'DELETE',
+    timeoutMs: NEWGRF_TIMEOUT_MS,
+  });
+}
+
+export function getServerNewGRFs(id: string): Promise<{ entries: ServerNewGRFEntry[] }> {
+  return apiFetch<{ entries: ServerNewGRFEntry[] }>(serverPath(id, '/newgrfs'), {
+    timeoutMs: NEWGRF_TIMEOUT_MS,
+  });
+}
+
+export function putServerNewGRFs(
+  id: string,
+  entries: NewGRFSelection[],
+): Promise<{ entries: ServerNewGRFEntry[]; server: ServerView }> {
+  return apiFetch<{ entries: ServerNewGRFEntry[]; server: ServerView }>(serverPath(id, '/newgrfs'), {
+    method: 'PUT',
+    json: { entries },
+    timeoutMs: NEWGRF_TIMEOUT_MS,
+  });
+}
+
+// --- Backups ----------------------------------------------------------------
+
+export interface BackupSchedule {
+  serverId: string;
+  enabled: boolean;
+  intervalMinutes: number;
+  keepCount: number;
+  includeAutosaves: boolean;
+  /** RFC 3339, or empty if it never ran. */
+  lastRunAt: string;
+  lastError: string;
+  updatedAt: string;
+}
+
+export type BackupScheduleRequest = Pick<
+  BackupSchedule,
+  'enabled' | 'intervalMinutes' | 'keepCount' | 'includeAutosaves'
+>;
+
+export interface BackupFile {
+  name: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface BackupsResponse {
+  schedule: BackupSchedule;
+  backups: BackupFile[];
+}
+
+/** Archiving savegames and NewGRFs can take a while. */
+const BACKUP_TIMEOUT_MS = 120_000;
+
+export function getBackups(id: string): Promise<BackupsResponse> {
+  return apiFetch<BackupsResponse>(serverPath(id, '/backups'));
+}
+
+export function putBackupSchedule(
+  id: string,
+  schedule: BackupScheduleRequest,
+): Promise<BackupSchedule> {
+  return apiFetch<BackupSchedule>(serverPath(id, '/backups/schedule'), {
+    method: 'PUT',
+    json: schedule,
+  });
+}
+
+export function createBackup(id: string, includeAutosaves: boolean): Promise<BackupFile> {
+  return apiFetch<BackupFile>(serverPath(id, '/backups'), {
+    method: 'POST',
+    json: { includeAutosaves },
+    timeoutMs: BACKUP_TIMEOUT_MS,
+  });
+}
+
+/** Link target downloading an archive, authenticated by the session cookie. */
+export function backupDownloadUrl(id: string, name: string): string {
+  return serverPath(id, `/backups/download?name=${encodeURIComponent(name)}`);
+}
+
+export function deleteBackup(id: string, name: string): Promise<void> {
+  return apiFetch<void>(serverPath(id, `/backups?name=${encodeURIComponent(name)}`), {
+    method: 'DELETE',
+  });
+}
+
+// --- Webhooks ---------------------------------------------------------------
+
+export type WebhookFormat = 'generic' | 'discord' | 'slack';
+
+export interface Webhook {
+  id: string;
+  name: string;
+  url: string;
+  hasSecret: boolean;
+  format: WebhookFormat;
+  events: string[];
+  /** Empty means all servers. */
+  serverId: string;
+  enabled: boolean;
+  /** HTTP status of the last delivery, `0` if none was received. */
+  lastStatus: number;
+  lastError: string;
+  /** RFC 3339, or empty if never sent. */
+  lastSentAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateWebhookRequest {
+  name: string;
+  url: string;
+  secret?: string;
+  format: WebhookFormat;
+  events: string[];
+  serverId?: string;
+  enabled?: boolean;
+}
+
+/** Omitted fields are kept; an empty `secret` clears it. */
+export type UpdateWebhookRequest = Partial<CreateWebhookRequest>;
+
+export interface WebhookTestResult {
+  ok: boolean;
+  statusCode: number;
+  error?: string;
+  durationMs: number;
+}
+
+/** The manager waits for the receiver to answer. */
+const WEBHOOK_TEST_TIMEOUT_MS = 30_000;
+
+function webhookPath(id: string, suffix = ''): string {
+  return `/api/v1/webhooks/${encodeURIComponent(id)}${suffix}`;
+}
+
+export function listWebhooks(): Promise<{ webhooks: Webhook[]; supportedEvents: string[] }> {
+  return apiFetch<{ webhooks: Webhook[]; supportedEvents: string[] }>('/api/v1/webhooks');
+}
+
+export function createWebhook(request: CreateWebhookRequest): Promise<Webhook> {
+  return apiFetch<Webhook>('/api/v1/webhooks', { method: 'POST', json: request });
+}
+
+export function updateWebhook(id: string, request: UpdateWebhookRequest): Promise<Webhook> {
+  return apiFetch<Webhook>(webhookPath(id), { method: 'PATCH', json: request });
+}
+
+export function deleteWebhook(id: string): Promise<void> {
+  return apiFetch<void>(webhookPath(id), { method: 'DELETE' });
+}
+
+export function testWebhook(id: string): Promise<WebhookTestResult> {
+  return apiFetch<WebhookTestResult>(webhookPath(id, '/test'), {
+    method: 'POST',
+    timeoutMs: WEBHOOK_TEST_TIMEOUT_MS,
+  });
 }
