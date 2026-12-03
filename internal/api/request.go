@@ -7,14 +7,24 @@ import (
 	"net/http"
 )
 
-// maxBodyBytes bounds JSON request bodies.
+// maxBodyBytes bounds JSON request bodies, unless an endpoint says otherwise.
 const maxBodyBytes = 64 << 10
 
 // decodeJSON reads the single JSON value of the request body into v. On failure
 // it writes the error response and returns false. Neither the body nor the
 // decoder's messages, which may quote it, are echoed or logged.
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	return decodeJSONLimit(w, r, v, maxBodyBytes, false)
+}
+
+// decodeJSONLimit is decodeJSON for bodies of at most limit bytes. With
+// useNumber, numbers decoded into an any are json.Number, which keeps integers
+// exact.
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64, useNumber bool) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	if useNumber {
+		dec.UseNumber()
+	}
 	if err := dec.Decode(v); err != nil {
 		writeDecodeError(w, err)
 		return false

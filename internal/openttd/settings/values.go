@@ -1,0 +1,213 @@
+package settings
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// openttdWhitespace is what OpenTTD trims from both ends of a server name.
+const openttdWhitespace = " \t\v\f\r"
+
+// mangledByOpenTTD reports the private use code points OpenTTD reserves for its
+// own string control codes and replaces in any text it reads.
+func mangledByOpenTTD(r rune) bool {
+	return r >= 0xE000 && r <= 0xE2FF
+}
+
+// normalize checks a new value for d and returns it as bool, int or string.
+// Its errors do not name the setting and never contain a password.
+func normalize(d SettingDef, v any) (any, error) {
+	if v == nil {
+		return nil, errors.New("value must not be null")
+	}
+	switch d.Type {
+	case TypeBool:
+		b, ok := v.(bool)
+		if !ok {
+			return nil, fmt.Errorf("value must be a boolean, got %T", v)
+		}
+		return b, nil
+	case TypeInt:
+		return normalizeInt(d, v)
+	}
+
+	s, ok := v.(string)
+	if !ok {
+		return nil, fmt.Errorf("value must be a string, got %T", v)
+	}
+	switch d.Type {
+	case TypeEnum:
+		if !hasOption(d, s) {
+			values := make([]string, len(d.Options))
+			for i, o := range d.Options {
+				values[i] = o.Value
+			}
+			return nil, fmt.Errorf("value must be one of %s, got %q", strings.Join(values, ", "), s)
+		}
+		return s, nil
+	case TypeString, TypePassword:
+		return normalizeText(d, s)
+	}
+	return nil, fmt.Errorf("unsupported value type %q", d.Type)
+}
+
+func normalizeInt(d SettingDef, v any) (any, error) {
+	var n int64
+	outOfRange := func() error {
+		return fmt.Errorf("value must be between %d and %d, got %v", *d.Min, *d.Max, v)
+	}
+	fromFloat := func(f float64) error {
+		if f != math.Trunc(f) { // also true for NaN
+			return fmt.Errorf("value must be a whole number, got %v", f)
+		}
+		if f < float64(*d.Min) || f > float64(*d.Max) {
+			return outOfRange()
+		}
+		n = int64(f)
+		return nil
+	}
+
+	switch x := v.(type) {
+	case int:
+		n = int64(x)
+	case int32:
+		n = int64(x)
+	case int64:
+		n = x
+	case float64: // what encoding/json produces
+		if err := fromFloat(x); err != nil {
+			return nil, err
+		}
+	case json.Number:
+		i, err := x.Int64()
+		if err == nil {
+			n = i
+			break
+		}
+		f, err := x.Float64()
+		if err != nil {
+			return nil, errors.New("value must be a number")
+		}
+		if err := fromFloat(f); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("value must be a whole number, got %T", v)
+	}
+
+	if n < int64(*d.Min) || n > int64(*d.Max) {
+		return nil, outOfRange()
+	}
+	if d.Step != nil && n%int64(*d.Step) != 0 {
+		return nil, fmt.Errorf("value must be a multiple of %d, got %d", *d.Step, n)
+	}
+	return int(n), nil
+}
+
+// normalizeText checks free text. It has to survive both the configuration file
+// and, for live changes, the quoting of OpenTTD's console.
+func normalizeText(d SettingDef, s string) (any, error) {
+	if !utf8.ValidString(s) {
+		return nil, errors.New("value is not valid UTF-8")
+	}
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return nil, errors.New("value must not contain line breaks, tabs or other control characters")
+	}
+	if strings.ContainsFunc(s, mangledByOpenTTD) {
+		return nil, errors.New("value contains a character that OpenTTD does not keep (U+E000 to U+E2FF)")
+	}
+	if d.Type == TypeString {
+		s = strings.Trim(s, openttdWhitespace)
+		if s == "" {
+			return nil, errors.New("value must not be empty")
+		}
+	}
+	if len(s) > d.MaxBytes {
+		return nil, fmt.Errorf("value must be at most %d bytes", d.MaxBytes)
+	}
+	// OpenTTD treats a lone asterisk as "no password".
+	if d.Type == TypePassword && s == "*" {
+		return nil, errors.New(`value must not be "*"; use an empty value to remove the password`)
+	}
+	// The console only knows the escape \" : a final backslash would swallow the
+	// closing quote.
+	if strings.HasSuffix(s, `\`) {
+		return nil, errors.New("value must not end with a backslash")
+	}
+	return s, nil
+}
+
+func hasOption(d SettingDef, value string) bool {
+	return slices.ContainsFunc(d.Options, func(o EnumOption) bool { return o.Value == value })
+}
+
+// parseStored interprets the unquoted value of a non-sensitive setting as found
+// in a configuration file.
+func parseStored(d SettingDef, s string) (any, bool) {
+	switch d.Type {
+	case TypeBool:
+		// The spellings OpenTTD accepts.
+		switch s {
+		case "true", "on", "1":
+			return true, true
+		case "false", "off", "0":
+			return false, true
+		}
+		return nil, false
+	case TypeInt:
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return nil, false
+		}
+		v, err := normalizeInt(d, n)
+		return v, err == nil
+	case TypeEnum:
+		if hasOption(d, s) {
+			return s, true
+		}
+		// OpenTTD also accepts the position of a named value, e.g. 1 for arctic.
+		if _, err := strconv.Atoi(d.Options[0].Value); err != nil {
+			if i, err := strconv.Atoi(s); err == nil && i >= 0 && i < len(d.Options) {
+				return d.Options[i].Value, true
+			}
+		}
+		return nil, false
+	case TypeString:
+		return s, utf8.ValidString(s) && strings.Trim(s, openttdWhitespace) != ""
+	}
+	return nil, false
+}
+
+// plain formats a normalized value without any quoting.
+func plain(v any) string {
+	switch x := v.(type) {
+	case bool:
+		return strconv.FormatBool(x)
+	case int:
+		return strconv.Itoa(x)
+	case string:
+		return x
+	}
+	return ""
+}
+
+// consoleCommand builds the console command that changes d to the normalized
+// value v on a running server.
+func consoleCommand(d SettingDef, v any) string {
+	arg := plain(v)
+	if d.Type == TypeString || d.Type == TypePassword {
+		if d.Type == TypePassword && arg == "" {
+			arg = "*"
+		} else {
+			arg = `"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`
+		}
+	}
+	return "setting " + d.ID + " " + arg
+}

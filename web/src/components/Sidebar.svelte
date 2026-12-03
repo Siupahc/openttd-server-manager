@@ -1,12 +1,10 @@
 <script lang="ts">
   import Activity from '@lucide/svelte/icons/activity';
-  import Archive from '@lucide/svelte/icons/archive';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import LogOut from '@lucide/svelte/icons/log-out';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
   import Plus from '@lucide/svelte/icons/plus';
-  import Settings from '@lucide/svelte/icons/settings';
   import UserRound from '@lucide/svelte/icons/user-round';
   import X from '@lucide/svelte/icons/x';
   import { auth } from '../lib/auth.svelte';
@@ -34,11 +32,6 @@
   const navigation: { href: string; route: RouteName; label: string; icon: IconComponent }[] = [
     { href: '/', route: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/system', route: 'system', label: 'System', icon: Activity },
-  ];
-
-  const upcoming: { label: string; icon: IconComponent }[] = [
-    { label: 'Savegames', icon: Archive },
-    { label: 'Settings', icon: Settings },
   ];
 
   const dotClasses: Record<Tone, string> = {
@@ -161,26 +154,6 @@
           {/each}
         </ul>
       {/if}
-    </div>
-
-    <div>
-      <p class="mb-1 px-3 text-[11px] font-semibold tracking-wider text-zinc-600 uppercase {hideWhenCollapsed}">
-        Coming soon
-      </p>
-      <ul class="space-y-1">
-        {#each upcoming as item (item.label)}
-          <li
-            title="{item.label} (coming soon)"
-            class="flex cursor-not-allowed items-center gap-3 border border-transparent px-3 py-2 text-sm text-zinc-600 {centerWhenCollapsed}"
-          >
-            <item.icon class="size-4.5 shrink-0" />
-            <span class="flex-1 {hideWhenCollapsed}">{item.label}</span>
-            <span class="rounded border border-zinc-800 px-1.5 text-[10px] uppercase {hideWhenCollapsed}">
-              Soon
-            </span>
-          </li>
-        {/each}
-      </ul>
     </div>
   </nav>
 

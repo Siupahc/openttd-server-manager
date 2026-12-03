@@ -14,6 +14,7 @@ import (
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/ini"
 	"openttd-server-manager/internal/process"
+	"openttd-server-manager/internal/saves"
 )
 
 const (
@@ -129,6 +130,10 @@ func (m *Manager) launch(ctx context.Context, i *instance) error {
 }
 
 func (m *Manager) spawn(ctx context.Context, i *instance, x *execution) (*process.Runner, string, error) {
+	// The files OpenTTD is about to read, and the savegame it is told to load,
+	// must not change under us.
+	i.cfgMu.Lock()
+	defer i.cfgMu.Unlock()
 	password, err := readAdminPassword(i.dir)
 	if err != nil {
 		return nil, "", err
@@ -138,11 +143,15 @@ func (m *Manager) spawn(ctx context.Context, i *instance, x *execution) (*proces
 	if _, err := os.Stat(mainConfig); err != nil {
 		return nil, "", fmt.Errorf("check %s: %w", ini.MainConfigName, err)
 	}
+	load, err := m.startupArgs(i)
+	if err != nil {
+		return nil, "", err
+	}
 	runner, err := process.Start(ctx, process.RunConfig{
 		Binary: m.binary,
 		// -D without an address: [server_bind_addresses] and server_port are
 		// taken from the configuration. -x: never write the configuration back.
-		Args:            []string{"-D", "-c", mainConfig, "-x"},
+		Args:            append([]string{"-D", "-c", mainConfig, "-x"}, load...),
 		Dir:             i.dir,
 		Logger:          m.logger.With("serverId", i.id),
 		MetricsInterval: m.timing.MetricsInterval,
@@ -154,6 +163,45 @@ func (m *Manager) spawn(ctx context.Context, i *instance, x *execution) (*proces
 		return nil, "", err
 	}
 	return runner, password, nil
+}
+
+// startupArgs returns the arguments that make OpenTTD load the configured
+// savegame, none for a new map. A configured savegame that is gone is an error:
+// starting a new map instead would look like the world was lost. The caller
+// holds i.cfgMu.
+func (m *Manager) startupArgs(i *instance) ([]string, error) {
+	rec := i.record()
+	load := func(path, note string) ([]string, error) {
+		abs, err := i.saves.AbsPathForLaunch(path)
+		if err != nil {
+			return nil, err
+		}
+		m.systemLog(i, note+path)
+		return []string{"-g", abs}, nil
+	}
+	if rec.LoadLatestAutosave {
+		latest, found, err := i.saves.LatestAutosave()
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			return load(latest.Path, "Loading latest autosave: ")
+		}
+	}
+	if rec.StartupSave != "" {
+		args, err := load(rec.StartupSave, "Loading startup save: ")
+		if errors.Is(err, saves.ErrNotFound) {
+			return nil, fmt.Errorf("%w: startup save %q not found", ErrConflict, rec.StartupSave)
+		}
+		if err != nil {
+			return nil, mapSavesErr(err)
+		}
+		return args, nil
+	}
+	if rec.LoadLatestAutosave {
+		m.systemLog(i, "No autosave found yet; generating a new map")
+	}
+	return nil, nil
 }
 
 func readAdminPassword(dir string) (string, error) {
@@ -273,7 +321,7 @@ func (m *Manager) autoRestart(i *instance, generation uint64) {
 		return
 	}
 	i.mu.Lock()
-	due := i.restartGen == generation && i.state == StateCrashed && !i.deleted
+	due := i.restartGen == generation && i.state == StateCrashed && !i.deleted && i.rec.AutoRestart
 	i.mu.Unlock()
 	if !due {
 		return

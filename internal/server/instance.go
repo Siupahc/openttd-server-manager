@@ -11,20 +11,36 @@ import (
 
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/process"
+	"openttd-server-manager/internal/saves"
 )
 
 // instance is the in-memory side of one managed server.
 //
-// Lock order: op before mu before logMu. The bus never blocks, so events are
-// published while mu or logMu is held, which keeps them in the order of the
-// changes they describe.
+// Lock order: op before cfgMu before mu before logMu. The bus never blocks, so
+// events are published while mu or logMu is held, which keeps them in the order
+// of the changes they describe. mu is never held during disk I/O, database
+// calls or rcon commands.
+//
+// saveMu and listMu are taken before mu. saveMu is never combined with op or
+// cfgMu; listMu may be taken while cfgMu is held.
 type instance struct {
 	// op serialises the lifecycle operations (start, stop, restart, delete).
 	op sync.Mutex
+	// cfgMu serialises the access to the configuration files, the changes of
+	// rec and config, the savegame operations that must agree with
+	// rec.StartupSave, console loads (which move OpenTTD's working directory)
+	// and the reading of all of this when a process is launched. Delete holds
+	// it while removing the server.
+	cfgMu sync.Mutex
+	// saveMu allows one console save at a time: OpenTTD silently skips a save
+	// while it is still writing the previous one.
+	saveMu sync.Mutex
+	listMu sync.Mutex // keeps saves_changed events in the order of the listings
 
 	id        string
 	dir       string
 	adminPort int
+	saves     *saves.Store
 
 	logMu sync.Mutex // keeps log events in the order of their IDs
 	logs  *process.RingBuffer
@@ -58,6 +74,7 @@ type liveState struct {
 	landscape      string
 	players        map[uint32]Player
 	metrics        process.Metrics
+	pending        map[string]bool // see RuntimeState.PendingRestart
 }
 
 // execution is one run of the OpenTTD process of a server.
@@ -117,6 +134,66 @@ func (i *instance) playersLocked() []Player {
 	return players
 }
 
+// pendingLocked returns what waits for a restart, sorted and never nil.
+func (i *instance) pendingLocked() []string {
+	pending := slices.AppendSeq(make([]string, 0, len(i.live.pending)), maps.Keys(i.live.pending))
+	slices.Sort(pending)
+	return pending
+}
+
+func (i *instance) pendingRestart() []string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.pendingLocked()
+}
+
+// activeRun returns the process of a starting or running server, nil for any
+// other, and the admin client if the server is running and connected.
+func (i *instance) activeRun() (*execution, AdminClient) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	switch {
+	case i.run == nil:
+		return nil, nil
+	case i.state == StateRunning:
+		return i.run, i.run.client
+	case i.state == StateStarting:
+		return i.run, nil
+	}
+	return nil, nil
+}
+
+// markPending updates what waits for a restart of the process x. It does nothing
+// if x is gone: whatever runs now was launched with the files as they are.
+func (i *instance) markPending(x *execution, add, remove []string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if x == nil || i.run != x {
+		return
+	}
+	for _, id := range remove {
+		delete(i.live.pending, id)
+	}
+	for _, id := range add {
+		if i.live.pending == nil {
+			i.live.pending = map[string]bool{}
+		}
+		i.live.pending[id] = true
+	}
+}
+
+func (i *instance) record() record {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.rec
+}
+
+func (i *instance) isDeleted() bool {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.deleted
+}
+
 // runtimeLocked returns a copy of the live state that shares no memory with it.
 func (i *instance) runtimeLocked() RuntimeState {
 	players := i.playersLocked()
@@ -133,6 +210,7 @@ func (i *instance) runtimeLocked() RuntimeState {
 		PlayerCount:    len(players),
 		Players:        players,
 		Metrics:        i.live.metrics,
+		PendingRestart: i.pendingLocked(),
 	}
 	if i.live.startedAt != nil {
 		t := *i.live.startedAt
@@ -147,16 +225,18 @@ func (i *instance) runtimeLocked() RuntimeState {
 
 func (i *instance) viewLocked() ServerView {
 	return ServerView{
-		ID:          i.rec.ID,
-		Name:        i.rec.Name,
-		Description: i.rec.Description,
-		GamePort:    i.rec.GamePort,
-		AutoRestart: i.rec.AutoRestart,
-		AutoStart:   i.rec.AutoStart,
-		CreatedAt:   i.rec.CreatedAt,
-		UpdatedAt:   i.rec.UpdatedAt,
-		Config:      i.config,
-		Runtime:     i.runtimeLocked(),
+		ID:                 i.rec.ID,
+		Name:               i.rec.Name,
+		Description:        i.rec.Description,
+		GamePort:           i.rec.GamePort,
+		AutoRestart:        i.rec.AutoRestart,
+		AutoStart:          i.rec.AutoStart,
+		StartupSave:        i.rec.StartupSave,
+		LoadLatestAutosave: i.rec.LoadLatestAutosave,
+		CreatedAt:          i.rec.CreatedAt,
+		UpdatedAt:          i.rec.UpdatedAt,
+		Config:             i.config,
+		Runtime:            i.runtimeLocked(),
 	}
 }
 
@@ -181,6 +261,7 @@ func (m *Manager) publishPlayersLocked(i *instance) {
 
 // appendLog records a line in the history of a server and publishes it.
 func (m *Manager) appendLog(i *instance, typ events.EventType, source, origin, line string) {
+	line = redactSecrets(line)
 	i.logMu.Lock()
 	defer i.logMu.Unlock()
 	m.publish(i, typ, i.logs.Append(source, origin, line))

@@ -163,6 +163,18 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	protected(http.MethodPost, "/api/v1/servers/{id}/restart", f(s.handleRestartServer))
 	protected(http.MethodGet, "/api/v1/servers/{id}/logs", f(s.handleServerLogs))
 	protected(http.MethodPost, "/api/v1/servers/{id}/command", f(s.handleServerCommand))
+	protected(http.MethodPatch, "/api/v1/servers/{id}", f(s.handleUpdateServer))
+	protected(http.MethodGet, "/api/v1/servers/{id}/settings", f(s.handleGetSettings))
+	protected(http.MethodPatch, "/api/v1/servers/{id}/settings", f(s.handlePatchSettings))
+	protected(http.MethodGet, "/api/v1/servers/{id}/config/{file}", f(s.handleGetRawConfig))
+	protected(http.MethodPut, "/api/v1/servers/{id}/config/{file}", f(s.handlePutRawConfig))
+	protected(http.MethodGet, "/api/v1/servers/{id}/saves", f(s.handleListSaves))
+	protected(http.MethodDelete, "/api/v1/servers/{id}/saves", f(s.handleDeleteSave))
+	protected(http.MethodPost, "/api/v1/servers/{id}/saves/save-now", f(s.handleSaveNow))
+	protected(http.MethodPost, "/api/v1/servers/{id}/saves/upload", f(s.handleUploadSave))
+	protected(http.MethodGet, "/api/v1/servers/{id}/saves/download", f(s.handleDownloadSave))
+	protected(http.MethodPost, "/api/v1/servers/{id}/saves/rename", f(s.handleRenameSave))
+	protected(http.MethodPost, "/api/v1/servers/{id}/saves/load", f(s.handleLoadSave))
 
 	for pattern, methods := range allowed {
 		allow := strings.Join(methods, ", ")

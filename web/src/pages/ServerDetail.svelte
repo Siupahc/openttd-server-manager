@@ -1,16 +1,24 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import HardDrive from '@lucide/svelte/icons/hard-drive';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import SearchX from '@lucide/svelte/icons/search-x';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+  import SquareTerminal from '@lucide/svelte/icons/square-terminal';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Alert from '../components/Alert.svelte';
   import ConfigCard from '../components/ConfigCard.svelte';
   import ConfirmModal from '../components/ConfirmModal.svelte';
   import ConsoleTerminal from '../components/ConsoleTerminal.svelte';
   import LifecycleControls from '../components/LifecycleControls.svelte';
+  import PendingRestartBanner from '../components/PendingRestartBanner.svelte';
   import PlayersPanel from '../components/PlayersPanel.svelte';
   import PortBadge from '../components/PortBadge.svelte';
+  import SavegamesPanel from '../components/SavegamesPanel.svelte';
   import ServerStatePill from '../components/ServerStatePill.svelte';
+  import SettingsPanel from '../components/SettingsPanel.svelte';
+  import TabBar from '../components/TabBar.svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { now } from '../lib/clock';
   import { formatBytes, formatDateTime, formatDuration } from '../lib/format';
   import { lifecycle } from '../lib/lifecycle.svelte';
@@ -24,6 +32,42 @@
   const server = $derived(servers.byId(id));
   const active = $derived(server ? isActive(server.runtime.state) : false);
   const pending = $derived(lifecycle.pending(id));
+  const awaitingRestart = $derived(server?.runtime.pendingRestart.length ?? 0);
+  const showRestartBanner = $derived(
+    (server?.runtime.state === 'starting' || server?.runtime.state === 'running') &&
+      awaitingRestart > 0,
+  );
+
+  type Tab = 'console' | 'settings' | 'saves';
+
+  function parseTab(search: string): Tab {
+    const requested = new URLSearchParams(search).get('tab');
+    return requested === 'settings' || requested === 'saves' ? requested : 'console';
+  }
+
+  const tab = $derived(parseTab(router.search));
+  const tabs = $derived([
+    { value: 'console' as const, label: 'Console', icon: SquareTerminal },
+    {
+      value: 'settings' as const,
+      label: 'Settings',
+      icon: SlidersHorizontal,
+      badge: awaitingRestart,
+      badgeLabel: 'changes pending restart',
+    },
+    { value: 'saves' as const, label: 'Savegames', icon: HardDrive },
+  ]);
+
+  // A panel is built on first use, then only hidden so that unsaved edits and
+  // uploads survive a change of tab.
+  const opened = new SvelteSet<Tab>();
+  $effect(() => {
+    opened.add(tab);
+  });
+
+  function selectTab(next: Tab): void {
+    router.setQuery('tab', next === 'console' ? null : next);
+  }
 
   let confirming = $state(false);
   let force = $state(false);
@@ -136,11 +180,34 @@
       {/each}
     </dl>
 
-    <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-      <ConsoleTerminal {server} />
-      <div class="grid min-w-0 items-start gap-6 md:grid-cols-2 xl:grid-cols-1">
-        <PlayersPanel {server} />
-        <ConfigCard {server} />
+    <div class="space-y-4">
+      <TabBar label="Server sections" idPrefix="server" {tabs} value={tab} onselect={selectTab} />
+
+      {#if showRestartBanner}
+        <PendingRestartBanner {server} />
+      {/if}
+
+      <!-- The console stays mounted: it also feeds the CPU and memory figures. -->
+      <div id="server-panel-console" role="tabpanel" aria-labelledby="server-tab-console" hidden={tab !== 'console'}>
+        <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <ConsoleTerminal {server} />
+          <div class="grid min-w-0 items-start gap-6 md:grid-cols-2 xl:grid-cols-1">
+            <PlayersPanel {server} />
+            <ConfigCard {server} />
+          </div>
+        </div>
+      </div>
+
+      <div id="server-panel-settings" role="tabpanel" aria-labelledby="server-tab-settings" hidden={tab !== 'settings'}>
+        {#if tab === 'settings' || opened.has('settings')}
+          <SettingsPanel {server} />
+        {/if}
+      </div>
+
+      <div id="server-panel-saves" role="tabpanel" aria-labelledby="server-tab-saves" hidden={tab !== 'saves'}>
+        {#if tab === 'saves' || opened.has('saves')}
+          <SavegamesPanel {server} />
+        {/if}
       </div>
     </div>
   </div>

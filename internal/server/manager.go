@@ -21,6 +21,7 @@ import (
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/ini"
 	"openttd-server-manager/internal/process"
+	"openttd-server-manager/internal/saves"
 )
 
 // Values of process.LogEntry.Source and Origin written by the manager. Process
@@ -95,6 +96,12 @@ type Timing struct {
 	ShutdownTimeout time.Duration
 
 	MetricsInterval time.Duration // 5s
+
+	// SaveTimeout (30s) bounds the wait for OpenTTD to finish writing a
+	// savegame in the background. A savegame whose format has no recognisable
+	// end counts as written once it stopped changing for SaveSettle (500ms).
+	SaveTimeout time.Duration
+	SaveSettle  time.Duration
 }
 
 func (t Timing) withDefaults() Timing {
@@ -112,6 +119,8 @@ func (t Timing) withDefaults() Timing {
 	def(&t.CommandTimeout, 10*time.Second)
 	def(&t.ShutdownTimeout, 30*time.Second)
 	def(&t.MetricsInterval, process.DefaultMetricsInterval)
+	def(&t.SaveTimeout, 30*time.Second)
+	def(&t.SaveSettle, 500*time.Millisecond)
 	if len(t.ReconnectBackoff) == 0 {
 		t.ReconnectBackoff = []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second}
 	}
@@ -218,6 +227,15 @@ func (m *Manager) isClosing() bool {
 	return m.closing
 }
 
+// goBackground runs f in a goroutine Shutdown waits for, unless it has begun.
+func (m *Manager) goBackground(f func()) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !m.closing {
+		m.wg.Go(f)
+	}
+}
+
 func (m *Manager) lookup(id string) (*instance, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -256,8 +274,13 @@ func (m *Manager) instances() []*instance {
 	return all
 }
 
-func (m *Manager) newInstance(rec record, dir string, summary ConfigSummary) *instance {
+func (m *Manager) newInstance(rec record, dir string, summary ConfigSummary) (*instance, error) {
+	store, err := saves.NewStore(dir, 0)
+	if err != nil {
+		return nil, fmt.Errorf("server %s: %w", rec.ID, err)
+	}
 	return &instance{
+		saves:     store,
 		id:        rec.ID,
 		dir:       dir,
 		adminPort: rec.AdminPort,
@@ -265,7 +288,7 @@ func (m *Manager) newInstance(rec record, dir string, summary ConfigSummary) *in
 		rec:       rec,
 		config:    summary,
 		state:     StateStopped,
-	}
+	}, nil
 }
 
 // List returns all servers, oldest first. It is never nil.
@@ -390,11 +413,13 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 		AutoRestart: req.AutoRestart, AutoStart: req.AutoStart,
 		CreatedAt: now, UpdatedAt: now,
 	}
-	if err := m.store.insert(ctx, rec); err != nil {
+	i, err := m.newInstance(rec, dir, summarize(configs))
+	if err == nil {
+		err = m.store.insert(ctx, rec)
+	}
+	if err != nil {
 		return ServerView{}, errors.Join(fmt.Errorf("create server: %w", err), os.RemoveAll(dir))
 	}
-
-	i := m.newInstance(rec, dir, summarize(configs))
 	// Holding mu keeps other operations on the new server, and their events,
 	// behind server.created.
 	i.mu.Lock()
@@ -429,7 +454,11 @@ func (m *Manager) LoadExisting(ctx context.Context) error {
 		} else {
 			summary = summarize(configs)
 		}
-		i := m.newInstance(rec, dir, summary)
+		i, err := m.newInstance(rec, dir, summary)
+		if err != nil {
+			m.logger.Error("ignoring server", "serverId", rec.ID, "error", err)
+			continue
+		}
 		i.lastError = problem
 		m.mu.Lock()
 		if _, loaded := m.servers[rec.ID]; !loaded {
@@ -475,6 +504,9 @@ func (m *Manager) Delete(ctx context.Context, id string, force bool) error {
 			return fmt.Errorf("delete server %s: %w", id, err)
 		}
 	}
+	// Nothing may write into the directory while it is being removed.
+	i.cfgMu.Lock()
+	defer i.cfgMu.Unlock()
 	// A cancelled request must not leave the deletion half done.
 	if err := m.store.delete(context.WithoutCancel(ctx), id); err != nil {
 		return err
@@ -508,6 +540,31 @@ func validateCommand(command string) error {
 	return nil
 }
 
+// adminSession returns the admin client of a running server, and the process it
+// is connected to.
+func (i *instance) adminSession() (AdminClient, *execution, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.state != StateRunning || i.run == nil {
+		return nil, nil, fmt.Errorf("%w: server %s is %s", ErrNotRunning, i.id, i.state)
+	}
+	if i.run.client == nil {
+		return nil, nil, fmt.Errorf("%w: server %s", ErrAdminUnavailable, i.id)
+	}
+	return i.run.client, i.run, nil
+}
+
+// rconError maps the errors of AdminClient.Rcon to those of the manager.
+func rconError(id string, err error) error {
+	switch {
+	case errors.Is(err, admin.ErrInvalidArgument):
+		return fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	case errors.Is(err, admin.ErrClosed):
+		return fmt.Errorf("%w: %w", ErrAdminUnavailable, err)
+	}
+	return fmt.Errorf("run command on server %s: %w", id, err)
+}
+
 // RunCommand runs a console command over the admin port and returns its output
 // (never nil). The command and its output are added to the history.
 func (m *Manager) RunCommand(ctx context.Context, id, command string) ([]admin.RconLine, error) {
@@ -515,34 +572,32 @@ func (m *Manager) RunCommand(ctx context.Context, id, command string) ([]admin.R
 	if err != nil {
 		return nil, err
 	}
+	lines, err := m.runCommand(ctx, i, command)
+	if err != nil {
+		return nil, err
+	}
+	// The output of a "save" typed by the user does not reach the console.
+	for _, line := range lines {
+		m.reportSaved(i, line.Output)
+	}
+	return lines, nil
+}
+
+func (m *Manager) runCommand(ctx context.Context, i *instance, command string) ([]admin.RconLine, error) {
 	if err := validateCommand(command); err != nil {
 		return nil, err
 	}
-	i.mu.Lock()
-	state := i.state
-	var client AdminClient
-	if i.run != nil {
-		client = i.run.client
-	}
-	i.mu.Unlock()
-	if state != StateRunning {
-		return nil, fmt.Errorf("%w: server %s is %s", ErrNotRunning, id, state)
-	}
-	if client == nil {
-		return nil, fmt.Errorf("%w: server %s", ErrAdminUnavailable, id)
+	client, _, err := i.adminSession()
+	if err != nil {
+		return nil, err
 	}
 
 	m.appendLog(i, events.TypeServerConsole, SourceCommand, originUser, command)
 	ctx, cancel := context.WithTimeout(ctx, m.timing.CommandTimeout)
 	defer cancel()
 	lines, err := client.Rcon(ctx, command)
-	switch {
-	case errors.Is(err, admin.ErrInvalidArgument):
-		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
-	case errors.Is(err, admin.ErrClosed):
-		return nil, fmt.Errorf("%w: %w", ErrAdminUnavailable, err)
-	case err != nil:
-		return nil, fmt.Errorf("run command on server %s: %w", id, err)
+	if err != nil {
+		return nil, rconError(i.id, err)
 	}
 	for _, line := range lines {
 		m.appendLog(i, events.TypeServerConsole, SourceRcon, originRcon, line.Output)

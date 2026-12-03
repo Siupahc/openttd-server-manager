@@ -80,6 +80,13 @@ export function mapLabel(server: ServerView): string {
   return parts.join(' · ') || '—';
 }
 
+/** What the next start of a server runs. */
+export function startupLabel(server: ServerView): string {
+  const { startupSave, loadLatestAutosave } = server;
+  if (!loadLatestAutosave) return startupSave || 'New random map';
+  return `Latest autosave (falls back to ${startupSave || 'new map'})`;
+}
+
 export function companyLabel(companyId: number): string {
   if (companyId === 255) return 'Spectator';
   if (companyId === 254) return 'Joining';

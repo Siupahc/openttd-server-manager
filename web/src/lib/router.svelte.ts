@@ -46,6 +46,7 @@ function normalizePath(pathname: string): string {
 class Router {
   #path = $state(normalizePath(window.location.pathname));
   #route = $derived(matchRoute(this.#path));
+  #search = $state(window.location.search);
 
   get path(): string {
     return this.#path;
@@ -55,10 +56,16 @@ class Router {
     return this.#route;
   }
 
+  /** Query string of the current URL, including its `?`. */
+  get search(): string {
+    return this.#search;
+  }
+
   /** Follows browser back/forward navigation. Returns a cleanup function. */
   start(): () => void {
     const sync = (): void => {
       this.#path = normalizePath(window.location.pathname);
+      this.#search = window.location.search;
     };
     window.addEventListener('popstate', sync);
     sync();
@@ -73,7 +80,20 @@ class Router {
     if (options.replace) window.history.replaceState(null, '', target);
     else window.history.pushState(null, '', target);
     this.#path = normalizePath(url.pathname);
+    this.#search = url.search;
     window.scrollTo(0, 0);
+  }
+
+  /**
+   * Sets or, with `null`, removes a query parameter of the current page without
+   * adding a history entry or scrolling.
+   */
+  setQuery(name: string, value: string | null): void {
+    const url = new URL(window.location.href);
+    if (value === null) url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    this.#search = url.search;
   }
 }
 

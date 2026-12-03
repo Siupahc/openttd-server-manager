@@ -8,10 +8,21 @@
     autocomplete: 'current-password' | 'new-password' | 'off';
     invalid?: boolean;
     required?: boolean;
+    placeholder?: string;
+    disabled?: boolean;
     onblur?: () => void;
   }
 
-  let { id, value = $bindable(), autocomplete, invalid = false, required, onblur }: Props = $props();
+  let {
+    id,
+    value = $bindable(),
+    autocomplete,
+    invalid = false,
+    required,
+    placeholder,
+    disabled = false,
+    onblur,
+  }: Props = $props();
 
   let visible = $state(false);
 </script>
@@ -23,6 +34,8 @@
     class="input pr-10"
     {autocomplete}
     {required}
+    {placeholder}
+    {disabled}
     {onblur}
     spellcheck="false"
     autocapitalize="off"

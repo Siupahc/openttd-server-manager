@@ -25,6 +25,8 @@
       { label: 'Landscape', value: config.landscape ? capitalize(config.landscape) : '—' },
       { label: 'Starting year', value: String(config.startingYear || '—') },
       { label: 'Autosave', value: autosaveLabel(config.autosave) },
+      { label: 'Startup save', value: server.startupSave || 'None (new random map)' },
+      { label: 'Resume latest autosave', value: yesNo(server.loadLatestAutosave) },
       { label: 'Start with manager', value: yesNo(server.autoStart) },
       { label: 'Restart on crash', value: yesNo(server.autoRestart) },
       { label: 'Created', value: formatDateTime(server.createdAt) },
@@ -42,6 +44,6 @@
     {/each}
   </dl>
   <p class="border-t border-zinc-800 px-4 py-3 text-xs text-zinc-500 sm:px-5">
-    The live configuration editor and the savegame manager arrive in Milestone 2.
+    Change these in the Settings and Savegames tabs.
   </p>
 </Card>

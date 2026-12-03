@@ -22,6 +22,7 @@ const (
 	CodeAdminUnavailable   = "ADMIN_UNAVAILABLE"
 	CodeRateLimited        = "RATE_LIMITED"
 	CodeTooLarge           = "PAYLOAD_TOO_LARGE"
+	CodeForbidden          = "FORBIDDEN"
 )
 
 // ErrorBody describes a failed request.

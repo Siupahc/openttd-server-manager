@@ -13,6 +13,8 @@
 //	server.date_changed     DateData
 //	server.players_updated  PlayersData
 //	server.metrics          process.Metrics
+//	server.config_changed   ServerView
+//	server.saves_changed    SavesChangedData
 //
 // Log entry IDs increase per server (not across manager restarts), so a client
 // can merge the history returned by Manager.Logs with live events.
@@ -52,6 +54,8 @@ var (
 	ErrNoPortsAvailable = errors.New("no ports available")
 	ErrNotRunning       = errors.New("server is not running")
 	ErrAdminUnavailable = errors.New("admin connection unavailable")
+	ErrForbidden        = errors.New("forbidden")
+	ErrTooLarge         = errors.New("too large")
 )
 
 // errShuttingDown is returned for new work once Shutdown has begun.
@@ -83,7 +87,8 @@ type ConfigSummary struct {
 }
 
 // RuntimeState is the live state of a server. Fields other than State,
-// ExitCode, LastError and Players are zero while no process is running.
+// ExitCode, LastError, Players and PendingRestart are zero or empty while no
+// process is running.
 type RuntimeState struct {
 	State          State           `json:"state"`
 	AdminConnected bool            `json:"adminConnected"`
@@ -99,20 +104,30 @@ type RuntimeState struct {
 	PlayerCount    int             `json:"playerCount"`
 	Players        []Player        `json:"players"` // never nil, sorted by client ID
 	Metrics        process.Metrics `json:"metrics"`
+	// PendingRestart lists what was changed while the process was active and
+	// needs a restart or a new game to take effect: setting IDs, and
+	// "raw:openttd.cfg" or "raw:private.cfg". Never nil, sorted.
+	PendingRestart []string `json:"pendingRestart"`
 }
 
 // ServerView is the public representation of a server.
 type ServerView struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	Description string        `json:"description"`
-	GamePort    int           `json:"gamePort"`
-	AutoRestart bool          `json:"autoRestart"`
-	AutoStart   bool          `json:"autoStart"`
-	CreatedAt   time.Time     `json:"createdAt"`
-	UpdatedAt   time.Time     `json:"updatedAt"`
-	Config      ConfigSummary `json:"config"`
-	Runtime     RuntimeState  `json:"runtime"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	GamePort    int    `json:"gamePort"`
+	AutoRestart bool   `json:"autoRestart"`
+	AutoStart   bool   `json:"autoStart"`
+	// StartupSave is the savegame loaded on start, as a saves.SaveFile path;
+	// empty generates a new map.
+	StartupSave string `json:"startupSave"`
+	// LoadLatestAutosave loads the newest autosave on start, falling back to
+	// StartupSave while there is none.
+	LoadLatestAutosave bool          `json:"loadLatestAutosave"`
+	CreatedAt          time.Time     `json:"createdAt"`
+	UpdatedAt          time.Time     `json:"updatedAt"`
+	Config             ConfigSummary `json:"config"`
+	Runtime            RuntimeState  `json:"runtime"`
 }
 
 // CreateRequest describes a new server. Zero values of optional fields select

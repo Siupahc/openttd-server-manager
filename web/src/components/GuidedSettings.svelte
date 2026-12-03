@@ -1,0 +1,237 @@
+<script lang="ts">
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import Save from '@lucide/svelte/icons/save';
+  import Search from '@lucide/svelte/icons/search';
+  import X from '@lucide/svelte/icons/x';
+  import { onMount, untrack } from 'svelte';
+  import type { ServerView, SettingDef } from '../lib/api';
+  import { isActive } from '../lib/server-meta';
+  import { SettingsSession, type SaveOutcome } from '../lib/settings.svelte';
+  import { toasts } from '../lib/toasts.svelte';
+  import Alert from './Alert.svelte';
+  import Card from './Card.svelte';
+  import OutdatedNotice from './OutdatedNotice.svelte';
+  import PillGroup from './PillGroup.svelte';
+  import ServerBehaviorCard from './ServerBehaviorCard.svelte';
+  import SettingRow from './SettingRow.svelte';
+
+  interface Props {
+    /** The parent recreates this component when the server id changes. */
+    server: ServerView;
+    /** Reports whether there are unsaved edits. */
+    ondirty: (dirty: boolean) => void;
+  }
+
+  let { server, ondirty }: Props = $props();
+
+  const ALL = 'all';
+
+  const session = untrack(() => new SettingsSession(server.id));
+
+  let query = $state('');
+  let category = $state(ALL);
+  let modifiedOnly = $state(false);
+  let behaviorDirty = $state(false);
+
+  const dirtyCount = $derived(session.dirty.length);
+  const onlyModified = $derived(modifiedOnly && dirtyCount > 0);
+  const needle = $derived(query.trim().toLowerCase());
+  const pending = $derived(new Set(server.runtime.pendingRestart));
+  const active = $derived(isActive(server.runtime.state));
+
+  /** Settings passing the search and the "modified" filter, in any category. */
+  const matches = $derived(
+    (session.data?.catalog ?? []).filter(
+      (def) =>
+        (!onlyModified || session.drafts.has(def.id)) &&
+        (!needle ||
+          [def.label, def.description, def.id].some((field) => field.toLowerCase().includes(needle))),
+    ),
+  );
+
+  const pills = $derived([
+    { value: ALL, label: 'All', count: matches.length },
+    ...(session.data?.categories ?? []).map(({ id, label }) => ({
+      value: id,
+      label,
+      count: matches.filter((def) => def.category === id).length,
+    })),
+  ]);
+
+  const groups = $derived(
+    (session.data?.categories ?? [])
+      .filter(({ id }) => category === ALL || category === id)
+      .map((info) => ({ info, defs: matches.filter((def) => def.category === info.id) }))
+      .filter((group) => group.defs.length > 0),
+  );
+
+  const breakdown = $derived.by((): string => {
+    if (!active) return 'They apply the next time the server starts.';
+    const count = (mode: SettingDef['applyMode']): number =>
+      session.dirty.filter((def) => def.applyMode === mode).length;
+    const parts: string[] = [];
+    const live = count('live');
+    const restart = count('restart_required');
+    const newGame = count('new_game_only');
+    if (live) parts.push(`${live} live`);
+    if (restart) parts.push(`${restart} ${restart === 1 ? 'needs' : 'need'} a restart`);
+    if (newGame) parts.push(`${newGame} for new maps only`);
+    return parts.join(' · ');
+  });
+
+  onMount(() => session.start());
+
+  $effect(() => ondirty(dirtyCount > 0 || behaviorDirty));
+
+  function plural(count: number, noun: string): string {
+    return `${count} ${noun}${count === 1 ? '' : 's'}`;
+  }
+
+  function announce({ result, sent }: SaveOutcome): void {
+    const applied = result.appliedLive.length;
+    const waiting = sent.filter((id) => result.pendingRestart.includes(id)).length;
+    if (result.liveErrors && Object.keys(result.liveErrors).length > 0) {
+      toasts.warning(
+        `Saved ${plural(sent.length, 'setting')}`,
+        'Some could not be applied live and wait for a restart.',
+      );
+    } else if (applied === sent.length) {
+      toasts.success(`Applied ${plural(applied, 'live setting')}`);
+    } else if (waiting > 0) {
+      toasts.success(`Saved ${plural(sent.length, 'setting')} (${waiting} pending restart)`);
+    } else {
+      toasts.success(`Saved ${plural(sent.length, 'setting')}`);
+    }
+  }
+
+  async function save(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    const outcome = await session.save();
+    if (outcome) announce(outcome);
+  }
+</script>
+
+<div class="space-y-4">
+  <ServerBehaviorCard {server} ondirty={(dirty) => (behaviorDirty = dirty)} />
+
+  {#if !session.data}
+    {#if session.loadError}
+      <Alert title="Could not load the settings">
+        <p>{session.loadError}</p>
+        <button type="button" class="btn btn-secondary mt-2" disabled={session.loading} onclick={() => session.refresh()}>
+          <RefreshCw class="size-4 {session.loading ? 'animate-spin' : ''}" />
+          Retry
+        </button>
+      </Alert>
+    {:else}
+      <p class="flex items-center justify-center gap-2 py-12 text-sm text-zinc-400" role="status">
+        <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
+        Loading settings…
+      </p>
+    {/if}
+  {:else}
+    {#if session.outdated}
+      <OutdatedNotice title="Configuration updated elsewhere" onreload={() => session.reload()} />
+    {:else if session.loadError}
+      <Alert tone="warn" title="The settings may be out of date">
+        {session.loadError}
+        <button type="button" class="ml-2 underline underline-offset-2" onclick={() => session.refresh()}>
+          Retry
+        </button>
+      </Alert>
+    {/if}
+
+    {#if session.liveErrors.length > 0}
+      <Alert tone="warn" title="Saved, but not applied to the running game">
+        <ul class="mt-1 space-y-1 text-xs">
+          {#each session.liveErrors as failure (failure.id)}
+            <li><strong>{failure.label}</strong> (<code class="font-mono">{failure.id}</code>): {failure.message}</li>
+          {/each}
+        </ul>
+        <button type="button" class="mt-2 text-xs underline underline-offset-2" onclick={() => session.dismissLiveErrors()}>
+          Dismiss
+        </button>
+      </Alert>
+    {/if}
+
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="relative min-w-0 flex-1 basis-60">
+          <span class="sr-only">Search settings</span>
+          <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-500" />
+          <input type="search" class="input !pl-9" placeholder="Search settings…" bind:value={query} />
+        </label>
+        {#if dirtyCount > 0}
+          <label class="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+            <input type="checkbox" class="checkbox" bind:checked={modifiedOnly} />
+            Modified only ({dirtyCount})
+          </label>
+        {/if}
+      </div>
+      <PillGroup label="Setting category" options={pills} value={category} onselect={(next) => (category = next)} />
+    </div>
+
+    <form class="space-y-4" novalidate onsubmit={save}>
+      {#each groups as group (group.info.id)}
+        <Card title={group.info.label} description={group.info.description}>
+          <div class="divide-y divide-zinc-800/70 overflow-hidden rounded-b-xl">
+            {#each group.defs as def (def.id)}
+              <SettingRow {def} {session} pendingRestart={pending.has(def.id)} />
+            {/each}
+          </div>
+        </Card>
+      {:else}
+        <div class="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-center text-sm text-zinc-500">
+          <p>No setting matches these filters.</p>
+          <button
+            type="button"
+            class="btn btn-secondary mt-3"
+            onclick={() => {
+              query = '';
+              category = ALL;
+              modifiedOnly = false;
+            }}
+          >
+            <X class="size-4" />
+            Reset filters
+          </button>
+        </div>
+      {/each}
+
+      {#if dirtyCount > 0}
+        <div class="sticky bottom-3 z-20 space-y-2 rounded-xl border border-emerald-500/40 bg-zinc-900/95 p-3 shadow-xl shadow-black/50 backdrop-blur sm:px-4">
+          {#if session.saveError}
+            <p class="max-h-24 overflow-y-auto text-xs break-words whitespace-pre-wrap text-rose-300" role="alert">
+              Could not save: {session.saveError}
+            </p>
+          {/if}
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0" role="status">
+              <p class="text-sm font-semibold text-zinc-100">{plural(dirtyCount, 'unsaved change')}</p>
+              <p class="text-xs {session.invalidCount ? 'text-rose-300' : 'text-zinc-400'}">
+                {session.invalidCount
+                  ? `Fix ${plural(session.invalidCount, 'invalid value')} to save.`
+                  : breakdown}
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" class="btn btn-secondary" disabled={session.saving} onclick={() => session.discard()}>
+                Discard
+              </button>
+              <button type="submit" class="btn btn-primary" disabled={session.saving || session.invalidCount > 0}>
+                {#if session.saving}
+                  <LoaderCircle class="size-4 animate-spin" />
+                  Saving…
+                {:else}
+                  <Save class="size-4" />
+                  Save changes
+                {/if}
+              </button>
+            </div>
+          </div>
+        </div>
+      {/if}
+    </form>
+  {/if}
+</div>

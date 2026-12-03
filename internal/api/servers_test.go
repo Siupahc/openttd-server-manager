@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -15,7 +17,9 @@ import (
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/process"
+	"openttd-server-manager/internal/saves"
 	"openttd-server-manager/internal/server"
 )
 
@@ -28,6 +32,14 @@ type fakeServers struct {
 	entries []process.LogEntry
 	lines   []admin.RconLine
 	created server.CreateRequest
+	updated server.UpdateServerRequest
+	patch   map[string]any
+	content string // of the last PutRawConfig
+	files   []saves.SaveFile
+	upload  []byte // as read by the last UploadSave
+	// download is the path of the file OpenSave opens, described by meta.
+	download string
+	meta     saves.SaveFile
 	// onContext observes the context of lifecycle operations.
 	onContext func(context.Context)
 }
@@ -99,6 +111,79 @@ func (f *fakeServers) Logs(id string) ([]process.LogEntry, error) {
 func (f *fakeServers) RunCommand(_ context.Context, id, command string) ([]admin.RconLine, error) {
 	err := f.record("command %s %s", id, command)
 	return f.lines, err
+}
+
+func (f *fakeServers) UpdateServer(_ context.Context, id string, req server.UpdateServerRequest) (server.ServerView, error) {
+	f.updated = req
+	err := f.record("update %s", id)
+	return server.ServerView{ID: id}, err
+}
+
+func (f *fakeServers) GetSettings(id string) (server.SettingsResponse, error) {
+	err := f.record("settings %s", id)
+	return server.SettingsResponse{Values: map[string]any{"network.max_clients": 25}}, err
+}
+
+func (f *fakeServers) PatchSettings(_ context.Context, id string, patch map[string]any) (server.PatchSettingsResult, error) {
+	f.patch = patch
+	err := f.record("patch %s", id)
+	return server.PatchSettingsResult{AppliedLive: []string{}, PendingRestart: []string{}}, err
+}
+
+func (f *fakeServers) GetRawConfig(id string, file settings.ConfigFile) (server.RawConfigResponse, error) {
+	err := f.record("raw %s %s", id, file)
+	return server.RawConfigResponse{File: file, Content: "[version]\n"}, err
+}
+
+func (f *fakeServers) PutRawConfig(_ context.Context, id string, file settings.ConfigFile, content string) (server.ServerView, error) {
+	f.content = content
+	err := f.record("put %s %s", id, file)
+	return server.ServerView{ID: id}, err
+}
+
+func (f *fakeServers) ListSaves(id string) ([]saves.SaveFile, error) {
+	err := f.record("saves %s", id)
+	return f.files, err
+}
+
+func (f *fakeServers) SaveNow(_ context.Context, id, name string) (saves.SaveFile, error) {
+	err := f.record("save-now %s %s", id, name)
+	return saves.SaveFile{Path: name + ".sav"}, err
+}
+
+// UploadSave reads the upload, as the real manager does, unless it is set to
+// fail.
+func (f *fakeServers) UploadSave(_ context.Context, id, filename string, r io.Reader, overwrite bool) (saves.SaveFile, error) {
+	if err := f.record("upload %s %s %v", id, filename, overwrite); err != nil {
+		return saves.SaveFile{}, err
+	}
+	content, err := io.ReadAll(r)
+	if err != nil {
+		return saves.SaveFile{}, fmt.Errorf("upload %s: %w", filename, err)
+	}
+	f.upload = content
+	return saves.SaveFile{Path: filename, Name: filename, SizeBytes: int64(len(content))}, nil
+}
+
+func (f *fakeServers) OpenSave(id, savePath string) (*os.File, saves.SaveFile, error) {
+	if err := f.record("open %s %s", id, savePath); err != nil {
+		return nil, saves.SaveFile{}, err
+	}
+	file, err := os.Open(f.download)
+	return file, f.meta, err
+}
+
+func (f *fakeServers) RenameSave(_ context.Context, id, savePath, newName string) (saves.SaveFile, error) {
+	err := f.record("rename %s %s %s", id, savePath, newName)
+	return saves.SaveFile{Path: newName}, err
+}
+
+func (f *fakeServers) DeleteSave(_ context.Context, id, savePath string) error {
+	return f.record("delete-save %s %s", id, savePath)
+}
+
+func (f *fakeServers) LoadSave(_ context.Context, id, savePath string) error {
+	return f.record("load %s %s", id, savePath)
 }
 
 func TestServerRoutes(t *testing.T) {
@@ -178,6 +263,10 @@ func TestServerErrorMapping(t *testing.T) {
 		{fmt.Errorf("%w: server a is stopped", server.ErrNotRunning), 409, CodeServerNotRunning, "server is not running"},
 		{fmt.Errorf("%w: server a is running", server.ErrConflict), 409, CodeConflict, "conflict: server a is running"},
 		{fmt.Errorf("%w: %w", server.ErrAdminUnavailable, errors.New("dial 127.0.0.1:14000")), 503, CodeAdminUnavailable, "admin connection unavailable"},
+		{fmt.Errorf("%w: only openttd.cfg", server.ErrForbidden), 403, CodeForbidden, "forbidden: only openttd.cfg"},
+		{fmt.Errorf("%w: limit is 1 byte", server.ErrTooLarge), 413, CodeTooLarge, "too large: limit is 1 byte"},
+		// As the manager wraps it: matching both must name the savegame.
+		{fmt.Errorf("%w: %w", server.ErrNotFound, fmt.Errorf("open savegame: %w: x.sav", saves.ErrNotFound)), 404, CodeNotFound, "savegame not found"},
 		{errors.New("open /data/servers/a: private detail"), 500, CodeInternal, "internal server error"},
 	}
 	routes := []struct{ method, path, payload string }{
@@ -189,6 +278,17 @@ func TestServerErrorMapping(t *testing.T) {
 		{http.MethodPost, "/api/v1/servers/a/restart", ""},
 		{http.MethodGet, "/api/v1/servers/a/logs", ""},
 		{http.MethodPost, "/api/v1/servers/a/command", `{"command":"x"}`},
+		{http.MethodPatch, "/api/v1/servers/a", `{}`},
+		{http.MethodGet, "/api/v1/servers/a/settings", ""},
+		{http.MethodPatch, "/api/v1/servers/a/settings", `{"values":{}}`},
+		{http.MethodGet, "/api/v1/servers/a/config/openttd.cfg", ""},
+		{http.MethodPut, "/api/v1/servers/a/config/openttd.cfg", `{"content":""}`},
+		{http.MethodGet, "/api/v1/servers/a/saves", ""},
+		{http.MethodPost, "/api/v1/servers/a/saves/save-now", `{"name":"x"}`},
+		{http.MethodGet, "/api/v1/servers/a/saves/download?path=x.sav", ""},
+		{http.MethodPost, "/api/v1/servers/a/saves/rename", `{"path":"x.sav","newName":"y"}`},
+		{http.MethodPost, "/api/v1/servers/a/saves/load", `{"path":"x.sav"}`},
+		{http.MethodDelete, "/api/v1/servers/a/saves?path=x.sav", ""},
 	}
 	for _, tc := range tests {
 		for _, route := range routes {
@@ -217,14 +317,24 @@ func TestMethodNotAllowedListsMethods(t *testing.T) {
 		"/api/v1/auth/logout":       "POST",
 		"/api/v1/system/info":       "GET, HEAD",
 		"/api/v1/servers":           "GET, HEAD, POST",
-		"/api/v1/servers/a":         "GET, HEAD, DELETE",
+		"/api/v1/servers/a":         "GET, HEAD, DELETE, PATCH",
 		"/api/v1/servers/a/start":   "POST",
 		"/api/v1/servers/a/stop":    "POST",
 		"/api/v1/servers/a/restart": "POST",
 		"/api/v1/servers/a/logs":    "GET, HEAD",
 		"/api/v1/servers/a/command": "POST",
+
+		"/api/v1/servers/a/settings":           "GET, HEAD, PATCH",
+		"/api/v1/servers/a/config/openttd.cfg": "GET, HEAD, PUT",
+		"/api/v1/servers/a/saves":              "GET, HEAD, DELETE",
+		"/api/v1/servers/a/saves/save-now":     "POST",
+		"/api/v1/servers/a/saves/upload":       "POST",
+		"/api/v1/servers/a/saves/download":     "GET, HEAD",
+		"/api/v1/servers/a/saves/rename":       "POST",
+		"/api/v1/servers/a/saves/load":         "POST",
 	} {
-		resp, body := do(t, http.MethodPatch, env.url+path)
+		// A method no route supports.
+		resp, body := do(t, http.MethodOptions, env.url+path)
 		expectError(t, resp, body, http.StatusMethodNotAllowed, CodeMethodNotAllowed)
 		if got := resp.Header.Get("Allow"); got != allow {
 			t.Errorf("%s: Allow = %q, want %q", path, got, allow)
@@ -275,8 +385,10 @@ func TestStoppingOutlivesTheRequest(t *testing.T) {
 	}
 }
 
-// The real manager, without an OpenTTD binary.
-func TestWithServerManager(t *testing.T) {
+// newManagerEnv serves the API on top of the real manager, without an OpenTTD
+// binary.
+func newManagerEnv(t *testing.T) (*testEnv, config.Config) {
+	t.Helper()
 	cfg := testConfig()
 	cfg.DataDir = t.TempDir()
 	env := newTestEnv(t, testOptions{cfg: &cfg, servers: func(cfg config.Config, conn *sql.DB, bus *events.Bus) ServerService {
@@ -293,15 +405,25 @@ func TestWithServerManager(t *testing.T) {
 		})
 		return mgr
 	}})
-	client := env.login(t)
-	call := func(method, path, payload string, status int) string {
+	return env, cfg
+}
+
+// caller returns a function sending requests that must be answered with the
+// given status.
+func caller(t *testing.T, client *http.Client, base string) func(method, path, payload string, status int) string {
+	return func(method, path, payload string, status int) string {
 		t.Helper()
-		resp, body := send(t, client, method, env.url+path, payload)
+		resp, body := send(t, client, method, base+path, payload)
 		if resp.StatusCode != status {
-			t.Fatalf("%s %s: status %d, want %d, body %s", method, path, resp.StatusCode, status, body)
+			t.Fatalf("%s %s: status %d, want %d, body %.500s", method, path, resp.StatusCode, status, body)
 		}
 		return body
 	}
+}
+
+func TestWithServerManager(t *testing.T) {
+	env, cfg := newManagerEnv(t)
+	call := caller(t, env.login(t), env.url)
 
 	body := call(http.MethodPost, "/api/v1/servers", `{"name":"One","serverPassword":"s3cret-join","rconPassword":"s3cret-rcon"}`, 201)
 	view := decode[server.ServerView](t, body)

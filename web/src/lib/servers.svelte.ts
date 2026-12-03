@@ -46,6 +46,7 @@ function normalizeRuntime(runtime: RuntimeState): RuntimeState {
     ...runtime,
     players: runtime.players ?? [],
     metrics: runtime.metrics ?? { cpuPercent: 0, memoryBytes: 0 },
+    pendingRestart: runtime.pendingRestart ?? [],
   };
 }
 
@@ -61,6 +62,8 @@ class ServersStore {
   readonly #deleted = new SvelteSet<string>();
   /** Sequence number of the last full runtime state pushed for each server. */
   readonly #runtimeSeq = new Map<string, number>();
+  /** Sequence number of the last configuration change pushed for each server. */
+  readonly #configSeq = new Map<string, number>();
   #seq = 0;
   #clearedSeq = 0;
   #hydrated = $state(false);
@@ -110,8 +113,8 @@ class ServersStore {
 
   /**
    * Stores a server returned by the REST API. With `since` (see {@link mark}),
-   * a runtime state pushed while the request was in flight wins over the one
-   * of the response, which may be older.
+   * whatever was pushed while the request was in flight wins over the response,
+   * which may be older.
    */
   upsert(server: ServerView, since?: number): void {
     untrack(() => {
@@ -119,6 +122,9 @@ class ServersStore {
       if (this.#deleted.has(server.id)) return;
       const next = normalize(server);
       const current = this.#items.get(server.id);
+      const configured = this.#configSeq.get(server.id) ?? 0;
+      // A pushed configuration change carries the whole view.
+      if (current && since !== undefined && configured > since && ws.isConnected) return;
       const pushed = this.#runtimeSeq.get(server.id) ?? 0;
       if (current && since !== undefined && pushed > since && ws.isConnected) {
         next.runtime = current.runtime;
@@ -131,6 +137,7 @@ class ServersStore {
     untrack(() => {
       this.#deleted.add(id);
       this.#runtimeSeq.delete(id);
+      this.#configSeq.delete(id);
       this.#items.delete(id);
     });
   }
@@ -142,6 +149,7 @@ class ServersStore {
       this.#items.clear();
       this.#deleted.clear();
       this.#runtimeSeq.clear();
+      this.#configSeq.clear();
       this.#hydrated = false;
     });
   }
@@ -154,6 +162,13 @@ class ServersStore {
         if (!isServerView(data)) return;
         this.#deleted.delete(data.id);
         this.#runtimeSeq.set(data.id, ++this.#seq);
+        this.#items.set(data.id, normalize(data));
+      }),
+      ws.on('server.config_changed', ({ data }) => {
+        if (!isServerView(data) || this.#deleted.has(data.id)) return;
+        const seq = ++this.#seq;
+        this.#runtimeSeq.set(data.id, seq);
+        this.#configSeq.set(data.id, seq);
         this.#items.set(data.id, normalize(data));
       }),
       ws.on('server.deleted', ({ serverId, data }) => {

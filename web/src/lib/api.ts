@@ -115,27 +115,28 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     );
   }
 
+  return decodeResponse<T>(response.status, text);
+}
+
+/** Turns an HTTP answer into its JSON value, or throws the matching {@link ApiError}. */
+function decodeResponse<T>(status: number, text: string): T {
   const parsed = parseJson(text);
 
-  if (!response.ok) {
-    if (response.status === 401) {
+  if (status < 200 || status >= 300) {
+    if (status === 401) {
       for (const handler of unauthorizedHandlers) handler();
     }
     if (parsed.ok && isErrorEnvelope(parsed.value)) {
       const { code, message } = parsed.value.error;
-      throw new ApiError(code, message, response.status);
+      throw new ApiError(code, message, status);
     }
-    throw new ApiError(
-      `HTTP_${response.status}`,
-      `Request failed with status ${response.status}`,
-      response.status,
-    );
+    throw new ApiError(`HTTP_${status}`, `Request failed with status ${status}`, status);
   }
 
-  if (response.status === 204) return undefined as T;
+  if (status === 204) return undefined as T;
 
   if (!parsed.ok) {
-    throw new ApiError('INVALID_RESPONSE', 'The manager returned a non-JSON response', response.status);
+    throw new ApiError('INVALID_RESPONSE', 'The manager returned a non-JSON response', status);
   }
   return parsed.value as T;
 }
@@ -257,6 +258,8 @@ export interface RuntimeState {
   playerCount: number;
   players: Player[];
   metrics: ServerMetrics;
+  /** Setting IDs, `raw:openttd.cfg` or `raw:private.cfg` waiting for a restart. Never null. */
+  pendingRestart: string[];
 }
 
 export interface ServerView {
@@ -266,6 +269,10 @@ export interface ServerView {
   gamePort: number;
   autoRestart: boolean;
   autoStart: boolean;
+  /** Path of the save loaded on start; empty generates a new map. */
+  startupSave: string;
+  /** Resume the newest autosave on start, falling back to `startupSave`. */
+  loadLatestAutosave: boolean;
   createdAt: string;
   updatedAt: string;
   config: ConfigSummary;
@@ -379,5 +386,240 @@ export function runServerCommand(id: string, command: string): Promise<CommandRe
     method: 'POST',
     json: { command },
     timeoutMs: COMMAND_TIMEOUT_MS,
+  });
+}
+
+// --- Server metadata --------------------------------------------------------
+
+export interface UpdateServerRequest {
+  name?: string;
+  description?: string;
+  autoRestart?: boolean;
+  autoStart?: boolean;
+  startupSave?: string;
+  loadLatestAutosave?: boolean;
+}
+
+/** Renaming may be applied live over the admin port. */
+const UPDATE_TIMEOUT_MS = 25_000;
+
+export function updateServer(id: string, request: UpdateServerRequest): Promise<ServerView> {
+  return apiFetch<ServerView>(serverPath(id), {
+    method: 'PATCH',
+    json: request,
+    timeoutMs: UPDATE_TIMEOUT_MS,
+  });
+}
+
+// --- Settings ---------------------------------------------------------------
+
+export type ConfigFileName = 'openttd.cfg' | 'private.cfg' | 'secrets.cfg';
+/** The files a user may read and edit by hand. */
+export type RawConfigFileName = Exclude<ConfigFileName, 'secrets.cfg'>;
+export type SettingValueType = 'bool' | 'int' | 'string' | 'enum' | 'password';
+export type SettingApplyMode = 'live' | 'restart_required' | 'new_game_only';
+export type SettingValue = boolean | number | string;
+
+export interface SettingCategory {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface SettingEnumOption {
+  value: string;
+  label: string;
+}
+
+export interface SettingDef {
+  id: string;
+  section: string;
+  key: string;
+  file: ConfigFileName;
+  category: string;
+  label: string;
+  description: string;
+  type: SettingValueType;
+  applyMode: SettingApplyMode;
+  default: SettingValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  maxBytes?: number;
+  options?: SettingEnumOption[];
+  sensitive?: boolean;
+}
+
+export interface SettingsResponse {
+  categories: SettingCategory[];
+  catalog: SettingDef[];
+  /** Current values, passwords excluded. */
+  values: Record<string, SettingValue>;
+  /** Password setting ID to whether it is non-empty. */
+  secretsSet: Record<string, boolean>;
+  pendingRestart: string[];
+}
+
+export interface PatchSettingsResult {
+  appliedLive: string[];
+  pendingRestart: string[];
+  /** Why live settings could not be applied; they are saved nonetheless. */
+  liveErrors?: Record<string, string>;
+  settings: SettingsResponse;
+  server: ServerView;
+}
+
+export interface RawConfigResponse {
+  file: RawConfigFileName;
+  content: string;
+}
+
+export function getServerSettings(id: string): Promise<SettingsResponse> {
+  return apiFetch<SettingsResponse>(serverPath(id, '/settings'));
+}
+
+export function patchServerSettings(
+  id: string,
+  values: Record<string, SettingValue>,
+): Promise<PatchSettingsResult> {
+  return apiFetch<PatchSettingsResult>(serverPath(id, '/settings'), {
+    method: 'PATCH',
+    json: { values },
+    timeoutMs: UPDATE_TIMEOUT_MS,
+  });
+}
+
+export function getRawConfig(id: string, file: RawConfigFileName): Promise<RawConfigResponse> {
+  return apiFetch<RawConfigResponse>(serverPath(id, `/config/${file}`));
+}
+
+export function putRawConfig(
+  id: string,
+  file: RawConfigFileName,
+  content: string,
+): Promise<ServerView> {
+  return apiFetch<ServerView>(serverPath(id, `/config/${file}`), {
+    method: 'PUT',
+    json: { content },
+    timeoutMs: UPDATE_TIMEOUT_MS,
+  });
+}
+
+// --- Savegames --------------------------------------------------------------
+
+export type SaveKind = 'manual' | 'autosave' | 'scenario';
+
+export interface SaveFile {
+  /** Canonical ID: `foo.sav`, `autosave/auto1.sav` or `scenario/europe.scn`. */
+  path: string;
+  /** Base filename. */
+  name: string;
+  kind: SaveKind;
+  sizeBytes: number;
+  /** RFC 3339, UTC. */
+  modifiedAt: string;
+}
+
+/** Writing a large map can take a while. */
+const SAVE_TIMEOUT_MS = 45_000;
+/** Loading restarts OpenTTD's network and waits for it to come back. */
+const LOAD_TIMEOUT_MS = 60_000;
+
+export function listSaves(id: string): Promise<{ saves: SaveFile[] }> {
+  return apiFetch<{ saves: SaveFile[] }>(serverPath(id, '/saves'));
+}
+
+export function saveNow(id: string, name: string): Promise<SaveFile> {
+  return apiFetch<SaveFile>(serverPath(id, '/saves/save-now'), {
+    method: 'POST',
+    json: { name },
+    timeoutMs: SAVE_TIMEOUT_MS,
+  });
+}
+
+export interface UploadOptions {
+  overwrite?: boolean;
+  /** Share of the request body sent so far, from 0 to 100. */
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Uploads a savegame or scenario. `XMLHttpRequest` because `fetch` cannot
+ * report upload progress. An abort rejects with an `AbortError`; every other
+ * failure is an {@link ApiError}.
+ */
+export function uploadSave(
+  id: string,
+  file: File,
+  { overwrite = false, onProgress, signal }: UploadOptions = {},
+): Promise<SaveFile> {
+  return new Promise<SaveFile>((resolve, reject) => {
+    const cancelled = (): DOMException => new DOMException('Upload cancelled', 'AbortError');
+    if (signal?.aborted) {
+      reject(cancelled());
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    const abort = (): void => xhr.abort();
+    const settle = (): void => signal?.removeEventListener('abort', abort);
+
+    xhr.open('POST', serverPath(id, `/saves/upload${overwrite ? '?overwrite=true' : ''}`));
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress?.(Math.min(100, Math.floor((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      settle();
+      try {
+        resolve(decodeResponse<SaveFile>(xhr.status, xhr.responseText));
+      } catch (error) {
+        reject(error);
+      }
+    };
+    xhr.onerror = () => {
+      settle();
+      reject(new ApiError('NETWORK_ERROR', 'The upload was interrupted', 0));
+    };
+    xhr.onabort = () => {
+      settle();
+      reject(cancelled());
+    };
+    signal?.addEventListener('abort', abort);
+
+    const form = new FormData();
+    form.append('file', file, file.name);
+    xhr.send(form);
+  });
+}
+
+/** Link target downloading a savegame, authenticated by the session cookie. */
+export function saveDownloadUrl(id: string, path: string): string {
+  return serverPath(id, `/saves/download?path=${encodeURIComponent(path)}`);
+}
+
+export function renameSave(id: string, path: string, newName: string): Promise<SaveFile> {
+  return apiFetch<SaveFile>(serverPath(id, '/saves/rename'), {
+    method: 'POST',
+    json: { path, newName },
+  });
+}
+
+export function loadSave(id: string, path: string): Promise<ServerView> {
+  return apiFetch<ServerView>(serverPath(id, '/saves/load'), {
+    method: 'POST',
+    json: { path },
+    timeoutMs: LOAD_TIMEOUT_MS,
+  });
+}
+
+export function deleteSave(id: string, path: string): Promise<void> {
+  return apiFetch<void>(serverPath(id, `/saves?path=${encodeURIComponent(path)}`), {
+    method: 'DELETE',
   });
 }

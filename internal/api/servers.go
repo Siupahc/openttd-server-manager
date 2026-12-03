@@ -3,12 +3,16 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/process"
+	"openttd-server-manager/internal/saves"
 	"openttd-server-manager/internal/server"
 )
 
@@ -23,6 +27,20 @@ type ServerService interface {
 	Restart(ctx context.Context, id string) error
 	Logs(id string) ([]process.LogEntry, error)
 	RunCommand(ctx context.Context, id, command string) ([]admin.RconLine, error)
+
+	UpdateServer(ctx context.Context, id string, req server.UpdateServerRequest) (server.ServerView, error)
+	GetSettings(id string) (server.SettingsResponse, error)
+	PatchSettings(ctx context.Context, id string, patch map[string]any) (server.PatchSettingsResult, error)
+	GetRawConfig(id string, file settings.ConfigFile) (server.RawConfigResponse, error)
+	PutRawConfig(ctx context.Context, id string, file settings.ConfigFile, content string) (server.ServerView, error)
+
+	ListSaves(id string) ([]saves.SaveFile, error)
+	SaveNow(ctx context.Context, id, name string) (saves.SaveFile, error)
+	UploadSave(ctx context.Context, id, filename string, r io.Reader, overwrite bool) (saves.SaveFile, error)
+	OpenSave(id, savePath string) (*os.File, saves.SaveFile, error)
+	RenameSave(ctx context.Context, id, savePath, newName string) (saves.SaveFile, error)
+	DeleteSave(ctx context.Context, id, savePath string) error
+	LoadSave(ctx context.Context, id, savePath string) error
 }
 
 var _ ServerService = (*server.Manager)(nil)
@@ -70,10 +88,17 @@ func DescribeServerError(err error) (status int, code, message string) {
 	// secrets. Joined validation errors span several lines.
 	detail := func() string { return strings.ReplaceAll(err.Error(), "\n", "; ") }
 	switch {
+	// A missing savegame matches server.ErrNotFound too: this must come first.
+	case errors.Is(err, saves.ErrNotFound):
+		return http.StatusNotFound, CodeNotFound, saves.ErrNotFound.Error()
 	case errors.Is(err, server.ErrNotFound):
 		return http.StatusNotFound, CodeNotFound, server.ErrNotFound.Error()
 	case errors.Is(err, server.ErrInvalidInput):
 		return http.StatusBadRequest, CodeInvalidInput, detail()
+	case errors.Is(err, server.ErrForbidden):
+		return http.StatusForbidden, CodeForbidden, detail()
+	case errors.Is(err, server.ErrTooLarge):
+		return http.StatusRequestEntityTooLarge, CodeTooLarge, detail()
 	case errors.Is(err, server.ErrNoPortsAvailable):
 		return http.StatusConflict, CodeNoPortsAvailable, detail()
 	case errors.Is(err, server.ErrNotRunning):

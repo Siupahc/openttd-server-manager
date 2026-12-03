@@ -168,6 +168,7 @@ type adminNet struct {
 	refuse   int // dials to reject before accepting; negative: all
 	dials    int
 	sessions []*fakeAdmin
+	console  *fakeConsole // answers the commands of all sessions, if set
 }
 
 func (n *adminNet) dial(_ context.Context, cfg admin.Config) (AdminClient, error) {
@@ -187,10 +188,19 @@ func (n *adminNet) dial(_ context.Context, cfg admin.Config) (AdminClient, error
 				}
 			}
 		}
+		if console := n.currentConsole(); console != nil {
+			return console.run(f, command)
+		}
 		return []admin.RconLine{{Output: "out: " + command}}, nil
 	}
 	n.sessions = append(n.sessions, f)
 	return f, nil
+}
+
+func (n *adminNet) currentConsole() *fakeConsole {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.console
 }
 
 // session waits for the nth accepted session, counting from 1.

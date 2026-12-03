@@ -217,7 +217,9 @@ func (m *Manager) onNewMap(i *instance, x *execution, w admin.WelcomeInfo) {
 
 func (m *Manager) onAdminEvent(i *instance, x *execution, event admin.Event) {
 	if e, ok := event.(admin.ConsoleEvent); ok {
-		m.appendLog(i, events.TypeServerConsole, SourceConsole, e.Origin, strings.TrimLeft(e.Message, directionMarks))
+		line := strings.TrimLeft(e.Message, directionMarks)
+		m.appendLog(i, events.TypeServerConsole, SourceConsole, e.Origin, line)
+		m.reportSaved(i, line)
 		return
 	}
 

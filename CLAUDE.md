@@ -93,7 +93,7 @@ Standard event types:
 - `snapshot` — `{ "servers": [] }` (full initial state on connect)
 - `pong` — `{ "timestamp": string }`
 - `error` — `{ "code": string, "message": string }`
-- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`
+- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`
 
 **Client -> Server**:
 ```json
