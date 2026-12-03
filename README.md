@@ -9,29 +9,25 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/<owner>/openttd-server-manager/actions/workflows/ci.yml">
-    <img src="https://github.com/<owner>/openttd-server-manager/actions/workflows/ci.yml/badge.svg" alt="CI">
+  <a href="https://github.com/Siupahc/openttd-server-manager/actions/workflows/ci.yml">
+    <img src="https://github.com/Siupahc/openttd-server-manager/actions/workflows/ci.yml/badge.svg" alt="CI">
   </a>
-  <a href="https://github.com/<owner>/openttd-server-manager/actions/workflows/release.yml">
-    <img src="https://github.com/<owner>/openttd-server-manager/actions/workflows/release.yml/badge.svg" alt="Release">
+  <a href="https://github.com/Siupahc/openttd-server-manager/actions/workflows/release.yml">
+    <img src="https://github.com/Siupahc/openttd-server-manager/actions/workflows/release.yml/badge.svg" alt="Release">
   </a>
 </p>
 
 ---
 
-## Features
+## What it does
 
-- **Multi-server lifecycle** — Create, start, stop, restart, auto-start on boot, and auto-restart on crash with automatic game port (`3979–3999`) and internal Admin Port isolation.
-- **OpenTTD Multi-Version Manager** — Download and verify official OpenTTD releases (SHA-256) on demand from `cdn.openttd.org`, link OpenGFX automatically, and pin each server to its own OpenTTD version.
-- **Native OpenTTD Admin Port (v15.3+)** — Pure-Go `AdminJoinSecure` (X25519 PAKE + encrypted session) powering real-time console/RCON, game date, players, companies, economy, vehicle/station stats, and chat over a single WebSocket (**zero polling**).
-- **Guided & Raw Configuration** — 64 structured OpenTTD settings across 7 categories (live RCON / restart / new-game aware with pending-restart tracking), secure password handling in `secrets.cfg`, plus a lossless raw INI editor for `openttd.cfg` and `private.cfg`.
-- **Savegames & Scenarios** — *Save Now*, drag-and-drop upload with progress bar (`.sav` / `.scn` magic header validation), download, rename, delete, hot-load, and startup save / latest-autosave resume.
-- **NewGRF Library & BaNaNaS Browser** — Built-in online BaNaNaS catalog search & 1-click install (with automatic dependency resolution), local `.grf`/`.tar` upload with binary GRF v1/v2 metadata & exact OpenTTD MD5 parsing, and per-server `[newgrf]` ordering & parameters.
-- **Players, Moderation & Chat** — Online player list, move to company/spectator, kick/ban with reason, persistent IP/CIDR banlist (with loopback protection), and bidirectional in-game chat (broadcast, company, whisper) with unread counter.
-- **Companies & Economy Charts** — Company cards using the official 16-colour OpenTTD palette, zero-dependency interactive SVG charts (Company Value, Cash, Annual Income, Performance, Vehicles), and idle company reset.
-- **Scheduled Backups & 1-Click Restore** — Manual and scheduled `.tar.gz` archives with retention pruning (`openttd.cfg`, `private.cfg`, saves, scenarios, NewGRFs + `manifest.json`, **never `secrets.cfg`**) and safe 1-click restore preserving secrets and manager-owned ports.
-- **Outgoing Webhooks & Activity Log** — Persistent SQLite audit trail (per-server & global) plus asynchronous notifications to **Discord**, **Slack**, or **Generic JSON (HMAC-SHA256)** with event/server filters and 1-click testing.
-- **Single Container, Update Alerts & CI/CD** — Embedded Svelte 5 SPA + pure-Go SQLite binary (no CGO), built-in GitHub release update notifications, and multi-arch (`linux/amd64`, `linux/arm64`) GHCR Docker releases.
+OpenTTD Server Manager lets you host and run several OpenTTD multiplayer servers from your browser, without SSH sessions, hand-edited config files or a separate script for every task. Everything runs in one Docker container: start it, open the web panel, and create servers from there. The manager assigns each server its own game port, starts it, restarts it if it crashes, and can launch it again automatically when the host reboots.
+
+Each server has a live dashboard that updates in real time. It shows the in-game date, who is online, how companies are doing (with economy charts) and the server console. From the dashboard you can send console commands, chat with players, move or kick players, and ban by IP. The settings editor groups OpenTTD's most useful options and shows whether each change takes effect immediately or needs a restart. A raw config editor is available when you need finer control.
+
+The manager also takes care of a server's content and history. You can upload, download and load savegames and scenarios, and browse and install NewGRFs from the official BaNaNaS catalog, with their dependencies resolved for you. You can download several OpenTTD versions and choose a version for each server. Manual or scheduled backups can be restored in one click. Webhooks can notify Discord, Slack or any other HTTP endpoint when something happens, and an activity log records what changed and who changed it.
+
+The panel tells you when a new release of the manager is available.
 
 ---
 
@@ -44,7 +40,7 @@
 ```yaml
 services:
   openttd-manager:
-    image: ghcr.io/<owner>/openttd-server-manager:latest
+    image: ghcr.io/siupahc/openttd-server-manager:latest
     container_name: openttd-manager
     restart: unless-stopped
     stop_grace_period: 45s
@@ -76,7 +72,7 @@ docker compose up -d
 ### Option B — Build from source
 
 ```bash
-git clone https://github.com/<owner>/openttd-server-manager.git
+git clone https://github.com/Siupahc/openttd-server-manager.git
 cd openttd-server-manager
 mkdir -p data && sudo chown -R 1000:1000 data   # Linux hosts
 docker compose up -d --build
@@ -109,21 +105,6 @@ docker compose pull && docker compose up -d
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated reverse proxy IPs/CIDRs trusted for `X-Forwarded-For` |
 | `UPDATE_CHECK_REPO` | *(build-time)* | GitHub `owner/repo` queried for manager release updates |
 | `DISABLE_UPDATE_CHECK` | `false` | Set to `true` to disable outgoing GitHub update checks |
-
----
-
-## Publishing Releases (GitHub Actions + GHCR)
-
-Pushing a semantic version tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which runs the full test suite, builds and pushes multi-arch Docker images (`linux/amd64`, `linux/arm64`) to `ghcr.io/<owner>/<repo>`, bakes `APP_VERSION` & `UPDATE_REPO` into the binary, and creates a GitHub Release automatically:
-
-```bash
-git tag -a v1.0.0 -m "v1.0.0"
-git push origin v1.0.0
-```
-
-Pre-release tags containing a hyphen (e.g. `v1.1.0-rc1`) are published as GitHub pre-releases without moving the `latest` Docker tag.
-
-> **Tip:** Replace `<owner>` in the badge URLs and image snippets above with your GitHub username/organization once pushed.
 
 ---
 

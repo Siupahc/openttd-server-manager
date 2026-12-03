@@ -11,7 +11,7 @@ services:
   openttd-manager:
     build: .
     # For published releases, replace "build: ." with a versioned image tag:
-    # image: ghcr.io/<owner>/openttd-server-manager:<version>
+    # image: ghcr.io/siupahc/openttd-server-manager:<version>
     container_name: openttd-manager
     restart: unless-stopped
     # Time to shut down cleanly (HTTP + WebSocket + OpenTTD servers) before Docker kills the container.
@@ -44,5 +44,5 @@ services:
       # ADMIN_PASSWORD: change-me
       # Optional: override the GitHub repository ("owner/repo") checked for
       # newer releases of the manager, or disable update checks completely.
-      # UPDATE_CHECK_REPO: "<owner>/openttd-server-manager"
+      # UPDATE_CHECK_REPO: "Siupahc/openttd-server-manager"
       # DISABLE_UPDATE_CHECK: "false"
