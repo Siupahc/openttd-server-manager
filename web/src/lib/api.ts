@@ -186,6 +186,7 @@ export interface User {
 
 export interface AuthStatus {
   needsSetup: boolean;
+  setupTokenRequired?: boolean;
   authenticated: boolean;
   user: User | null;
 }
@@ -200,6 +201,10 @@ export interface Credentials {
   password: string;
 }
 
+export interface SetupCredentials extends Credentials {
+  setupToken?: string;
+}
+
 /** Password hashing is deliberately slow, notably on small boards. */
 const AUTH_TIMEOUT_MS = 20_000;
 
@@ -207,7 +212,7 @@ export function getAuthStatus(): Promise<AuthStatus> {
   return apiFetch<AuthStatus>('/api/v1/auth/status');
 }
 
-export function setupAdmin(credentials: Credentials): Promise<AuthSession> {
+export function setupAdmin(credentials: SetupCredentials): Promise<AuthSession> {
   return apiFetch<AuthSession>('/api/v1/auth/setup', {
     method: 'POST',
     json: credentials,

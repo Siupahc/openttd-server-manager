@@ -12,6 +12,7 @@ import {
   onUnauthorized,
   setupAdmin,
   type Credentials,
+  type SetupCredentials,
   type User,
 } from './api';
 import { clearCommandHistory } from './console.svelte';
@@ -25,6 +26,7 @@ export type AuthPhase = 'loading' | 'setup' | 'unauthenticated' | 'authenticated
 
 class AuthStore {
   #phase = $state<AuthPhase>('loading');
+  #setupTokenRequired = $state(false);
   #user = $state.raw<User | null>(null);
   #error = $state.raw<ApiError | null>(null);
   #notice = $state<string | null>(null);
@@ -34,6 +36,10 @@ class AuthStore {
 
   get phase(): AuthPhase {
     return this.#phase;
+  }
+
+  get setupTokenRequired(): boolean {
+    return this.#setupTokenRequired;
   }
 
   get user(): User | null {
@@ -70,6 +76,7 @@ class AuthStore {
     try {
       const status = await getAuthStatus();
       this.#error = null;
+      this.#setupTokenRequired = Boolean(status.setupTokenRequired);
       if (status.authenticated && status.user) this.#enter(status.user);
       else this.#phase = status.needsSetup ? 'setup' : 'unauthenticated';
     } catch (error) {
@@ -81,9 +88,10 @@ class AuthStore {
   }
 
   /** Creates the first administrator and signs in. Throws {@link ApiError}. */
-  async setup(credentials: Credentials): Promise<void> {
+  async setup(credentials: SetupCredentials): Promise<void> {
     try {
       const { user } = await setupAdmin(credentials);
+      this.#setupTokenRequired = false;
       this.#enter(user);
     } catch (error) {
       // Someone else completed the setup in the meantime.

@@ -4,6 +4,8 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -109,6 +111,18 @@ func run(ctx context.Context) (err error) {
 	if err := authSvc.Bootstrap(ctx, cfg.AdminUser, cfg.AdminPassword); err != nil {
 		return fmt.Errorf("bootstrap admin account from ADMIN_USER and ADMIN_PASSWORD: %w", err)
 	}
+	var setupToken string
+	needsSetup, err := authSvc.NeedsSetup(ctx)
+	if err != nil {
+		return fmt.Errorf("check setup status: %w", err)
+	}
+	if needsSetup {
+		setupToken, err = generateSetupToken()
+		if err != nil {
+			return fmt.Errorf("generate setup token: %w", err)
+		}
+		logger.Info("first-run setup required — use this one-time token to create the admin account", "setupToken", setupToken)
+	}
 	pruneSessions(ctx, authSvc, logger)
 	pruneCtx, stopPruning := context.WithCancel(ctx)
 	var pruning sync.WaitGroup
@@ -190,13 +204,14 @@ func run(ctx context.Context) (err error) {
 		return fmt.Errorf("load web assets: %w", err)
 	}
 	apiServer, err := api.New(api.Options{
-		Config:    cfg,
-		WebSocket: hub,
-		WebFS:     webFS,
-		Auth:      authSvc,
-		Servers:   manager,
-		Webhooks:  &webhookService{Store: webhookStore, dispatcher: dispatcher, bus: bus},
-		Bananas:   bananas.NewClient(bananas.Options{Logger: logger}),
+		Config:     cfg,
+		WebSocket:  hub,
+		WebFS:      webFS,
+		Auth:       authSvc,
+		SetupToken: setupToken,
+		Servers:    manager,
+		Webhooks:   &webhookService{Store: webhookStore, dispatcher: dispatcher, bus: bus},
+		Bananas:    bananas.NewClient(bananas.Options{Logger: logger}),
 		Updates: updates.NewChecker(updates.Options{
 			CurrentVersion: build,
 			Repo:           cmp.Or(cfg.UpdateCheckRepo, defaultUpdateRepo),
@@ -257,6 +272,16 @@ func run(ctx context.Context) (err error) {
 		}
 		return nil
 	}
+}
+
+// generateSetupToken returns a random 192-bit URL-safe token required to claim
+// the initial administrator account on first launch.
+func generateSetupToken() (string, error) {
+	buf := make([]byte, 24)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
 // defaultOpenTTDVersion returns the release of the default OpenTTD binary, empty

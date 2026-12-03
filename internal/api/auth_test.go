@@ -535,3 +535,55 @@ func TestClientIP(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupToken(t *testing.T) {
+	const token = "one-time-setup-token-1234567890"
+	clock := &fakeClock{now: time.Unix(2_000_000, 0)}
+	env := newTestEnv(t, testOptions{
+		setupToken: token,
+		limit:      LoginRateLimit{Burst: 2, Now: clock.Now},
+	})
+	client := env.client(t)
+
+	// Status advertises that a setup token is required.
+	resp, body := send(t, client, http.MethodGet, env.url+"/api/v1/auth/status", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", resp.StatusCode, body)
+	}
+	if got := decode[AuthStatus](t, body); !got.NeedsSetup || !got.SetupTokenRequired {
+		t.Fatalf("auth status before setup = %+v, want needsSetup && setupTokenRequired", got)
+	}
+
+	// Missing or wrong token is rejected with 403 and creates no account.
+	resp, body = send(t, client, http.MethodPost, env.url+"/api/v1/auth/setup", credentials(testUser, testPassword))
+	expectError(t, resp, body, http.StatusForbidden, CodeForbidden)
+
+	badPayload := `{"username":"` + testUser + `","password":"` + testPassword + `","setupToken":"wrong-token"}`
+	resp, body = send(t, client, http.MethodPost, env.url+"/api/v1/auth/setup", badPayload)
+	expectError(t, resp, body, http.StatusForbidden, CodeForbidden)
+
+	// Third attempt hits the setup rate limit.
+	goodPayload := `{"username":"` + testUser + `","password":"` + testPassword + `","setupToken":"  ` + token + `  "}`
+	resp, body = send(t, client, http.MethodPost, env.url+"/api/v1/auth/setup", goodPayload)
+	expectError(t, resp, body, http.StatusTooManyRequests, CodeRateLimited)
+
+	// After the rate-limit window, the valid token succeeds and creates the admin account.
+	clock.Advance(30 * time.Second)
+	resp, body = send(t, client, http.MethodPost, env.url+"/api/v1/auth/setup", goodPayload)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("setup with valid token: status %d, body %s", resp.StatusCode, body)
+	}
+	if got := decode[SessionResponse](t, body); got.User.Username != testUser {
+		t.Errorf("setup user = %+v", got.User)
+	}
+
+	// Status no longer requires setup or a setup token.
+	resp, body = send(t, client, http.MethodGet, env.url+"/api/v1/auth/status", "")
+	if got := decode[AuthStatus](t, body); got.NeedsSetup || got.SetupTokenRequired || !got.Authenticated {
+		t.Fatalf("auth status after setup = %+v", got)
+	}
+
+	// Replaying the same token is rejected as already configured (one-time use).
+	resp, body = send(t, client, http.MethodPost, env.url+"/api/v1/auth/setup", goodPayload)
+	expectError(t, resp, body, http.StatusConflict, CodeAlreadyConfigured)
+}

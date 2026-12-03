@@ -41,6 +41,9 @@ type Options struct {
 	WebSocket http.Handler
 	WebFS     fs.FS
 	Auth      *auth.Service
+	// SetupToken, when non-empty, must be supplied to POST /api/v1/auth/setup
+	// to create the initial administrator account.
+	SetupToken string
 	// SessionDisconnector is told about logouts. It defaults to WebSocket if
 	// that implements it.
 	SessionDisconnector SessionDisconnector
@@ -63,18 +66,20 @@ type Options struct {
 
 // Server builds the HTTP handler of the manager.
 type Server struct {
-	cfg       config.Config
-	version   string
-	logger    *slog.Logger
-	startedAt time.Time
-	openttd   *openttdProbe
-	auth      *auth.Service
-	servers   ServerService
-	webhooks  WebhookService
-	bananas   *bananas.Client  // may be nil
-	updates   *updates.Checker // may be nil
-	logins    *rateLimiter
-	sessions  SessionDisconnector // may be nil
+	cfg        config.Config
+	version    string
+	logger     *slog.Logger
+	startedAt  time.Time
+	openttd    *openttdProbe
+	auth       *auth.Service
+	setupToken string
+	servers    ServerService
+	webhooks   WebhookService
+	bananas    *bananas.Client  // may be nil
+	updates    *updates.Checker // may be nil
+	logins     *rateLimiter
+	setups     *rateLimiter
+	sessions   SessionDisconnector // may be nil
 	// trustedProxies may report client addresses in X-Forwarded-For.
 	trustedProxies []netip.Prefix
 	handler        http.Handler
@@ -108,18 +113,20 @@ func New(opts Options) (*Server, error) {
 		opts.Logger = slog.Default()
 	}
 	s := &Server{
-		cfg:       opts.Config,
-		version:   opts.Version,
-		logger:    opts.Logger,
-		startedAt: time.Now(),
-		openttd:   newOpenTTDProbe(opts.Config.OpenTTDBin, opts.Logger),
-		auth:      opts.Auth,
-		servers:   opts.Servers,
-		webhooks:  opts.Webhooks,
-		bananas:   opts.Bananas,
-		updates:   opts.Updates,
-		logins:    newRateLimiter(opts.LoginRateLimit),
-		sessions:  opts.SessionDisconnector,
+		cfg:        opts.Config,
+		version:    opts.Version,
+		logger:     opts.Logger,
+		startedAt:  time.Now(),
+		openttd:    newOpenTTDProbe(opts.Config.OpenTTDBin, opts.Logger),
+		auth:       opts.Auth,
+		setupToken: strings.TrimSpace(opts.SetupToken),
+		servers:    opts.Servers,
+		webhooks:   opts.Webhooks,
+		bananas:    opts.Bananas,
+		updates:    opts.Updates,
+		logins:     newRateLimiter(opts.LoginRateLimit),
+		setups:     newRateLimiter(opts.LoginRateLimit),
+		sessions:   opts.SessionDisconnector,
 
 		trustedProxies: slices.Clone(opts.Config.TrustedProxies),
 	}

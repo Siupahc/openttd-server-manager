@@ -90,12 +90,13 @@ type testEnv struct {
 }
 
 type testOptions struct {
-	cfg     *config.Config
-	files   fs.FS
-	logger  *slog.Logger
-	limit   LoginRateLimit
-	bananas *bananas.Client
-	updates *updates.Checker
+	cfg        *config.Config
+	files      fs.FS
+	logger     *slog.Logger
+	limit      LoginRateLimit
+	setupToken string
+	bananas    *bananas.Client
+	updates    *updates.Checker
 	// commands serves WebSocket console commands.
 	commands ws.CommandHandler
 	// servers builds the server service; nil selects a fakeServers.
@@ -157,8 +158,8 @@ func newTestEnv(t *testing.T, o testOptions) *testEnv {
 	}
 	api, err := New(Options{
 		Config: *o.cfg, WebSocket: hub, WebFS: o.files, Version: "9.9.9", Logger: o.logger,
-		Auth: authSvc, Servers: service, Webhooks: webhookService, LoginRateLimit: o.limit,
-		Bananas: o.bananas, Updates: o.updates,
+		Auth: authSvc, SetupToken: o.setupToken, Servers: service, Webhooks: webhookService,
+		LoginRateLimit: o.limit, Bananas: o.bananas, Updates: o.updates,
 	})
 	if err != nil {
 		t.Fatal(err)

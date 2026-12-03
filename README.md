@@ -73,7 +73,7 @@ docker compose up -d
 
 The servers accept players over both IPv4 and IPv6. `enable_ipv6` needs Docker 27 or newer, and your host needs an IPv6 address for players to reach it over IPv6.
 
-3. Open **`http://localhost:8080`** and create your admin account through the first-run setup screen.
+3. Copy the one-time setup token from the container logs (`docker compose logs openttd-manager`), open **`http://localhost:8080`**, and create your admin account through the first-run setup screen (or set `ADMIN_USER` / `ADMIN_PASSWORD` in `docker-compose.yml` to skip interactive setup).
 
 ### Option B — Build from source
 

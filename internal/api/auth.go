@@ -2,26 +2,36 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"openttd-server-manager/internal/auth"
 )
 
-// Credentials is the body of the setup and login requests.
+// Credentials is the body of the login request.
 type Credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
 
+// SetupRequest is the body of POST /api/v1/auth/setup.
+type SetupRequest struct {
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	SetupToken string `json:"setupToken"`
+}
+
 // AuthStatus is the body of GET /api/v1/auth/status.
 type AuthStatus struct {
-	NeedsSetup    bool       `json:"needsSetup"`
-	Authenticated bool       `json:"authenticated"`
-	User          *auth.User `json:"user"`
+	NeedsSetup         bool       `json:"needsSetup"`
+	SetupTokenRequired bool       `json:"setupTokenRequired,omitempty"`
+	Authenticated      bool       `json:"authenticated"`
+	User               *auth.User `json:"user"`
 }
 
 // SessionResponse answers a successful setup or login. The session token
@@ -52,7 +62,10 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	status := AuthStatus{NeedsSetup: needsSetup}
+	status := AuthStatus{
+		NeedsSetup:         needsSetup,
+		SetupTokenRequired: needsSetup && s.setupToken != "",
+	}
 	if token, ok := auth.TokenFromRequest(r); ok {
 		user, err := s.auth.Authenticate(r.Context(), token)
 		switch {
@@ -67,11 +80,35 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
-	var creds Credentials
-	if !decodeJSON(w, r, &creds) {
+	if s.setupToken != "" {
+		if ok, retryAfter := s.setups.allow(clientIP(r, s.trustedProxies)); !ok {
+			seconds := max(1, int(math.Ceil(retryAfter.Seconds())))
+			w.Header().Set("Retry-After", strconv.Itoa(seconds))
+			WriteError(w, http.StatusTooManyRequests, CodeRateLimited, "too many setup attempts, try again later")
+			return
+		}
+	}
+	var req SetupRequest
+	if !decodeJSON(w, r, &req) {
 		return
 	}
-	_, err := s.auth.SetupAdmin(r.Context(), creds.Username, creds.Password)
+	if s.setupToken != "" {
+		needsSetup, err := s.auth.NeedsSetup(r.Context())
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		if !needsSetup {
+			WriteError(w, http.StatusConflict, CodeAlreadyConfigured, auth.ErrAlreadyConfigured.Error())
+			return
+		}
+		got := strings.TrimSpace(req.SetupToken)
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.setupToken)) != 1 {
+			WriteError(w, http.StatusForbidden, CodeForbidden, "invalid setup token; check the manager startup logs for the one-time setup token")
+			return
+		}
+	}
+	_, err := s.auth.SetupAdmin(r.Context(), req.Username, req.Password)
 	switch {
 	case errors.Is(err, auth.ErrAlreadyConfigured):
 		WriteError(w, http.StatusConflict, CodeAlreadyConfigured, auth.ErrAlreadyConfigured.Error())
@@ -80,7 +117,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.internalError(w, r, err)
 	default:
-		s.startSession(w, r, creds, http.StatusCreated)
+		s.startSession(w, r, Credentials{Username: req.Username, Password: req.Password}, http.StatusCreated)
 	}
 }
 
