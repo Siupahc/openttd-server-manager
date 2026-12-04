@@ -78,7 +78,7 @@ const (
 	maxCustomTownNumber     = 5000
 	maxIndustryDensity      = 6
 	minCustomIndustryNumber = 1
-	maxCustomIndustryNumber = 5000
+	maxCustomIndustryNumber = 64000
 	maxSeaLevel             = 4
 	minCustomSeaLevel       = 1
 	maxCustomSeaLevel       = 90
@@ -167,7 +167,7 @@ type ServerConfigParams struct {
 	NumberTowns          *int // difficulty.number_towns, 0..4, default 2 (Normal)
 	CustomTownNumber     *int // game_creation.custom_town_number, 1..5000, default 1
 	IndustryDensity      *int // difficulty.industry_density, 0..6, default 4 (Normal)
-	CustomIndustryNumber *int // game_creation.custom_industry_number, 1..5000, default 1
+	CustomIndustryNumber *int // game_creation.custom_industry_number, 1..64000, default 1
 	SeaLevel             *int // difficulty.quantity_sea_lakes, 0..4, default 0 (Very low)
 	CustomSeaLevel       *int // game_creation.custom_sea_level, 1..90, default 1
 	WaterBorders         *int // game_creation.water_borders, 0..15 bitmask (NE=1,SE=2,SW=4,NW=8) or 16 (Random), default 15
@@ -365,7 +365,7 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 		{"game_creation", "variety", itoa(optInt(params.Variety, defaultVariety))},
 		{"game_creation", "tgen_smoothness", itoa(optInt(params.Smoothness, defaultSmoothness))},
 		{"game_creation", "amount_of_rivers", itoa(optInt(params.AmountOfRivers, defaultAmountOfRivers))},
-		{"game_creation", "freeform_edges", "true"},
+		{"construction", "freeform_edges", "true"},
 		{"game_creation", "water_borders", itoa(optInt(params.WaterBorders, defaultWaterBorders))},
 	}
 	if params.CustomTerrainType != nil {

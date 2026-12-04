@@ -11,6 +11,12 @@ import (
 // leaves room for the largest accepted file once escaped as a JSON string.
 const maxRawConfigBodyBytes = 1 << 20
 
+// SettingsCatalogResponse is the body of GET /api/v1/settings/catalog.
+type SettingsCatalogResponse struct {
+	Categories []settings.CategoryInfo `json:"categories"`
+	Catalog    []settings.SettingDef   `json:"catalog"`
+}
+
 // PatchSettingsRequest is the body of PATCH /api/v1/servers/{id}/settings.
 type PatchSettingsRequest struct {
 	// Values maps setting IDs to their new value.
@@ -34,6 +40,13 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	WriteJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handleGetSettingsCatalog(w http.ResponseWriter, _ *http.Request) {
+	WriteJSON(w, http.StatusOK, SettingsCatalogResponse{
+		Categories: settings.Categories(),
+		Catalog:    settings.Catalog(),
+	})
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {

@@ -3,12 +3,26 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Plus from '@lucide/svelte/icons/plus';
   import { onMount, tick } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import Alert from '../components/Alert.svelte';
   import Card from '../components/Card.svelte';
   import FormField from '../components/FormField.svelte';
+  import NewGameSettingsCard from '../components/NewGameSettingsCard.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
-  import { ApiError, createServer, type Landscape, type ServerGameType, type TownName } from '../lib/api';
+  import {
+    ApiError,
+    createServer,
+    getSettingsCatalog,
+    type Landscape,
+    type ServerGameType,
+    type SettingCategory,
+    type SettingDef,
+    type SettingValue,
+    type TownName,
+  } from '../lib/api';
+  import { errorMessage, isUnauthorized } from '../lib/errors';
   import { utf8Length } from '../lib/format';
+  import { validateSetting, type DraftValue } from '../lib/settings-meta';
   import { link, router, serverHref } from '../lib/router.svelte';
   import {
     AUTOSAVE_OPTIONS,
@@ -105,8 +119,62 @@
   let failureBox = $state<HTMLDivElement>();
   let touched = $state<Partial<Record<Field, boolean>>>({});
 
+  // Settings already edited via the dedicated World Generation controls above.
+  const DEDICATED_NEW_GAME_IDS = new Set([
+    'game_creation.landscape',
+    'game_creation.starting_year',
+    'game_creation.map_x',
+    'game_creation.map_y',
+    'difficulty.terrain_type',
+    'game_creation.custom_terrain_type',
+    'game_creation.town_name',
+    'game_creation.variety',
+    'difficulty.number_towns',
+    'game_creation.custom_town_number',
+    'game_creation.tgen_smoothness',
+    'game_creation.custom_industry_number',
+    'game_creation.amount_of_rivers',
+    'difficulty.quantity_sea_lakes',
+    'game_creation.custom_sea_level',
+    'game_creation.water_borders',
+  ]);
+
+  let catalogCategories = $state.raw<SettingCategory[]>([]);
+  let catalogDefs = $state.raw<SettingDef[]>([]);
+  let catalogLoading = $state(false);
+  let catalogError = $state<string | null>(null);
+  const extraSettings = new SvelteMap<string, DraftValue>();
+  let lockedRulesCard = $state<NewGameSettingsCard>();
+
+  const lockedGameDefs = $derived(
+    catalogDefs.filter((def) => def.applyMode === 'new_game_only' && !DEDICATED_NEW_GAME_IDS.has(def.id)),
+  );
+
+  const invalidExtraSetting = $derived.by((): SettingDef | undefined => {
+    for (const def of lockedGameDefs) {
+      const draft = extraSettings.get(def.id);
+      if (draft !== undefined && validateSetting(def, draft) !== undefined) return def;
+    }
+    return undefined;
+  });
+
+  async function loadCatalog(): Promise<void> {
+    catalogLoading = true;
+    catalogError = null;
+    try {
+      const response = await getSettingsCatalog();
+      catalogCategories = response.categories;
+      catalogDefs = response.catalog;
+    } catch (error) {
+      if (!isUnauthorized(error)) catalogError = errorMessage(error);
+    } finally {
+      catalogLoading = false;
+    }
+  }
+
   onMount(() => {
     system.load();
+    void loadCatalog();
     return versions.start();
   });
 
@@ -156,7 +224,7 @@
       startingYear: checkInteger(startingYear, 1, 5_000_000),
       customTerrainType: terrainType === 5 ? checkInteger(customTerrainType, 1, 255) : undefined,
       customTownNumber: numberTowns === 4 ? checkInteger(customTownNumber, 1, 5_000) : undefined,
-      customIndustryNumber: industryDensity === 6 ? checkInteger(customIndustryNumber, 1, 5_000) : undefined,
+      customIndustryNumber: industryDensity === 6 ? checkInteger(customIndustryNumber, 1, 64_000) : undefined,
       customSeaLevel: seaLevel === 4 ? checkInteger(customSeaLevel, 1, 90) : undefined,
       openttdVersion: versionGone ? 'This version is not installed any more.' : undefined,
     };
@@ -188,6 +256,16 @@
     if (invalid) {
       document.getElementById(invalid)?.focus();
       return;
+    }
+    if (invalidExtraSetting) {
+      await lockedRulesCard?.reveal(invalidExtraSetting.id);
+      return;
+    }
+
+    const customSettings: Record<string, SettingValue> = {};
+    for (const def of lockedGameDefs) {
+      const draft = extraSettings.get(def.id);
+      if (draft !== undefined && draft !== null) customSettings[def.id] = draft;
     }
 
     submitting = true;
@@ -225,6 +303,7 @@
         autoRestart,
         loadLatestAutosave,
         openttdVersion: openttdVersion || undefined,
+        settings: Object.keys(customSettings).length > 0 ? customSettings : undefined,
       });
       servers.upsert(server, since);
       toasts.success('Server created', server.name);
@@ -494,7 +573,7 @@
         <FormField
           id="customIndustryNumber"
           label="Custom industry count"
-          hint="1 to 5,000 industries."
+          hint="1 to 64,000 industries."
           error={shown('customIndustryNumber')}
           class="sm:col-span-2"
         >
@@ -503,7 +582,7 @@
             class="input"
             type="number"
             min="1"
-            max="5000"
+            max="64000"
             bind:value={customIndustryNumber}
           />
         </FormField>
@@ -592,6 +671,17 @@
     </div>
   </Card>
 
+  <NewGameSettingsCard
+    bind:this={lockedRulesCard}
+    categories={catalogCategories}
+    defs={lockedGameDefs}
+    drafts={extraSettings}
+    loading={catalogLoading}
+    loadError={catalogError}
+    disabled={submitting}
+    onretry={() => void loadCatalog()}
+  />
+
   <Card title="Lifecycle">
     <div class="space-y-3 p-4 sm:p-5">
       <label class="flex cursor-pointer items-start gap-3 text-sm">
@@ -623,7 +713,7 @@
   <div bind:this={failureBox}>
     {#if failure}
       <Alert title="The server could not be created">{failure}</Alert>
-    {:else if submitted && Object.keys(errors).length > 0}
+    {:else if submitted && (Object.keys(errors).length > 0 || invalidExtraSetting !== undefined)}
       <Alert tone="warn">Fix the highlighted fields to continue.</Alert>
     {/if}
   </div>

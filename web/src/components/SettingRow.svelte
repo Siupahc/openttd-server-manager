@@ -22,16 +22,26 @@
   const value = $derived(session.value(def));
   const error = $derived(session.errorFor(def));
   const mode = $derived(APPLY_MODES[def.applyMode]);
-  const disabled = $derived(session.saving);
+  const lockedByCalendar = $derived.by((): boolean => {
+    if (def.id !== 'economy.minutes_per_calendar_year') return false;
+    const tkDef = session.data?.catalog.find((d) => d.id === 'economy.timekeeping_units');
+    if (!tkDef) return false;
+    return session.value(tkDef) !== '1';
+  });
+  const disabled = $derived(session.saving || lockedByCalendar);
   const secretSet = $derived(def.type === 'password' && session.secretSet(def.id));
   const clearing = $derived(dirty && def.type === 'password' && value === '');
   const text = $derived(typeof value === 'string' ? value : '');
 
   const hint = $derived.by((): string => {
+    if (lockedByCalendar) {
+      return 'Requires Wallclock timekeeping (Calendar always uses 12).';
+    }
     const parts: string[] = [];
     if (def.type === 'int') {
       if (def.min !== undefined && def.max !== undefined) {
-        parts.push(`Range ${describeValue(def, def.min)} – ${describeValue(def, def.max)}`);
+        const range = `${describeValue(def, def.min)} – ${describeValue(def, def.max)}`;
+        parts.push(def.allowZero ? `Range 0 or ${range}` : `Range ${range}`);
       }
       if (def.step !== undefined && def.step > 1) parts.push(`steps of ${describeValue(def, def.step)}`);
     }
@@ -85,7 +95,7 @@
           {id}
           type="number"
           class="input font-mono"
-          min={def.min}
+          min={def.allowZero ? 0 : def.min}
           max={def.max}
           step={def.step ?? 1}
           aria-invalid={error !== undefined}

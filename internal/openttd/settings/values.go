@@ -61,13 +61,19 @@ func normalize(d SettingDef, v any) (any, error) {
 func normalizeInt(d SettingDef, v any) (any, error) {
 	var n int64
 	outOfRange := func() error {
+		if d.AllowZero {
+			return fmt.Errorf("value must be 0 or between %d and %d, got %v", *d.Min, *d.Max, v)
+		}
 		return fmt.Errorf("value must be between %d and %d, got %v", *d.Min, *d.Max, v)
+	}
+	inRange := func(x int64) bool {
+		return (d.AllowZero && x == 0) || (x >= int64(*d.Min) && x <= int64(*d.Max))
 	}
 	fromFloat := func(f float64) error {
 		if f != math.Trunc(f) { // also true for NaN
 			return fmt.Errorf("value must be a whole number, got %v", f)
 		}
-		if f < float64(*d.Min) || f > float64(*d.Max) {
+		if !(d.AllowZero && f == 0) && (f < float64(*d.Min) || f > float64(*d.Max)) {
 			return outOfRange()
 		}
 		n = int64(f)
@@ -102,7 +108,7 @@ func normalizeInt(d SettingDef, v any) (any, error) {
 		return nil, fmt.Errorf("value must be a whole number, got %T", v)
 	}
 
-	if n < int64(*d.Min) || n > int64(*d.Max) {
+	if !inRange(n) {
 		return nil, outOfRange()
 	}
 	if d.Step != nil && n%int64(*d.Step) != 0 {

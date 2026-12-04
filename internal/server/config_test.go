@@ -454,3 +454,76 @@ func TestDatabaseFailureRestoresConfiguration(t *testing.T) {
 		t.Errorf("view = %+v", got)
 	}
 }
+
+func TestCreateWithInitialSettings(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx := context.Background()
+
+	v, err := h.m.Create(ctx, CreateRequest{
+		Name: "Custom Rules",
+		Settings: map[string]any{
+			"difficulty.max_loan":           500000,
+			"economy.inflation":             true,
+			"economy.timekeeping_units":     "1",
+			"vehicle.road_side":             "left",
+			"construction.map_height_limit": 40,
+			"linkgraph.distribution_pax":    "2",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create with settings: %v", err)
+	}
+	got, err := h.m.GetSettings(v.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]any{
+		"difficulty.max_loan":           500000,
+		"economy.inflation":             true,
+		"economy.timekeeping_units":     "1",
+		"vehicle.road_side":             "left",
+		"construction.map_height_limit": 40,
+		"linkgraph.distribution_pax":    "2",
+		"construction.freeform_edges":   true,
+	} {
+		if got.Values[id] != want {
+			t.Errorf("%s = %#v, want %#v", id, got.Values[id], want)
+		}
+	}
+
+	// Rejects unknown, manager-owned, dedicated-field or invalid settings before creating the server.
+	for _, bad := range []map[string]any{
+		{"network.server_port": 4000},
+		{"unknown.setting": 1},
+		{"construction.map_height_limit": 5},
+		{"network.server_name": "Override"},
+		{"network.server_password": "secret"},
+		{"network.max_clients": 50},
+		{"game_creation.map_x": "10"},
+		{"economy.minutes_per_calendar_year": 0},
+	} {
+		if _, err := h.m.Create(ctx, CreateRequest{Name: "Bad", Settings: bad}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("Create(%v): err = %v, want ErrInvalidInput", bad, err)
+		}
+	}
+
+	// Wallclock timekeeping allows custom minutes_per_calendar_year, and AllowZero accepts json.Number("0").
+	v2, err := h.m.Create(ctx, CreateRequest{
+		Name: "Wallclock Rules",
+		Settings: map[string]any{
+			"economy.timekeeping_units":         "1",
+			"economy.minutes_per_calendar_year": json.Number("24"),
+			"construction.map_height_limit":     json.Number("0"),
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create wallclock server: %v", err)
+	}
+	got2, err := h.m.GetSettings(v2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got2.Values["economy.minutes_per_calendar_year"] != 24 || got2.Values["construction.map_height_limit"] != 0 {
+		t.Errorf("wallclock values = %v / %v", got2.Values["economy.minutes_per_calendar_year"], got2.Values["construction.map_height_limit"])
+	}
+}

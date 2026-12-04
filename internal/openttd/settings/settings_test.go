@@ -64,6 +64,9 @@ func otherValue(d SettingDef) any {
 	case TypeBool:
 		return !d.Default.(bool)
 	case TypeInt:
+		if d.AllowZero && d.Default.(int) == 0 {
+			return *d.Min
+		}
 		step := 1
 		if d.Step != nil {
 			step = *d.Step
@@ -92,7 +95,10 @@ func TestCatalogIntegrity(t *testing.T) {
 			t.Errorf("category %s lacks a label or description", c.ID)
 		}
 	}
-	wantCategories := []string{"network", "autosave", "world", "difficulty", "economy", "vehicles", "construction"}
+	wantCategories := []string{
+		"network", "autosave", "world", "difficulty", "economy",
+		"vehicles", "construction", "linkgraph", "pathfinding", "scripts",
+	}
 	if !slices.Equal(categoryIDs, wantCategories) {
 		t.Fatalf("categories = %v, want %v", categoryIDs, wantCategories)
 	}
@@ -437,6 +443,51 @@ func TestApplyPatchNumbers(t *testing.T) {
 	}
 	if got := ReadSnapshot(configs).Values["network.max_clients"]; got != 45 {
 		t.Errorf("max_clients = %v", got)
+	}
+
+	// AllowZero accepts 0 (including as json.Number) in addition to [Min, Max],
+	// and rejects values in (0, Min).
+	if changes := mustApply(t, configs, map[string]any{"construction.map_height_limit": 20}); len(changes) != 1 || changes[0].INIValue != "20" {
+		t.Errorf("map_height_limit = 20: changes = %v", changes)
+	}
+	if changes := mustApply(t, configs, map[string]any{"construction.map_height_limit": json.Number("0")}); len(changes) != 1 || changes[0].INIValue != "0" {
+		t.Errorf("map_height_limit = 0: changes = %v", changes)
+	}
+	for _, bad := range []int{-1, 1, 14, 256} {
+		if _, err := ApplyPatch(configs, map[string]any{"construction.map_height_limit": bad}); !errors.Is(err, ErrInvalidSetting) {
+			t.Errorf("map_height_limit = %d: err = %v, want ErrInvalidSetting", bad, err)
+		}
+	}
+
+	// economy.minutes_per_calendar_year can only differ from 12 in Wallclock mode.
+	if _, err := ApplyPatch(configs, map[string]any{"economy.minutes_per_calendar_year": 0}); !errors.Is(err, ErrInvalidSetting) {
+		t.Errorf("minutes_per_calendar_year=0 in calendar mode: err = %v, want ErrInvalidSetting", err)
+	}
+	if changes := mustApply(t, configs, map[string]any{
+		"economy.timekeeping_units":         "1",
+		"economy.minutes_per_calendar_year": 0,
+	}); len(changes) != 2 {
+		t.Errorf("wallclock + minutes_per_calendar_year=0: changes = %v", changes)
+	}
+	if _, err := ApplyPatch(configs, map[string]any{
+		"economy.timekeeping_units":         "0",
+		"economy.minutes_per_calendar_year": 30,
+	}); !errors.Is(err, ErrInvalidSetting) {
+		t.Errorf("calendar + minutes_per_calendar_year=30: err = %v, want ErrInvalidSetting", err)
+	}
+
+	// construction.freeform_edges (not game_creation.freeform_edges).
+	if _, ok := Lookup("game_creation.freeform_edges"); ok {
+		t.Error("game_creation.freeform_edges must not exist; OpenTTD uses construction.freeform_edges")
+	}
+	if _, ok := Lookup("construction.freeform_edges"); !ok {
+		t.Error("construction.freeform_edges missing from catalog")
+	}
+	// Client-only settings must not appear in the server catalog.
+	for _, clientOnly := range []string{"network.use_relay_service", "game_creation.water_border_presets"} {
+		if _, ok := Lookup(clientOnly); ok {
+			t.Errorf("%s is client-only and must not be in the server catalog", clientOnly)
+		}
 	}
 }
 

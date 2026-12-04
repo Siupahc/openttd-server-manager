@@ -417,6 +417,8 @@ export interface CreateServerRequest {
   autosave?: string;
   /** Empty or omitted runs the default system binary. */
   openttdVersion?: string;
+  /** Optional initial values for any editable catalog setting. */
+  settings?: Record<string, SettingValue>;
 }
 
 /** One line of a server's terminal history. */
@@ -565,10 +567,16 @@ export interface SettingDef {
   min?: number;
   max?: number;
   step?: number;
+  allowZero?: boolean;
   unit?: string;
   maxBytes?: number;
   options?: SettingEnumOption[];
   sensitive?: boolean;
+}
+
+export interface SettingsCatalogResponse {
+  categories: SettingCategory[];
+  catalog: SettingDef[];
 }
 
 export interface SettingsResponse {
@@ -593,6 +601,10 @@ export interface PatchSettingsResult {
 export interface RawConfigResponse {
   file: RawConfigFileName;
   content: string;
+}
+
+export function getSettingsCatalog(): Promise<SettingsCatalogResponse> {
+  return apiFetch<SettingsCatalogResponse>('/api/v1/settings/catalog');
 }
 
 export function getServerSettings(id: string): Promise<SettingsResponse> {

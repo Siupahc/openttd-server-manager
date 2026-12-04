@@ -56,9 +56,11 @@ export function describeValue(def: SettingDef, value: SettingValue): string {
 function validateInteger(def: SettingDef, value: DraftValue): string | undefined {
   if (typeof value !== 'number') return 'Enter a number.';
   if (!Number.isInteger(value)) return 'Enter a whole number.';
-  const { min, max, step } = def;
+  const { min, max, step, allowZero } = def;
+  if (allowZero && value === 0) return undefined;
   if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
-    return `Enter a number from ${describeValue(def, min ?? 0)} to ${describeValue(def, max ?? 0)}.`;
+    const range = `${describeValue(def, min ?? 0)} to ${describeValue(def, max ?? 0)}`;
+    return allowZero ? `Enter 0 or a number from ${range}.` : `Enter a number from ${range}.`;
   }
   if (step !== undefined && step > 1 && value % step !== 0) {
     return `Use a multiple of ${formatNumber(step)}.`;

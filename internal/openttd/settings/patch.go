@@ -142,6 +142,11 @@ func ApplyPatch(configs *ini.ServerConfigs, patch map[string]any) ([]Change, err
 		return nil, fmt.Errorf("%w: %w", ErrInvalidSetting, errors.Join(errs...))
 	}
 
+	// Cross-setting rules enforced by OpenTTD.
+	if err := validateCrossSettings(configs, values); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidSetting, err)
+	}
+
 	var changes []Change
 	for _, d := range catalog {
 		v, ok := values[d.ID]
@@ -165,4 +170,43 @@ func ApplyPatch(configs *ini.ServerConfigs, patch map[string]any) ([]Change, err
 		}
 	}
 	return changes, nil
+}
+
+const (
+	idTimekeepingUnits       = "economy.timekeeping_units"
+	idMinutesPerCalendarYear = "economy.minutes_per_calendar_year"
+	timekeepingWallclock     = "1"
+	defaultMinutesPerYear    = 12
+)
+
+// effectiveValue returns the patched value of id, or its current stored value
+// (falling back to the catalog default).
+func effectiveValue(configs *ini.ServerConfigs, patched map[string]any, id string) any {
+	if v, ok := patched[id]; ok {
+		return v
+	}
+	d, ok := Lookup(id)
+	if !ok {
+		return nil
+	}
+	if s, present := stored(configs, d); present {
+		if v, ok := parseStored(d, s); ok {
+			return v
+		}
+	}
+	return d.Default
+}
+
+// validateCrossSettings enforces dependencies between catalog settings that
+// OpenTTD itself enforces in-game.
+func validateCrossSettings(configs *ini.ServerConfigs, patched map[string]any) error {
+	if mins, ok := patched[idMinutesPerCalendarYear]; ok {
+		if n, _ := mins.(int); n != defaultMinutesPerYear {
+			if tk := effectiveValue(configs, patched, idTimekeepingUnits); tk != timekeepingWallclock {
+				return fmt.Errorf("%s: can only differ from %d when %s is Wallclock (%s)",
+					idMinutesPerCalendarYear, defaultMinutesPerYear, idTimekeepingUnits, timekeepingWallclock)
+			}
+		}
+	}
+	return nil
 }
