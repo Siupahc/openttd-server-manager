@@ -182,6 +182,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	protected(http.MethodGet, "/api/v1/auth/me", f(s.handleMe))
 	protected(http.MethodGet, "/api/v1/system/info", f(s.handleSystemInfo))
 	protected(http.MethodGet, "/api/ws", webSocket)
+	protected(http.MethodGet, "/api/v1/settings/catalog", f(s.handleGetSettingsCatalog))
 	protected(http.MethodGet, "/api/v1/servers", f(s.handleListServers))
 	protected(http.MethodPost, "/api/v1/servers", f(s.handleCreateServer))
 	protected(http.MethodGet, "/api/v1/servers/{id}", f(s.handleGetServer))

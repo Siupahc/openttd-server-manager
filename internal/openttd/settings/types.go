@@ -56,6 +56,9 @@ const (
 	CategoryEconomy      = "economy"
 	CategoryVehicles     = "vehicles"
 	CategoryConstruction = "construction"
+	CategoryLinkgraph    = "linkgraph"
+	CategoryPathfinding  = "pathfinding"
+	CategoryScripts      = "scripts"
 )
 
 // CategoryInfo describes a group of settings.
@@ -86,7 +89,10 @@ type SettingDef struct {
 	Min         *int       `json:"min,omitempty"`
 	Max         *int       `json:"max,omitempty"`
 	// Step, if set, requires values to be a multiple of it.
-	Step      *int         `json:"step,omitempty"`
+	Step *int `json:"step,omitempty"`
+	// AllowZero accepts 0 in addition to [Min, Max] when OpenTTD treats 0 as a
+	// special value (such as "Auto" for construction.map_height_limit).
+	AllowZero bool         `json:"allowZero,omitempty"`
 	Unit      string       `json:"unit,omitempty"`
 	MaxBytes  int          `json:"maxBytes,omitempty"`
 	Options   []EnumOption `json:"options,omitempty"`

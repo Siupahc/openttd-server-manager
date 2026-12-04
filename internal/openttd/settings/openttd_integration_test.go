@@ -38,7 +38,19 @@ const (
 
 // notLive are the settings of a new game that OpenTTD nevertheless lets one
 // change while a network game is running, without any effect on that game.
-var notLive = []string{"game_creation.map_x", "game_creation.map_y", "game_creation.starting_year"}
+var notLive = []string{
+	"game_creation.map_x",
+	"game_creation.map_y",
+	"game_creation.starting_year",
+	"game_creation.oil_refinery_limit",
+	"game_creation.heightmap_rotation",
+	"game_creation.water_borders",
+	"game_creation.custom_town_number",
+	"game_creation.custom_industry_number",
+	"game_creation.custom_sea_level",
+	"game_creation.min_river_length",
+	"game_creation.river_route_random",
+}
 
 var settingLine = regexp.MustCompile(`Current value for '([^']+)' is '(.*)'(?: \(min: (\(0\) )?(-?\d+), max: (\d+), def: (-?\d+)\))?\.$`)
 
@@ -310,6 +322,9 @@ func TestOpenTTDCatalogDefinitions(t *testing.T) {
 			}
 		case TypeInt:
 			values = []string{strconv.Itoa(*d.Max), strconv.Itoa(*d.Min)}
+			if d.AllowZero {
+				values = append(values, "0")
+			}
 		}
 		for _, v := range values {
 			output := s.run("setting_newgame " + d.ID + " " + v)

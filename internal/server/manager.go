@@ -23,6 +23,7 @@ import (
 	"openttd-server-manager/internal/newgrf"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/ini"
+	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
@@ -376,6 +377,36 @@ func (m *Manager) GetSnapshot(ctx context.Context) (any, error) {
 	return map[string]any{"servers": m.List()}, nil
 }
 
+// createDedicatedSettings are the catalog IDs that already have dedicated
+// top-level fields on CreateRequest and must not also be passed in Settings.
+var createDedicatedSettings = map[string]string{
+	"network.server_name":                  "name",
+	"network.server_password":              "serverPassword",
+	"network.rcon_password":                "rconPassword",
+	"network.server_game_type":             "serverGameType",
+	"network.max_clients":                  "maxClients",
+	"network.max_companies":                "maxCompanies",
+	"network.min_active_clients":           "minActiveClients",
+	"gui.autosave_interval":                "autosave",
+	"game_creation.landscape":              "landscape",
+	"game_creation.map_x":                  "mapX",
+	"game_creation.map_y":                  "mapY",
+	"game_creation.starting_year":          "startingYear",
+	"game_creation.town_name":              "townName",
+	"difficulty.terrain_type":              "terrainType",
+	"game_creation.custom_terrain_type":    "customTerrainType",
+	"game_creation.variety":                "variety",
+	"game_creation.tgen_smoothness":        "smoothness",
+	"game_creation.amount_of_rivers":       "amountOfRivers",
+	"difficulty.number_towns":              "numberTowns",
+	"game_creation.custom_town_number":     "customTownNumber",
+	"difficulty.industry_density":          "industryDensity",
+	"game_creation.custom_industry_number": "customIndustryNumber",
+	"difficulty.quantity_sea_lakes":        "seaLevel",
+	"game_creation.custom_sea_level":       "customSeaLevel",
+	"game_creation.water_borders":          "waterBorders",
+}
+
 func validateCreate(req *CreateRequest) error {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Description = strings.TrimSpace(req.Description)
@@ -384,6 +415,11 @@ func validateCreate(req *CreateRequest) error {
 	}
 	if len(req.Description) > maxDescriptionBytes || !utf8.ValidString(req.Description) {
 		return fmt.Errorf("%w: description must be valid UTF-8 of at most %d bytes", ErrInvalidInput, maxDescriptionBytes)
+	}
+	for id := range req.Settings {
+		if field, dedicated := createDedicatedSettings[id]; dedicated {
+			return fmt.Errorf("%w: setting %q must be set via the dedicated %q field", ErrInvalidInput, id, field)
+		}
 	}
 	return nil
 }
@@ -459,6 +495,11 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 		return ServerView{}, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	} else if err != nil {
 		return ServerView{}, fmt.Errorf("create server: %w", err)
+	}
+	if len(req.Settings) > 0 {
+		if _, err := settings.ApplyPatch(configs, req.Settings); err != nil {
+			return ServerView{}, settingsError(err)
+		}
 	}
 
 	id, err := newID()

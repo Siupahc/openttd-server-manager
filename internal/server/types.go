@@ -177,8 +177,11 @@ type CreateRequest struct {
 	SeaLevel             *int   `json:"seaLevel"`
 	CustomSeaLevel       *int   `json:"customSeaLevel"`
 	WaterBorders         *int   `json:"waterBorders"`
-	Autosave             string `json:"autosave"`
-	OpenTTDVersion       string `json:"openttdVersion"` // empty: the default binary
+	Autosave       string         `json:"autosave"`
+	OpenTTDVersion string         `json:"openttdVersion"` // empty: the default binary
+	// Settings holds optional initial values for any editable catalog setting,
+	// applied on top of the generated configs before the server is written.
+	Settings map[string]any `json:"settings,omitempty"`
 }
 
 // LogValue implements slog.LogValuer and keeps the passwords out of logs.

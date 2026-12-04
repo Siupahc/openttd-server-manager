@@ -16,6 +16,7 @@ import (
 func TestMilestone2RoutesRequireAuth(t *testing.T) {
 	env := newTestEnv(t, testOptions{})
 	for _, route := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/settings/catalog"},
 		{http.MethodPatch, "/api/v1/servers/a"},
 		{http.MethodGet, "/api/v1/servers/a/settings"},
 		{http.MethodPatch, "/api/v1/servers/a/settings"},
@@ -73,6 +74,11 @@ func TestConfigRoutes(t *testing.T) {
 	}
 	call(http.MethodPatch, "/api/v1/servers/a", `{"name":1}`, 400)
 	call(http.MethodPatch, "/api/v1/servers/a", "", 400)
+
+	body = call(http.MethodGet, "/api/v1/settings/catalog", "", 200)
+	if got := decode[SettingsCatalogResponse](t, body); len(got.Categories) == 0 || len(got.Catalog) == 0 {
+		t.Errorf("settings catalog = %s", body)
+	}
 
 	body = call(http.MethodGet, "/api/v1/servers/a/settings", "", 200, "settings a")
 	if got := decode[server.SettingsResponse](t, body); got.Values["network.max_clients"] != float64(25) {

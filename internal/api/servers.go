@@ -188,7 +188,7 @@ func (s *Server) handleListServers(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleCreateServer(w http.ResponseWriter, r *http.Request) {
 	var req server.CreateRequest
-	if !decodeJSON(w, r, &req) {
+	if !decodeJSONLimit(w, r, &req, maxBodyBytes, true) {
 		return
 	}
 	view, err := s.servers.Create(r.Context(), req)

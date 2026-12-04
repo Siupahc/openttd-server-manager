@@ -488,7 +488,7 @@ func TestCreateDefaultsAndTownName(t *testing.T) {
 		{"game_creation", "variety", "1"},
 		{"game_creation", "tgen_smoothness", "0"},
 		{"game_creation", "amount_of_rivers", "1"},
-		{"game_creation", "freeform_edges", "true"},
+		{"construction", "freeform_edges", "true"},
 		{"game_creation", "water_borders", "16"},
 	} {
 		if got, _ := mainCfg.Get(check.section, check.key); ini.Unquote(got) != check.want {

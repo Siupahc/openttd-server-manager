@@ -173,6 +173,9 @@ export class SettingsSession {
   set(def: SettingDef, value: DraftValue): void {
     if (value === this.baseValue(def)) this.drafts.delete(def.id);
     else this.drafts.set(def.id, value);
+    if (def.id === 'economy.timekeeping_units' && value !== '1') {
+      this.drafts.delete('economy.minutes_per_calendar_year');
+    }
   }
 
   /** Stages the removal of a password. */
