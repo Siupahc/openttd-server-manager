@@ -5,7 +5,7 @@
 <h1 align="center">OpenTTD Server Manager</h1>
 
 <p align="center">
-  Self-hosted web control panel for deploying and managing multiple OpenTTD dedicated servers from a single Docker container.
+  Lightweight, Go-based web control panel for running multiple OpenTTD dedicated servers from a single Docker container.
 </p>
 
 <p align="center">
@@ -19,23 +19,27 @@
 
 ---
 
-## What it does
+## What is OpenTTD Server Manager?
 
-OpenTTD Server Manager lets you host and run several OpenTTD multiplayer servers from your browser, without SSH sessions, hand-edited config files or a separate script for every task. Everything runs in one Docker container: start it, open the web panel, and create servers from there. The manager assigns each server its own game port, starts it, restarts it if it crashes, and can launch it again automatically when the host reboots.
+A self-hosted control panel built in **Go** and **Svelte** — designed to be fast, lightweight, and easy to deploy anywhere, from a VPS to a Raspberry Pi. Everything ships in one small container with a single `/data` volume.
 
-Each server has a live dashboard that updates in real time. It shows the in-game date, who is online, how companies are doing (with economy charts) and the server console. From the dashboard you can send console commands, chat with players, move or kick players, and ban by IP. The settings editor groups OpenTTD's most useful options and shows whether each change takes effect immediately or needs a restart. A raw config editor is available when you need finer control.
-
-The manager also takes care of a server's content and history. You can upload, download and load savegames and scenarios, and browse and install NewGRFs from the official BaNaNaS catalog, with their dependencies resolved for you. You can download several OpenTTD versions and choose a version for each server. Manual or scheduled backups can be restored in one click. Webhooks can notify Discord, Slack or any other HTTP endpoint when something happens, and an activity log records what changed and who changed it.
-
-The panel tells you when a new release of the manager is available.
+- **Multi-server management** — auto-assigned ports, auto-start on boot, auto-restart on crash, auto-save on stop/shutdown.
+- **Live dashboard** — real-time console, chat, players & IP moderation, companies & economy charts.
+- **Map & config editor** — full solo-style world generation options, guided OpenTTD settings, and raw INI editor.
+- **Content & versions** — savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher.
+- **Ops-ready** — scheduled backups with 1-click restore, Discord/Slack/HTTP webhooks, activity log, and release update alerts.
 
 ---
 
-## Quick Start (Docker Compose)
+## Getting Started with Docker
 
-### Option A — Run a published image from GHCR
+Pre-built multi-arch images are published on GitHub Container Registry for **`linux/amd64`** and **`linux/arm64`** (e.g., Raspberry Pi, ARM servers). The container runs as non-root (`UID/GID 1000`).
 
-1. Create a directory and `docker-compose.yml`:
+Image: `ghcr.io/siupahc/openttd-server-manager:latest`
+
+### Docker Compose (recommended)
+
+Create a `docker-compose.yml`:
 
 ```yaml
 services:
@@ -45,54 +49,57 @@ services:
     restart: unless-stopped
     stop_grace_period: 45s
     ports:
-      - "8080:8080"
-      - "3979-3999:3979-3999/tcp"
+      - "8979:8979"                # Web UI
+      - "3979-3999:3979-3999/tcp"  # OpenTTD game ports
       - "3979-3999:3979-3999/udp"
     volumes:
       - ./data:/data
     environment:
-      LISTEN_ADDR: ":8080"
-      DATA_DIR: /data
       PORT_RANGE_START: "3979"
       PORT_RANGE_END: "3999"
-      LOG_LEVEL: info
-      # Optional: behind Nginx / Traefik / Caddy
-      # TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12"
 
 networks:
   default:
     enable_ipv6: true
 ```
 
-2. On Linux hosts, create `./data` owned by UID/GID `1000` (the non-root user inside the container) before the first launch:
+Prepare the data directory (Linux) and start the container:
 
 ```bash
 mkdir -p data && sudo chown -R 1000:1000 data
 docker compose up -d
+docker compose logs openttd-manager
 ```
 
-The servers accept players over both IPv4 and IPv6. `enable_ipv6` needs Docker 27 or newer, and your host needs an IPv6 address for players to reach it over IPv6.
+Copy the one-time **`setupToken`** printed in the logs, open **`http://localhost:8979`**, and create your admin account.
 
-3. Copy the one-time setup token from the container logs (`docker compose logs openttd-manager`), open **`http://localhost:8080`**, and create your admin account through the first-run setup screen (or set `ADMIN_USER` / `ADMIN_PASSWORD` in `docker-compose.yml` to skip interactive setup).
+> **IPv6 note:** `enable_ipv6: true` requires Docker 27+ and lets players connect over both IPv4 and IPv6. If your host doesn't use Docker 27+, you can remove the `networks:` block.
 
-### Option B — Build from source
+### Docker Run
 
 ```bash
-git clone https://github.com/Siupahc/openttd-server-manager.git
-cd openttd-server-manager
-mkdir -p data && sudo chown -R 1000:1000 data   # Linux hosts
-docker compose up -d --build
+mkdir -p data && sudo chown -R 1000:1000 data
+
+docker run -d \
+  --name openttd-manager \
+  --restart unless-stopped \
+  --stop-timeout 45 \
+  -p 8979:8979 \
+  -p 3979-3999:3979-3999/tcp \
+  -p 3979-3999:3979-3999/udp \
+  -v "$(pwd)/data:/data" \
+  ghcr.io/siupahc/openttd-server-manager:latest
 ```
 
-### Updating to a new release
+### Updating
 
-When a new release is published on GitHub, the manager displays an update banner in the UI (and on **System → Manager Updates**). Update with:
+The web panel notifies you when a new release is available. Update with:
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-> All servers, savegames, downloaded OpenTTD versions, NewGRFs, backups, webhooks, and the SQLite database live in `/data` and are preserved across updates.
+Running servers automatically save before stopping and resume from their latest autosave on startup. Everything in `/data` is preserved.
 
 ---
 
@@ -100,35 +107,42 @@ docker compose pull && docker compose up -d
 
 | Variable | Default | Description |
 |---|---|---|
-| `LISTEN_ADDR` | `:8080` | HTTP / WebSocket listen address |
-| `DATA_DIR` | `./data` | Persistent data directory (SQLite DB, servers, shared assets, backups) |
-| `OPENTTD_BIN` | `openttd` | Default OpenTTD binary path (set to `/usr/local/bin/openttd` in Docker) |
+| `LISTEN_ADDR` | `:8979` | HTTP / WebSocket listen address |
+| `DATA_DIR` | `/data` | Persistent directory (SQLite DB, servers, saves, backups, versions) |
 | `PORT_RANGE_START` | `3979` | First game port auto-assigned to managed servers |
 | `PORT_RANGE_END` | `3999` | Last game port auto-assigned to managed servers |
-| `LOG_LEVEL` | `info` | Structured log level (`debug`, `info`, `warn`, `error`) |
-| `ADMIN_USER` | *(empty)* | Optional bootstrap admin username (used only when no users exist) |
+| `LOG_LEVEL` | `info` | Log level (`debug`, `info`, `warn`, `error`) |
+| `ADMIN_USER` | *(empty)* | Optional bootstrap admin username (skips interactive setup) |
 | `ADMIN_PASSWORD` | *(empty)* | Optional bootstrap admin password |
-| `TRUSTED_PROXIES` | *(empty)* | Comma-separated reverse proxy IPs/CIDRs trusted for `X-Forwarded-For` |
-| `UPDATE_CHECK_REPO` | *(build-time)* | GitHub `owner/repo` queried for manager release updates |
-| `DISABLE_UPDATE_CHECK` | `false` | Set to `true` to disable outgoing GitHub update checks |
+| `TRUSTED_PROXIES` | *(empty)* | Reverse proxy IPs/CIDRs trusted for `X-Forwarded-For` (e.g. behind Nginx/Traefik) |
+| `DISABLE_UPDATE_CHECK` | `false` | Set to `true` to disable GitHub release checks |
+| `OPENTTD_BIN` | `/usr/local/bin/openttd` | Path to the default OpenTTD binary |
 
 ---
 
-## Local Development
+## Building from Source & Development
 
-Requirements: **Go 1.25+**, **Node.js 22+**.
-
-```bash
-# Terminal 1 — Go backend (:8080)
-make dev-backend
-
-# Terminal 2 — Svelte 5 + Vite dev server (:5173, proxies /api to :8080)
-make dev-frontend
-```
-
-Run checks and build a single embedded binary:
+### Build the Docker image locally
 
 ```bash
-make check   # go vet, go test, svelte-check, vite build
-make build   # build single binary with embedded SPA into bin/
+git clone https://github.com/Siupahc/openttd-server-manager.git
+cd openttd-server-manager
+mkdir -p data && sudo chown -R 1000:1000 data
+docker compose up -d --build
 ```
+
+### Local dev (Go 1.25+ & Node.js 22+)
+
+```bash
+make dev-backend   # Go API on :8979
+make dev-frontend  # Svelte 5 + Vite on :5173 (proxies /api)
+make check         # go vet, go test, svelte-check, vite build
+make build         # Single binary with embedded SPA in bin/
+```
+
+---
+
+## License
+
+Licensed under **AGPLv3** — see [LICENSE](LICENSE).  
+The Docker image bundles [OpenTTD](https://www.openttd.org/) and [OpenGFX](https://github.com/OpenTTD/OpenGFX), both licensed under GPLv2.

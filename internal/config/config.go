@@ -14,7 +14,7 @@ import (
 
 // Defaults for the supported environment variables.
 const (
-	DefaultListenAddr     = ":8080"
+	DefaultListenAddr     = ":8979"
 	DefaultDataDir        = "./data"
 	DefaultOpenTTDBin     = "openttd"
 	DefaultPortRangeStart = 3979

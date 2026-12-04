@@ -22,7 +22,7 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	want := Config{
-		ListenAddr:     ":8080",
+		ListenAddr:     ":8979",
 		DataDir:        "./data",
 		OpenTTDBin:     "openttd",
 		PortRangeStart: 3979,

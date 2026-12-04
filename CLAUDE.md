@@ -56,7 +56,7 @@ web/
 2. **Single Binary Deployment**:
    - `web/embed.go` embeds `web/dist` via `//go:embed all:dist`.
    - Keep `web/dist/.gitkeep` intact so `go build ./...` and `go test ./...` always work without build tags, even before `npm run build`.
-   - In development, Vite runs on `:5173` and proxies `/api` (HTTP + WS) to Go on `:8080`.
+   - In development, Vite runs on `:5173` and proxies `/api` (HTTP + WS) to Go on `:8979`.
 3. **OpenTTD Isolation & Source of Truth**:
    - Each OpenTTD server lives in `<DATA_DIR>/servers/<server-id>/` with its own `openttd.cfg`, `private.cfg`, `secrets.cfg`, `save/`, and `logs/`.
    - `openttd.cfg` MUST carry `[version] ini_version = 7` or OpenTTD 15.3 silently ignores `private.cfg` and `secrets.cfg`.
@@ -133,7 +133,7 @@ Standard client message types: `subscribe`, `unsubscribe`, `ping`, `console.comm
 
 | Variable | Default | Description |
 |---|---|---|
-| `LISTEN_ADDR` | `:8080` | HTTP/WS listen address |
+| `LISTEN_ADDR` | `:8979` | HTTP/WS listen address |
 | `DATA_DIR` | `./data` | Persistent data directory (SQLite, servers, shared assets) |
 | `OPENTTD_BIN` | `openttd` | Path or name of OpenTTD binary |
 | `PORT_RANGE_START` | `3979` | First game port auto-assigned to managed servers |

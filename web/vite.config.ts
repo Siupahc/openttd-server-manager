@@ -5,7 +5,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
 
-const API_TARGET = 'http://localhost:8080';
+const API_TARGET = 'http://localhost:8979';
 
 /**
  * Vite empties `dist/` before each build, which removes the committed

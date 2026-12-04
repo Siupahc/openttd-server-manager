@@ -126,7 +126,7 @@ RUN set -eux; \
 
 COPY --from=backend /out/openttd-manager /usr/local/bin/openttd-manager
 
-ENV LISTEN_ADDR=:8080 \
+ENV LISTEN_ADDR=:8979 \
     DATA_DIR=/data \
     OPENTTD_BIN=/usr/local/bin/openttd \
     PORT_RANGE_START=3979 \
@@ -137,9 +137,9 @@ USER openttd
 WORKDIR /data
 VOLUME ["/data"]
 
-EXPOSE 8080/tcp 3979-3999/tcp 3979-3999/udp
+EXPOSE 8979/tcp 3979-3999/tcp 3979-3999/udp
 
-# The port follows LISTEN_ADDR (8080 by default).
+# The port follows LISTEN_ADDR (8979 by default).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --start-interval=2s --retries=3 \
     CMD wget --quiet --no-proxy --tries=1 --output-document=/dev/null "http://127.0.0.1:${LISTEN_ADDR##*:}/api/health" || exit 1
 

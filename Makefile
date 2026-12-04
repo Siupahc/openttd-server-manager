@@ -20,10 +20,10 @@ NODE_STAMP = web/node_modules/.package-lock.json
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
 
-dev-backend: ## Run the Go server on :8080
+dev-backend: ## Run the Go server on :8979
 	$(GO) run ./cmd/server
 
-dev-frontend: $(NODE_STAMP) ## Run the Vite dev server on :5173 (proxies /api to :8080)
+dev-frontend: $(NODE_STAMP) ## Run the Vite dev server on :5173 (proxies /api to :8979)
 	cd web && $(NPM) run dev
 
 $(NODE_STAMP): web/package.json web/package-lock.json

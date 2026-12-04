@@ -1,6 +1,6 @@
 # OpenTTD Server Manager
 #
-#   docker compose up -d --build     then open http://localhost:8080
+#   docker compose up -d --build     then open http://localhost:8979
 #
 # Linux hosts: the container runs as UID/GID 1000, so create the data directory
 # with matching ownership before the first start (Docker would create it as root):
@@ -17,7 +17,7 @@ services:
     # Time to shut down cleanly (HTTP + WebSocket + OpenTTD servers) before Docker kills the container.
     stop_grace_period: 45s
     ports:
-      - "8080:8080" # web UI and API
+      - "8979:8979" # web UI and API
       # Game ports of the managed servers. Keep both sides identical, and in
       # line with PORT_RANGE_START / PORT_RANGE_END below.
       - "3979-3999:3979-3999/tcp"
@@ -25,7 +25,7 @@ services:
     volumes:
       - ./data:/data # database, server directories, saves
     environment:
-      LISTEN_ADDR: ":8080"
+      LISTEN_ADDR: ":8979"
       DATA_DIR: /data
       OPENTTD_BIN: /usr/local/bin/openttd
       PORT_RANGE_START: "3979"
@@ -36,7 +36,7 @@ services:
       # real client addresses from X-Forwarded-For. Empty trusts none. Anyone
       # connecting from a listed address can forge theirs. In particular, Docker
       # may present direct connections to a published port as its gateway
-      # (172.x), so make port 8080 reachable by the proxy only before trusting
+      # (172.x), so make port 8979 reachable by the proxy only before trusting
       # such a range.
       # TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12"
       # Optional: bootstrap the first admin account.
