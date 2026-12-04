@@ -29,6 +29,18 @@ A self-hosted control panel built in **Go** and **Svelte** — designed to be fa
 - **Content & versions** — savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher.
 - **Ops-ready** — scheduled backups with 1-click restore, Discord/Slack/HTTP webhooks, activity log, and release update alerts.
 
+### Themes
+
+The UI ships with two themes. Switch between them in **System → Appearance** or with the palette button at the bottom of the sidebar. The choice is saved per browser.
+
+**Signal** (default) — graphite panels, signal lamps and split-flap figures.
+
+![Dashboard in the Signal theme](assets/screenshots/dashboard-signal.png)
+
+**Pixel** — warm bevelled panels and pixel type, inspired by the classic game look.
+
+![Dashboard in the Pixel theme](assets/screenshots/dashboard-pixel.png)
+
 ---
 
 ## Getting Started with Docker
