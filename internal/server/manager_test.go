@@ -45,6 +45,7 @@ func testTiming() Timing {
 		MaxRestarts:        3,
 		QuitTimeout:        3 * time.Second,
 		StopGrace:          500 * time.Millisecond,
+		DrainTimeout:       20 * time.Millisecond,
 		ShutdownTimeout:    20 * time.Second,
 	}
 }

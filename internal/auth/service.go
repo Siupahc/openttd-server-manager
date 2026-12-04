@@ -75,6 +75,9 @@ type Options struct {
 	SessionTTL time.Duration    // defaults to DefaultSessionTTL
 	Logger     *slog.Logger     // defaults to slog.Default()
 	Now        func() time.Time // defaults to time.Now
+	// HashParams overrides the Argon2id cost parameters (intended for fast
+	// integration tests). Nil selects the production defaults.
+	HashParams *ArgonParams
 }
 
 // Service manages accounts and sessions. It is safe for concurrent use.
@@ -83,12 +86,13 @@ type Options struct {
 // account is created and when it is looked up, so "Admin" and "admin" name the
 // same account and User.Username is always lowercase.
 type Service struct {
-	db        *sql.DB
-	ttl       time.Duration
-	log       *slog.Logger
-	now       func() time.Time
-	dummyHash string
-	hashSlots chan struct{}
+	db         *sql.DB
+	ttl        time.Duration
+	log        *slog.Logger
+	now        func() time.Time
+	hashParams ArgonParams
+	dummyHash  string
+	hashSlots  chan struct{}
 }
 
 // NewService returns a Service backed by a migrated database.
@@ -109,24 +113,33 @@ func NewService(db *sql.DB, opts Options) (*Service, error) {
 		opts.Now = time.Now
 	}
 
+	hashParams := defaultArgonParams()
+	if opts.HashParams != nil {
+		if err := opts.HashParams.validate(); err != nil {
+			return nil, fmt.Errorf("new auth service: %w", err)
+		}
+		hashParams = *opts.HashParams
+	}
+
 	// Logins for unknown users are verified against this hash so that they take
 	// as long as logins with a wrong password.
 	secret, err := randomBytes(tokenBytes)
 	if err != nil {
 		return nil, fmt.Errorf("new auth service: %w", err)
 	}
-	dummy, err := HashPassword(string(secret))
+	dummy, err := hashPasswordWith(string(secret), hashParams)
 	if err != nil {
 		return nil, fmt.Errorf("new auth service: compute dummy hash: %w", err)
 	}
 
 	return &Service{
-		db:        db,
-		ttl:       opts.SessionTTL,
-		log:       opts.Logger,
-		now:       opts.Now,
-		dummyHash: dummy,
-		hashSlots: make(chan struct{}, maxConcurrentHashes),
+		db:         db,
+		ttl:        opts.SessionTTL,
+		log:        opts.Logger,
+		now:        opts.Now,
+		hashParams: hashParams,
+		dummyHash:  dummy,
+		hashSlots:  make(chan struct{}, maxConcurrentHashes),
 	}, nil
 }
 
@@ -409,7 +422,7 @@ func (s *Service) hashPassword(ctx context.Context, password string) (string, er
 		return "", err
 	}
 	defer release()
-	return HashPassword(password)
+	return hashPasswordWith(password, s.hashParams)
 }
 
 func (s *Service) verifyPassword(ctx context.Context, password, encoded string) (bool, error) {

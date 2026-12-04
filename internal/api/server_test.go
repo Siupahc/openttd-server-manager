@@ -129,7 +129,10 @@ func newTestEnv(t *testing.T, o testOptions) *testEnv {
 	if err := db.Migrate(t.Context(), conn); err != nil {
 		t.Fatal(err)
 	}
-	authSvc, err := auth.NewService(conn, auth.Options{Logger: o.logger})
+	authSvc, err := auth.NewService(conn, auth.Options{
+		Logger:     o.logger,
+		HashParams: &auth.ArgonParams{Memory: 64, Time: 1, Threads: 1},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

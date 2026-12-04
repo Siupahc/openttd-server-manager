@@ -48,16 +48,41 @@ type argonHash struct {
 	key     []byte
 }
 
+// ArgonParams configures Argon2id cost parameters. Production code should leave
+// Options.HashParams nil to use the secure defaults (64 MiB, 3 passes, 1 thread).
+type ArgonParams struct {
+	Memory  uint32 // KiB
+	Time    uint32 // passes
+	Threads uint8
+}
+
+func defaultArgonParams() ArgonParams {
+	return ArgonParams{Memory: argonMemory, Time: argonTime, Threads: argonThreads}
+}
+
+func (p ArgonParams) validate() error {
+	if p.Threads == 0 || uint32(p.Threads) > maxArgonThreads ||
+		p.Time == 0 || p.Time > maxArgonTime ||
+		p.Memory < 8*uint32(p.Threads) || p.Memory > maxArgonMemory {
+		return fmt.Errorf("%w: argon2id parameters out of range", ErrInvalidInput)
+	}
+	return nil
+}
+
 // HashPassword derives an Argon2id hash of password with a random salt and
 // returns it in PHC string format.
 func HashPassword(password string) (string, error) {
+	return hashPasswordWith(password, defaultArgonParams())
+}
+
+func hashPasswordWith(password string, p ArgonParams) (string, error) {
 	salt := make([]byte, argonSaltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate salt: %w", err)
 	}
-	key := argon2.IDKey([]byte(password), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	key := argon2.IDKey([]byte(password), salt, p.Time, p.Memory, p.Threads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version, argonMemory, argonTime, argonThreads,
+		argon2.Version, p.Memory, p.Time, p.Threads,
 		phcBase64.EncodeToString(salt), phcBase64.EncodeToString(key)), nil
 }
 

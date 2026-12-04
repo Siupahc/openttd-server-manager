@@ -25,9 +25,6 @@ const (
 	// clean stop or container shutdown, matching OpenTTD's own exit.sav naming.
 	exitSaveStem = "exit"
 	exitSavePath = "autosave/exit.sav"
-	// drainTimeout is how long the admin events that were still under way get
-	// to arrive after the process exited.
-	drainTimeout = 2 * time.Second
 )
 
 // debugLine matches OpenTTD's debug output, "[date] dbg: [net:3] ...", which it
@@ -263,7 +260,7 @@ func (m *Manager) onExit(i *instance, x *execution, code int, exitErr error) {
 	// Let the bridge deliver the last console lines before the final state.
 	select {
 	case <-x.bridgeDone:
-	case <-time.After(drainTimeout):
+	case <-time.After(m.timing.DrainTimeout):
 	}
 	x.cancel()
 	<-x.bridgeDone

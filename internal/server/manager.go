@@ -91,9 +91,11 @@ type Timing struct {
 	CrashWindow    time.Duration
 
 	// QuitTimeout (5s) is how long each polite way of quitting (rcon, then
-	// stdin) gets, StopGrace (10s) how long SIGTERM gets before the kill.
-	QuitTimeout time.Duration
-	StopGrace   time.Duration
+	// stdin) gets, StopGrace (10s) how long SIGTERM gets before the kill, and
+	// DrainTimeout (2s) how long admin events still in flight get after exit.
+	QuitTimeout  time.Duration
+	StopGrace    time.Duration
+	DrainTimeout time.Duration
 
 	// CommandTimeout (10s) bounds RunCommand, ShutdownTimeout (30s) bounds
 	// Shutdown when its context has no deadline.
@@ -123,6 +125,7 @@ func (t Timing) withDefaults() Timing {
 	def(&t.CrashWindow, 10*time.Minute)
 	def(&t.QuitTimeout, 5*time.Second)
 	def(&t.StopGrace, 10*time.Second)
+	def(&t.DrainTimeout, 2*time.Second)
 	def(&t.CommandTimeout, 10*time.Second)
 	def(&t.ShutdownTimeout, 30*time.Second)
 	def(&t.MetricsInterval, process.DefaultMetricsInterval)
