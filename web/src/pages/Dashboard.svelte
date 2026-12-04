@@ -7,8 +7,11 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Users from '@lucide/svelte/icons/users';
   import { onMount } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import ActivityFeed from '../components/ActivityFeed.svelte';
+  import PillGroup from '../components/PillGroup.svelte';
   import ServerCard from '../components/ServerCard.svelte';
+  import ServerTable from '../components/ServerTable.svelte';
   import StatCard from '../components/StatCard.svelte';
   import { formatLatency, formatVersion } from '../lib/format';
   import { link } from '../lib/router.svelte';
@@ -18,6 +21,36 @@
   import { ws } from '../lib/ws.svelte';
 
   onMount(() => system.load());
+
+  type ServerLayout = 'table' | 'cards';
+  const LAYOUT_KEY = 'ottd.dashboard.layout';
+  const LAYOUTS = [
+    { value: 'table', label: 'Table' },
+    { value: 'cards', label: 'Cards' },
+  ] as const;
+
+  function readLayout(): ServerLayout {
+    try {
+      return localStorage.getItem(LAYOUT_KEY) === 'cards' ? 'cards' : 'table';
+    } catch {
+      return 'table';
+    }
+  }
+
+  let layout = $state<ServerLayout>(readLayout());
+
+  function selectLayout(next: ServerLayout): void {
+    layout = next;
+    try {
+      localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // Only a convenience; the choice holds until the page reloads.
+    }
+  }
+
+  // The table needs room; narrow screens always get cards.
+  const wide = new MediaQuery('min-width: 48rem');
+  const showTable = $derived(layout === 'table' && wide.current);
 
   const serversHint = $derived.by(() => {
     if (!servers.hydrated) return 'Waiting for live data';
@@ -76,7 +109,7 @@
 
   {#if !system.error && system.info && !system.info.openttdAvailable}
     <div
-      class="flex items-start gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200"
+      class="hazard tone-danger flex items-start gap-3 rounded-xl border p-4 text-sm"
       role="alert"
     >
       <TriangleAlert class="mt-0.5 size-4.5 shrink-0" />
@@ -90,29 +123,36 @@
 
   <section class="space-y-4" aria-labelledby="servers-heading">
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <h2 id="servers-heading" class="text-lg font-semibold text-zinc-50">Servers</h2>
-      <a href="/servers/new" use:link class="btn btn-primary">
-        <Plus class="size-4" />
-        Create Server
-      </a>
+      <h2 id="servers-heading" class="title text-lg font-semibold text-fg-strong signal:text-xl signal:font-bold">
+        Servers
+      </h2>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if wide.current && servers.totalCount > 0}
+          <PillGroup label="Server layout" variant="segmented" options={LAYOUTS} value={layout} onselect={selectLayout} />
+        {/if}
+        <a href="/servers/new" use:link class="btn btn-primary">
+          <Plus class="size-4" />
+          Create Server
+        </a>
+      </div>
     </div>
 
     {#if !servers.hydrated}
-      <div class="rounded-2xl border border-zinc-800 bg-zinc-900/40 px-6 py-14 text-center">
-        <LoaderCircle class="mx-auto size-7 animate-spin text-zinc-600 motion-reduce:animate-none" />
-        <p class="mt-3 text-sm text-zinc-400" role="status">Waiting for live data…</p>
+      <div class="surface px-6 py-14 text-center">
+        <LoaderCircle class="mx-auto size-7 animate-spin text-faint motion-reduce:animate-none" />
+        <p class="mt-3 text-sm text-muted" role="status">Waiting for live data…</p>
       </div>
     {:else if servers.totalCount === 0}
       <div
-        class="rounded-2xl border border-dashed border-zinc-700 bg-linear-to-b from-zinc-900/80 to-zinc-900/20 px-6 py-14 text-center"
+        class="rounded-2xl border border-dashed border-line-strong bg-linear-to-b from-surface/80 to-surface/20 px-6 py-14 text-center"
       >
         <div
-          class="mx-auto flex size-14 items-center justify-center rounded-2xl border border-orange-500/30 bg-orange-500/10 text-orange-300"
+          class="mx-auto flex size-14 items-center justify-center rounded-2xl border border-accent/30 bg-accent/10 text-accent-fg"
         >
           <Server class="size-7" />
         </div>
-        <h3 class="mt-5 text-xl font-semibold text-zinc-50">No OpenTTD servers yet</h3>
-        <p class="mx-auto mt-2 max-w-md text-sm text-zinc-400">
+        <h3 class="mt-5 text-xl title font-semibold text-fg-strong">No OpenTTD servers yet</h3>
+        <p class="mx-auto mt-2 max-w-md text-sm text-muted">
           Your dedicated servers will appear here with their state, players and ports, all updated
           live.
         </p>
@@ -121,6 +161,8 @@
           Create Server
         </a>
       </div>
+    {:else if showTable}
+      <ServerTable servers={servers.list} />
     {:else}
       <div class="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {#each servers.list as server (server.id)}

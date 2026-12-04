@@ -98,13 +98,13 @@
       {/if}
     </div>
 
-    <p id="{id}-help" class="text-xs {missing ? 'text-amber-300' : 'text-zinc-500'}">
+    <p id="{id}-help" class="text-xs {missing ? 'text-warn-fg' : 'text-subtle'}">
       {#if missing}
         OpenTTD {selected} is not installed. Install it again or pick another version.
       {:else}
         Savegames made by a newer release cannot be loaded by an older one.
       {/if}
-      <a href="/system" use:link class="text-orange-300 underline underline-offset-2">Manage versions</a>
+      <a href="/system" use:link class="text-accent-fg underline underline-offset-2">Manage versions</a>
     </p>
 
     {#if versions.error}

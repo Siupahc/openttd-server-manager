@@ -111,7 +111,7 @@
     class="space-y-4"
     hidden={tab !== 'library'}
   >
-    <p class="max-w-2xl text-sm text-zinc-400">
+    <p class="max-w-2xl text-sm text-muted">
       NewGRFs add vehicles, industries, stations and more. Files uploaded here are shared by all servers;
       activate them in the NewGRFs tab of a server.
     </p>
@@ -131,7 +131,7 @@
       {#snippet actions()}
         <label class="relative">
           <span class="sr-only">Search by name, GRF ID or filename</span>
-          <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-zinc-500" />
+          <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
           <input type="search" class="input !w-44 !py-1 !pl-8 text-xs sm:!w-64" placeholder="Name, GRF ID or file…" bind:value={query} />
         </label>
         <button
@@ -147,7 +147,7 @@
       {/snippet}
 
       {#if library.data === null}
-        <p class="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500" role="status">
+        <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
           {#if library.loading}
             <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
             Loading NewGRFs…
@@ -156,38 +156,38 @@
           {/if}
         </p>
       {:else if visible.length === 0}
-        <div class="px-4 py-10 text-center text-sm text-zinc-500">
-          <Blocks class="mx-auto mb-2 size-6 text-zinc-700" />
+        <div class="px-4 py-10 text-center text-sm text-subtle">
+          <Blocks class="mx-auto mb-2 size-6 text-faint" />
           {items.length === 0 ? 'No NewGRF yet. Upload a .grf or .tar file.' : 'No NewGRF matches this search.'}
         </div>
       {:else}
-        <ul class="divide-y divide-zinc-800/70">
+        <ul class="divide-y divide-line/70">
           {#each visible as item (item.id)}
             <li class="flex items-start gap-4 px-4 py-3 sm:px-5">
               <div class="min-w-0 flex-1 space-y-1.5">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="min-w-0 text-sm font-medium break-words text-zinc-100">{item.name || item.filename}</span>
+                  <span class="min-w-0 text-sm font-medium break-words text-fg-strong">{item.name || item.filename}</span>
                   <span class="badge font-mono" title="GRF ID">{item.grfid}</span>
                   <span class="badge font-mono" title="Version">v{item.version}</span>
                 </div>
                 {#if item.description}
-                  <p class="line-clamp-2 text-xs break-words text-zinc-400" title={item.description}>{item.description}</p>
+                  <p class="line-clamp-2 text-xs break-words text-muted" title={item.description}>{item.description}</p>
                 {/if}
-                <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
                   <span class="font-mono break-all">
-                    {item.filename}{#if item.entryPath && item.entryPath !== item.filename}<span class="text-zinc-600"> › </span>{item.entryPath}{/if}
+                    {item.filename}{#if item.entryPath && item.entryPath !== item.filename}<span class="text-faint"> › </span>{item.entryPath}{/if}
                   </span>
                   <span class="font-mono tabular-nums">{formatBytes(item.sizeBytes)}</span>
                   <span>MD5 <Checksum md5={item.md5} /></span>
                   <time datetime={item.uploadedAt}>{formatDateTime(item.uploadedAt)}</time>
                 </p>
-                <div class="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+                <div class="flex flex-wrap items-center gap-1.5 text-xs text-subtle">
                   {#if item.usedBy.length === 0}
                     Not used by any server
                   {:else}
                     Used by
                     {#each item.usedBy as ref (ref.id)}
-                      <a href="{serverHref(ref.id)}?tab=newgrfs" use:link class="badge max-w-48 hover:border-orange-500/50 hover:text-orange-300">
+                      <a href="{serverHref(ref.id)}?tab=newgrfs" use:link class="badge max-w-48 hover:border-accent/50 hover:text-accent-fg">
                         <span class="truncate">{ref.name}</span>
                       </a>
                     {/each}
@@ -196,7 +196,7 @@
               </div>
               <button
                 type="button"
-                class="btn btn-secondary !px-2 !py-1.5 !text-rose-300"
+                class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
                 aria-label="Delete {item.filename}"
                 title="Delete"
                 disabled={busy}
@@ -229,12 +229,12 @@
       if (!busy) deleting = null;
     }}
   >
-    <p><code class="font-mono break-all text-zinc-200">{deleting}</code> is removed from the library permanently.</p>
+    <p><code class="font-mono break-all text-fg">{deleting}</code> is removed from the library permanently.</p>
     {#if doomed.length > 1}
-      <p class="text-amber-300">This archive holds {doomed.length} NewGRFs; all of them are removed.</p>
+      <p class="text-warn-fg">This archive holds {doomed.length} NewGRFs; all of them are removed.</p>
     {/if}
     {#if users.length > 0}
-      <div class="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-rose-200">
+      <div class="space-y-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-danger-fg">
         <p class="break-words">In use by {users.map((ref) => ref.name).join(', ')}.</p>
         <label class="flex cursor-pointer items-start gap-3">
           <input type="checkbox" class="checkbox mt-0.5" disabled={busy} bind:checked={force} />

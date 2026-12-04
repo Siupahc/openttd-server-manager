@@ -45,14 +45,14 @@
   <div class="space-y-4 p-4 sm:p-5">
     <div class="flex items-start justify-between gap-4">
       <div class="min-w-0 text-sm">
-        <p id="{id}-latest" class="font-medium text-zinc-200">Always resume latest autosave on start</p>
-        <p id="{id}-latest-help" class="text-xs text-zinc-500">
+        <p id="{id}-latest" class="font-medium text-fg">Always resume latest autosave on start</p>
+        <p id="{id}-latest-help" class="text-xs text-subtle">
           The startup save below is only used while there is no autosave.
         </p>
       </div>
       <div class="flex items-center gap-2">
         {#if busy}
-          <LoaderCircle class="size-4 animate-spin text-zinc-500" />
+          <LoaderCircle class="size-4 animate-spin text-subtle" />
         {/if}
         <Switch
           labelledby="{id}-latest"
@@ -68,10 +68,10 @@
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 pt-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
       <div class="min-w-0 flex-1 basis-48">
-        <p class="text-xs font-medium tracking-wide text-zinc-500 uppercase">Next start</p>
-        <p class="font-mono text-sm break-all text-zinc-100">{startupLabel(server)}</p>
+        <p class="label text-subtle">Next start</p>
+        <p class="font-mono text-sm break-all text-fg-strong">{startupLabel(server)}</p>
       </div>
       {#if server.startupSave}
         <button
@@ -87,7 +87,7 @@
     </div>
 
     {#if missing}
-      <p class="text-xs text-amber-300" role="alert">
+      <p class="text-xs text-warn-fg" role="alert">
         The startup save <code class="font-mono break-all">{server.startupSave}</code> is not in the list
         any more.
       </p>

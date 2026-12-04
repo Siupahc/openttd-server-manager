@@ -113,7 +113,7 @@
     {#snippet actions()}
       <label class="relative">
         <span class="sr-only">Search savegames by filename</span>
-        <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-zinc-500" />
+        <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
         <input type="search" class="input !w-44 !py-1 !pl-8 text-xs sm:!w-56" placeholder="Search filenames…" bind:value={query} />
       </label>
       <button
@@ -128,12 +128,12 @@
       </button>
     {/snippet}
 
-    <div class="border-b border-zinc-800 px-4 py-3 sm:px-5">
+    <div class="border-b border-line px-4 py-3 sm:px-5">
       <PillGroup label="Savegame kind" options={pills} value={filter} onselect={(next) => (filter = next)} />
     </div>
 
     {#if session.files === null}
-      <p class="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500" role="status">
+      <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
           Loading savegames…
@@ -142,14 +142,14 @@
         {/if}
       </p>
     {:else if visible.length === 0}
-      <div class="px-4 py-10 text-center text-sm text-zinc-500">
-        <HardDrive class="mx-auto mb-2 size-6 text-zinc-700" />
+      <div class="px-4 py-10 text-center text-sm text-subtle">
+        <HardDrive class="mx-auto mb-2 size-6 text-faint" />
         {files.length === 0
           ? 'No savegame yet. Save the running game or upload a file.'
           : 'No savegame matches these filters.'}
       </div>
     {:else}
-      <ul class="divide-y divide-zinc-800/70">
+      <ul class="divide-y divide-line/70">
         {#each visible as file (file.path)}
           <SaveRow
             {server}
@@ -179,23 +179,23 @@
   >
     {#if action === 'load'}
       <p>
-        This <strong class="text-zinc-200">replaces the active game</strong> for all connected players.
+        This <strong class="text-fg">replaces the active game</strong> for all connected players.
         Progress since the last save is lost.
       </p>
       {#if server.runtime.playerCount > 0}
-        <p class="text-amber-300">
+        <p class="text-warn-fg">
           {server.runtime.playerCount === 1
             ? '1 player is connected.'
             : `${server.runtime.playerCount} players are connected.`}
         </p>
       {/if}
       {#if loadBlocker}
-        <p class="text-rose-300">{loadBlocker}</p>
+        <p class="text-danger-fg">{loadBlocker}</p>
       {/if}
     {:else}
-      <p><code class="font-mono break-all text-zinc-200">{file.path}</code> is deleted permanently.</p>
+      <p><code class="font-mono break-all text-fg">{file.path}</code> is deleted permanently.</p>
       {#if file.path === server.startupSave}
-        <p class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200">
+        <p class="rounded-lg border border-warn/30 bg-warn/10 p-3 text-warn-fg">
           This is the <strong>startup save</strong>. Without it, the server starts with a new map{server.loadLatestAutosave
             ? ' when there is no autosave'
             : ''}.

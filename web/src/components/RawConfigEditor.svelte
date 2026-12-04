@@ -92,7 +92,7 @@
 <div class="space-y-4">
   <div class="space-y-2">
     <PillGroup label="Configuration file" options={pills} value={file} onselect={select} mono />
-    <p class="text-xs text-zinc-500">
+    <p class="text-xs text-subtle">
       Passwords live in <code class="font-mono">secrets.cfg</code>, which is managed exclusively through
       the guided settings. Keys owned by the manager, such as ports and admin security, cannot be changed
       here.
@@ -155,7 +155,7 @@
       {#key file}
         <textarea
           id="{id}-content"
-          class="block h-[32rem] max-h-[70vh] min-h-64 w-full resize-y bg-zinc-950 px-4 py-3 font-mono text-xs leading-5 whitespace-pre text-zinc-200 focus-visible:-outline-offset-2 disabled:opacity-60"
+          class="block h-[32rem] max-h-[70vh] min-h-64 w-full resize-y bg-canvas px-4 py-3 font-mono text-xs leading-5 whitespace-pre text-fg focus-visible:-outline-offset-2 disabled:opacity-60"
           spellcheck="false"
           autocomplete="off"
           autocapitalize="off"
@@ -169,7 +169,7 @@
         ></textarea>
       {/key}
     {:else}
-      <p class="flex items-center justify-center gap-2 py-16 text-sm text-zinc-500" role="status">
+      <p class="flex items-center justify-center gap-2 py-16 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
           Loading {file}…
@@ -181,13 +181,13 @@
 
     <div
       id="{id}-size"
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 px-4 py-2 font-mono text-xs text-zinc-500 sm:px-5"
+      class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 font-mono text-xs text-subtle sm:px-5"
     >
       <span class="tabular-nums">{session.lines} lines</span>
-      <span class="tabular-nums {tooLarge ? 'text-rose-300' : ''}">
+      <span class="tabular-nums {tooLarge ? 'text-danger-fg' : ''}">
         {formatBytes(session.bytes)} / {formatBytes(MAX_RAW_BYTES)}{tooLarge ? ' — too large' : ''}
       </span>
-      <span role="status" class={session.dirty ? 'text-orange-300' : ''}>
+      <span role="status" class={session.dirty ? 'text-accent-fg' : ''}>
         {session.dirty ? 'Unsaved edits' : 'No changes'}
       </span>
     </div>

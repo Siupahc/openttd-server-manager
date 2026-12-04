@@ -45,7 +45,7 @@
   />
   <button
     type="button"
-    class="absolute inset-y-0 right-0 flex items-center px-3 text-zinc-500 hover:text-zinc-200"
+    class="absolute inset-y-0 right-0 flex items-center px-3 text-subtle hover:text-fg"
     aria-label={visible ? 'Hide password' : 'Show password'}
     aria-pressed={visible}
     onclick={() => (visible = !visible)}

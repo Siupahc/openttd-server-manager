@@ -75,19 +75,19 @@
 
   {#if update}
     <DetailList items={details} />
-    <div class="space-y-3 border-t border-zinc-800 p-4 text-sm sm:px-5">
+    <div class="space-y-3 border-t border-line p-4 text-sm sm:px-5">
       {#if update.error}
         <Alert tone="warn" title="The last check failed">{update.error}</Alert>
       {/if}
       {#if !update.enabled}
-        <p class="text-zinc-400">Update checks are disabled on this manager.</p>
+        <p class="text-muted">Update checks are disabled on this manager.</p>
       {/if}
       {#if releaseUrl}
         <a
           href={releaseUrl}
           target="_blank"
           rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 text-sky-300 underline underline-offset-2"
+          class="inline-flex items-center gap-1 text-info-fg underline underline-offset-2"
         >
           View the release on GitHub
           <ExternalLink class="size-3.5" />
@@ -95,19 +95,19 @@
       {/if}
       {#if update.updateAvailable && update.releaseNotes}
         <details>
-          <summary class="text-zinc-300">Release notes</summary>
-          <p class="mt-2 max-h-60 overflow-y-auto text-xs break-words whitespace-pre-wrap text-zinc-400">{update.releaseNotes}</p>
+          <summary class="text-fg-soft">Release notes</summary>
+          <p class="mt-2 max-h-60 overflow-y-auto text-xs break-words whitespace-pre-wrap text-muted">{update.releaseNotes}</p>
         </details>
       {/if}
       <div class="space-y-1.5">
-        <p class="text-xs text-zinc-500">
+        <p class="text-xs text-subtle">
           To upgrade a Docker deployment, run next to your <code class="font-mono">docker-compose.yml</code>:
         </p>
         <CopyCommand command={UPDATE_COMMAND} />
       </div>
     </div>
   {:else}
-    <p class="px-5 py-8 text-center text-sm text-zinc-500">
+    <p class="px-5 py-8 text-center text-sm text-subtle">
       {system.loading ? 'Loading the update status…' : 'The update status is unavailable.'}
     </p>
   {/if}

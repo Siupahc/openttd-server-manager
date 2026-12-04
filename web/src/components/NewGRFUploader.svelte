@@ -110,10 +110,10 @@
 <Card title="Upload" description="NewGRF files (.grf) and archives (.tar), up to {formatBytes(MAX_NEWGRF_BYTES)}">
   <div class="space-y-3 p-4 sm:p-5">
     {#if upload}
-      <div class="space-y-2 rounded-lg border border-zinc-700 bg-zinc-950 p-3">
+      <div class="space-y-2 rounded-lg border border-line-strong bg-canvas p-3">
         <div class="flex items-baseline justify-between gap-3 text-sm">
-          <span class="min-w-0 truncate font-mono text-zinc-200" title={upload.name}>{upload.name}</span>
-          <span class="shrink-0 font-mono text-zinc-400 tabular-nums">{percent}%</span>
+          <span class="min-w-0 truncate font-mono text-fg" title={upload.name}>{upload.name}</span>
+          <span class="shrink-0 font-mono text-muted tabular-nums">{percent}%</span>
         </div>
         <div
           role="progressbar"
@@ -121,12 +121,12 @@
           aria-valuemin="0"
           aria-valuemax="100"
           aria-valuenow={percent}
-          class="h-2 overflow-hidden rounded-full bg-zinc-800"
+          class="h-2 overflow-hidden rounded-pill bg-raised"
         >
-          <div class="h-full rounded-full bg-orange-500" style="width: {percent}%"></div>
+          <div class="h-full rounded-pill bg-accent" style="width: {percent}%"></div>
         </div>
         <div class="flex items-center justify-between gap-3">
-          <p class="text-xs text-zinc-500" role="status">
+          <p class="text-xs text-subtle" role="status">
             {percent < 100 ? 'Uploading…' : 'Checking the file…'}
           </p>
           <button type="button" class="btn btn-secondary !px-2.5 !py-1 text-xs" onclick={() => upload?.controller.abort()}>
@@ -136,24 +136,24 @@
       </div>
     {:else}
       <label
-        class="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed px-4 py-6 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-orange-400 {dragging
-          ? 'border-orange-400 bg-orange-500/10'
-          : 'border-zinc-700 bg-zinc-950 hover:border-zinc-500'}"
+        class="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed px-4 py-6 text-center transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent-hi {dragging
+          ? 'border-accent-hi bg-accent/10'
+          : 'border-line-strong bg-canvas hover:border-line-hover'}"
         ondragenter={dragOver}
         ondragover={dragOver}
         ondragleave={dragLeave}
         ondrop={drop}
       >
-        <CloudUpload class="size-6 {dragging ? 'text-orange-300' : 'text-zinc-500'}" />
-        <span class="text-sm font-medium text-zinc-200">
+        <CloudUpload class="size-6 {dragging ? 'text-accent-fg' : 'text-subtle'}" />
+        <span class="text-sm font-medium text-fg">
           {dragging ? 'Drop to upload' : 'Drop a file here, or click to browse'}
         </span>
-        <span class="text-xs text-zinc-500">.grf or .tar</span>
+        <span class="text-xs text-subtle">.grf or .tar</span>
         <input type="file" class="sr-only" accept=".grf,.tar" onchange={pick} />
       </label>
     {/if}
 
-    <label for="{id}-overwrite" class="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+    <label for="{id}-overwrite" class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
       <input id="{id}-overwrite" type="checkbox" class="checkbox" disabled={upload !== null} bind:checked={overwrite} />
       Overwrite existing file
     </label>

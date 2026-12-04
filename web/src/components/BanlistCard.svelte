@@ -80,8 +80,8 @@
     </button>
   {/snippet}
 
-  <form class="space-y-2 border-b border-zinc-800 px-4 py-3 sm:px-5" novalidate onsubmit={add}>
-    <label for="{id}-ip" class="block text-xs font-medium text-zinc-300">Ban IP / CIDR</label>
+  <form class="space-y-2 border-b border-line px-4 py-3 sm:px-5" novalidate onsubmit={add}>
+    <label for="{id}-ip" class="block text-xs font-medium text-fg-soft">Ban IP / CIDR</label>
     <input
       id="{id}-ip"
       type="text"
@@ -121,21 +121,21 @@
       </button>
     </div>
     {#if failure || reasonError}
-      <p class="text-xs break-words text-rose-300" role="alert">{failure ?? reasonError}</p>
+      <p class="text-xs break-words text-danger-fg" role="alert">{failure ?? reasonError}</p>
     {:else if blocker}
-      <p class="text-xs text-amber-300" role="status">{blocker}</p>
+      <p class="text-xs text-warn-fg" role="status">{blocker}</p>
     {/if}
   </form>
 
   {#if session.error}
-    <p class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200 sm:px-5" role="alert">
+    <p class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="alert">
       <span>Could not load the ban list: {session.error}</span>
       <button type="button" class="underline underline-offset-2" onclick={() => session.load()}>Retry</button>
     </p>
   {/if}
 
   {#if session.bans === null}
-    <p class="flex items-center justify-center gap-2 py-8 text-sm text-zinc-500" role="status">
+    <p class="flex items-center justify-center gap-2 py-8 text-sm text-subtle" role="status">
       {#if session.loading}
         <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
         Loading the ban list…
@@ -144,15 +144,15 @@
       {/if}
     </p>
   {:else if bans.length === 0}
-    <div class="px-4 py-8 text-center text-sm text-zinc-500">
-      <ShieldCheck class="mx-auto mb-2 size-6 text-zinc-700" />
+    <div class="px-4 py-8 text-center text-sm text-subtle">
+      <ShieldCheck class="mx-auto mb-2 size-6 text-faint" />
       Nobody is banned
     </div>
   {:else}
-    <ul class="max-h-96 divide-y divide-zinc-800/70 overflow-y-auto">
+    <ul class="max-h-96 divide-y divide-line/70 overflow-y-auto">
       {#each bans as entry (entry)}
         <li class="flex items-center justify-between gap-3 px-4 py-2 sm:px-5">
-          <span class="min-w-0 font-mono text-sm break-all text-zinc-200">{entry}</span>
+          <span class="min-w-0 font-mono text-sm break-all text-fg">{entry}</span>
           <button
             type="button"
             class="btn btn-secondary !px-2.5 !py-1 text-xs"

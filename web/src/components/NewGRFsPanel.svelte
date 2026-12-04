@@ -155,7 +155,7 @@
 </script>
 
 <div class="space-y-4">
-  <div class="flex items-start gap-3 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-sky-200">
+  <div class="flex items-start gap-3 rounded-xl border border-info/30 bg-info/10 p-3 text-sm text-info-fg">
     <Info class="mt-0.5 size-4.5 shrink-0" />
     <p class="min-w-0">
       NewGRF changes apply when a <strong>new game is generated</strong>. Existing savegames carry their
@@ -176,7 +176,7 @@
     <Card title="Active NewGRFs" description="Loaded from top to bottom">
       {#snippet actions()}
         {#if dirty}
-          <span class="badge !border-amber-500/30 !bg-amber-500/10 !text-amber-300">Unsaved changes</span>
+          <span class="badge !tone-warn">Unsaved changes</span>
           <button type="button" class="btn btn-secondary !px-2.5 !py-1 text-xs" disabled={saving} onclick={() => (draft = null)}>
             Discard
           </button>
@@ -197,18 +197,18 @@
       {/snippet}
 
       {#if outdated}
-        <p class="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200 sm:px-5" role="alert">
+        <p class="border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="alert">
           The saved list changed while you were editing. Saving overwrites it; discard to see it.
         </p>
       {/if}
       {#if dirty && missingCount > 0}
-        <p class="border-b border-rose-500/20 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 sm:px-5" role="alert">
+        <p class="border-b border-danger/20 bg-danger/10 px-4 py-2 text-xs text-danger-fg sm:px-5" role="alert">
           Remove the NewGRFs missing from the library, or upload them again, before saving.
         </p>
       {/if}
 
       {#if active.data === null}
-        <p class="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500" role="status">
+        <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
           {#if active.loading}
             <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
             Loading NewGRFs…
@@ -217,33 +217,33 @@
           {/if}
         </p>
       {:else if rows.length === 0}
-        <div class="px-4 py-10 text-center text-sm text-zinc-500">
-          <Blocks class="mx-auto mb-2 size-6 text-zinc-700" />
+        <div class="px-4 py-10 text-center text-sm text-subtle">
+          <Blocks class="mx-auto mb-2 size-6 text-faint" />
           No NewGRF is active on this server.
         </div>
       {:else}
-        <ol class="divide-y divide-zinc-800/70">
+        <ol class="divide-y divide-line/70">
           {#each rows as row, index (row.uid)}
             {@const result = parsed[index]}
             {@const problem = 'error' in result ? result.error : undefined}
             <li class="flex items-start gap-3 px-4 py-3 sm:px-5">
-              <span class="mt-0.5 w-6 shrink-0 text-right font-mono text-xs text-zinc-500 tabular-nums">{index + 1}</span>
+              <span class="mt-0.5 w-6 shrink-0 text-right font-mono text-xs text-subtle tabular-nums">{index + 1}</span>
               <div class="min-w-0 flex-1 space-y-1.5">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="min-w-0 text-sm font-medium break-words text-zinc-100">{row.name || row.filename || row.grfid}</span>
+                  <span class="min-w-0 text-sm font-medium break-words text-fg-strong">{row.name || row.filename || row.grfid}</span>
                   <span class="badge font-mono" title="GRF ID">{row.grfid}</span>
                   {#if isMissing(row)}
-                    <span class="badge !border-rose-500/40 !bg-rose-500/15 !text-rose-300">Missing from library</span>
+                    <span class="badge !border-danger/40 !bg-danger/15 !text-danger-fg">Missing from library</span>
                   {/if}
                 </div>
-                <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
                   <span class="font-mono break-all">{row.filename}</span>
                   {#if row.md5}
                     <span>MD5 <Checksum md5={row.md5} /></span>
                   {/if}
                 </p>
                 <div class="flex flex-wrap items-center gap-2">
-                  <label for="{id}-params-{index}" class="text-xs text-zinc-500">Parameters</label>
+                  <label for="{id}-params-{index}" class="text-xs text-subtle">Parameters</label>
                   <input
                     id="{id}-params-{index}"
                     type="text"
@@ -259,7 +259,7 @@
                   />
                 </div>
                 {#if problem}
-                  <p id="{id}-problem-{index}" class="text-xs text-rose-300" role="alert">{problem}</p>
+                  <p id="{id}-problem-{index}" class="text-xs text-danger-fg" role="alert">{problem}</p>
                 {/if}
               </div>
               <div class="flex shrink-0 flex-col gap-1 sm:flex-row">
@@ -269,7 +269,7 @@
                 <button type="button" class="btn btn-secondary !px-2 !py-1.5" aria-label="Move {row.name} down" title="Move down" disabled={saving || index === rows.length - 1} onclick={() => move(index, 1)}>
                   <ArrowDown class="size-3.5" />
                 </button>
-                <button type="button" class="btn btn-secondary !px-2 !py-1.5 !text-rose-300" aria-label="Remove {row.name}" title="Remove" disabled={saving} onclick={() => remove(index)}>
+                <button type="button" class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg" aria-label="Remove {row.name}" title="Remove" disabled={saving} onclick={() => remove(index)}>
                   <X class="size-3.5" />
                 </button>
               </div>
@@ -281,44 +281,44 @@
 
     <Card title="Add from library" description={full ? `At most ${MAX_ACTIVE_NEWGRFS} can be active` : 'NewGRFs not active yet'}>
       {#snippet actions()}
-        <a href="/newgrfs" use:link class="text-xs text-orange-300 underline underline-offset-2">Manage library</a>
+        <a href="/newgrfs" use:link class="text-xs text-accent-fg underline underline-offset-2">Manage library</a>
       {/snippet}
 
       {#if library.error}
-        <p class="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200 sm:px-5" role="alert">
+        <p class="border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="alert">
           {library.error}
           <button type="button" class="ml-2 underline underline-offset-2" onclick={() => library.load()}>Retry</button>
         </p>
       {/if}
 
       {#if library.data === null}
-        <p class="py-8 text-center text-sm text-zinc-500" role="status">
+        <p class="py-8 text-center text-sm text-subtle" role="status">
           {library.loading ? 'Loading the library…' : 'The library is not available.'}
         </p>
       {:else if library.data.length === 0}
-        <p class="px-4 py-8 text-center text-sm text-zinc-500">
+        <p class="px-4 py-8 text-center text-sm text-subtle">
           The library is empty.
-          <a href="/newgrfs" use:link class="text-orange-300 underline underline-offset-2">Upload NewGRFs</a>
+          <a href="/newgrfs" use:link class="text-accent-fg underline underline-offset-2">Upload NewGRFs</a>
         </p>
       {:else}
-        <div class="border-b border-zinc-800 px-4 py-3 sm:px-5">
+        <div class="border-b border-line px-4 py-3 sm:px-5">
           <label class="relative block">
             <span class="sr-only">Search the library</span>
-            <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-zinc-500" />
+            <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
             <input type="search" class="input !py-1 !pl-8 text-xs" placeholder="Name, GRF ID or file…" bind:value={query} />
           </label>
         </div>
         {#if matches.length === 0}
-          <p class="px-4 py-8 text-center text-sm text-zinc-500">
+          <p class="px-4 py-8 text-center text-sm text-subtle">
             {available.length === 0 ? 'Every NewGRF of the library is active.' : 'No NewGRF matches this search.'}
           </p>
         {:else}
-          <ul class="max-h-96 divide-y divide-zinc-800/70 overflow-y-auto">
+          <ul class="max-h-96 divide-y divide-line/70 overflow-y-auto">
             {#each matches as item (item.id)}
               <li class="flex items-center gap-3 px-4 py-2 sm:px-5">
                 <div class="min-w-0 flex-1">
-                  <p class="truncate text-sm text-zinc-200" title={item.name}>{item.name || item.filename}</p>
-                  <p class="truncate font-mono text-xs text-zinc-500" title={item.filename}>
+                  <p class="truncate text-sm text-fg" title={item.name}>{item.name || item.filename}</p>
+                  <p class="truncate font-mono text-xs text-subtle" title={item.filename}>
                     {item.grfid} · v{item.version} · {item.filename}
                   </p>
                 </div>

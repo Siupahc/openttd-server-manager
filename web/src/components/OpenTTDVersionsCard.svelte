@@ -155,7 +155,7 @@
   {/if}
 
   {#if !data}
-    <p class="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500" role="status">
+    <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
       {#if catalog.loading}
         <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
         Loading versions…
@@ -164,12 +164,12 @@
       {/if}
     </p>
   {:else}
-    <div class="space-y-3 border-b border-zinc-800 p-4 sm:px-5">
+    <div class="space-y-3 border-b border-line p-4 sm:px-5">
       <dl class="grid gap-3 sm:grid-cols-3">
         {#each [['Default (bundled)', data.defaultVersion], ['Latest stable', data.latestStable], ['Latest testing', data.latestTesting]] as [label, value] (label)}
-          <div class="min-w-0 rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
-            <dt class="text-xs font-medium tracking-wide text-zinc-500 uppercase">{label}</dt>
-            <dd class="mt-1 truncate font-mono text-sm text-zinc-100">{value || '—'}</dd>
+          <div class="min-w-0 rounded-lg border border-line bg-canvas/60 px-3 py-2">
+            <dt class="label text-subtle">{label}</dt>
+            <dd class="mt-1 truncate font-mono text-sm text-fg-strong">{value || '—'}</dd>
           </div>
         {/each}
       </dl>
@@ -180,9 +180,9 @@
           Servers run the default binary.
         </Alert>
       {:else if upgrade}
-        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-500/30 bg-orange-500/10 p-3 text-sm text-orange-100">
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/10 p-3 text-sm text-accent-fg">
           <p class="flex min-w-0 flex-1 basis-60 items-start gap-2">
-            <Sparkles class="mt-0.5 size-4 shrink-0 text-orange-300" />
+            <Sparkles class="mt-0.5 size-4 shrink-0 text-accent-fg" />
             <span>
               OpenTTD <strong class="font-mono">{upgrade}</strong> is available. Once installed, pick it
               in a server's settings.
@@ -205,11 +205,11 @@
       {/if}
 
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-2 text-sm text-zinc-300">
+        <div class="flex items-center gap-2 text-sm text-fg-soft">
           <Switch labelledby="{id}-testing" checked={showTesting} onchange={(checked) => (showTesting = checked)} />
           <span id="{id}-testing">Show testing / RC releases</span>
         </div>
-        <p class="text-xs text-zinc-500">
+        <p class="text-xs text-subtle">
           Platform <span class="font-mono">{data.platform}</span>
           {#if data.checkedAt}· checked {formatDateTime(data.checkedAt)}{/if}
         </p>
@@ -217,35 +217,35 @@
     </div>
 
     {#if visible.length === 0}
-      <p class="px-4 py-10 text-center text-sm text-zinc-500">No release to show.</p>
+      <p class="px-4 py-10 text-center text-sm text-subtle">No release to show.</p>
     {:else}
-      <ul class="max-h-112 divide-y divide-zinc-800/70 overflow-y-auto">
+      <ul class="max-h-112 divide-y divide-line/70 overflow-y-auto">
         {#each visible as row (row.version)}
           <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
             <div class="min-w-0 flex-1 basis-56 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="font-mono text-sm text-zinc-100">{row.version}</span>
+                <span class="font-mono text-sm text-fg-strong">{row.version}</span>
                 {#if row.channel === 'testing'}
-                  <span class="badge !border-amber-500/30 !bg-amber-500/10 !text-amber-300">Testing</span>
+                  <span class="badge !tone-warn">Testing</span>
                 {/if}
                 {#if row.version === data.latestStable}
-                  <span class="badge !border-sky-500/30 !bg-sky-500/10 !text-sky-300">Latest stable</span>
+                  <span class="badge !tone-info">Latest stable</span>
                 {/if}
                 {#if row.installed}
-                  <span class="badge !border-emerald-500/30 !bg-emerald-500/10 !text-emerald-300">Installed</span>
+                  <span class="badge !tone-ok">Installed</span>
                 {/if}
               </div>
               {#if row.installed}
-                <p class="text-xs text-zinc-500">
+                <p class="text-xs text-subtle">
                   <span class="font-mono tabular-nums">{formatBytes(row.sizeBytes ?? 0)}</span>
                   {#if row.installedAt}· installed {formatDateTime(row.installedAt)}{/if}
                 </p>
               {/if}
               {#if row.usedBy.length > 0}
-                <div class="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
+                <div class="flex flex-wrap items-center gap-1.5 text-xs text-subtle">
                   Used by
                   {#each row.usedBy as ref (ref.id)}
-                    <a href="{serverHref(ref.id)}?tab=settings" use:link class="badge max-w-48 hover:border-orange-500/50 hover:text-orange-300">
+                    <a href="{serverHref(ref.id)}?tab=settings" use:link class="badge max-w-48 hover:border-accent/50 hover:text-accent-fg">
                       <span class="truncate">{ref.name}</span>
                     </a>
                   {/each}
@@ -255,7 +255,7 @@
             {#if row.installed}
               <button
                 type="button"
-                class="btn btn-secondary !px-2 !py-1.5 !text-rose-300"
+                class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
                 aria-label="Delete OpenTTD {row.version}"
                 title="Delete"
                 disabled={busy}
@@ -300,11 +300,11 @@
   >
     <p>The files of this release are removed. It can be installed again later.</p>
     {#if activeUsers.length > 0}
-      <p class="break-words text-rose-300" role="alert">
+      <p class="break-words text-danger-fg" role="alert">
         In use by active servers: {activeUsers.map((ref) => ref.name).join(', ')}. Stop them first.
       </p>
     {:else if users.length > 0}
-      <div class="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-rose-200">
+      <div class="space-y-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-danger-fg">
         <p class="break-words">Pinned by {users.map((ref) => ref.name).join(', ')}.</p>
         <label class="flex cursor-pointer items-start gap-3">
           <input type="checkbox" class="checkbox mt-0.5" disabled={busy} bind:checked={force} />

@@ -18,12 +18,12 @@ export const SAVE_KINDS: Record<SaveKind, { label: string; plural: string; class
   autosave: {
     label: 'Autosave',
     plural: 'Autosave',
-    classes: '!border-violet-500/30 !bg-violet-500/10 !text-violet-300',
+    classes: '!tone-special',
   },
   scenario: {
     label: 'Scenario',
     plural: 'Scenarios',
-    classes: '!border-sky-500/30 !bg-sky-500/10 !text-sky-300',
+    classes: '!tone-info',
   },
 };
 

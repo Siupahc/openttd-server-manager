@@ -15,17 +15,17 @@ export const APPLY_MODES: Record<SettingApplyMode, ApplyModeView> = {
   live: {
     label: 'Live',
     description: 'Takes effect immediately on a running server',
-    classes: '!border-emerald-500/30 !bg-emerald-500/10 !text-emerald-300',
+    classes: '!tone-ok',
   },
   restart_required: {
     label: 'Restart',
     description: 'Takes effect after a server restart',
-    classes: '!border-amber-500/30 !bg-amber-500/10 !text-amber-300',
+    classes: '!tone-warn',
   },
   new_game_only: {
     label: 'New map',
     description: 'Only affects newly generated maps',
-    classes: '!border-sky-500/30 !bg-sky-500/10 !text-sky-300',
+    classes: '!tone-info',
   },
 };
 

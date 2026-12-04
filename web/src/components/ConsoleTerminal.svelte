@@ -22,17 +22,17 @@
   const DEBUG_STDERR = /^(?:\[[^\]]*\] )?dbg: \[/;
 
   const LINE_CLASSES: Record<string, string> = {
-    command: 'font-semibold text-orange-300',
-    rcon: 'text-sky-200',
-    console: 'text-zinc-200',
-    stdout: 'text-zinc-300',
-    stderr: 'bg-rose-500/10 text-rose-300',
-    system: 'text-amber-300/70 italic',
+    command: 'font-semibold text-accent-fg',
+    rcon: 'text-info-fg',
+    console: 'text-fg',
+    stdout: 'text-fg-soft',
+    stderr: 'bg-danger/10 text-danger-fg',
+    system: 'text-warn-fg/70 italic',
   };
 
   function lineClass(source: string, line: string): string {
-    if (source === 'stderr' && DEBUG_STDERR.test(line)) return 'text-zinc-400';
-    return LINE_CLASSES[source] ?? 'text-zinc-300';
+    if (source === 'stderr' && DEBUG_STDERR.test(line)) return 'text-muted';
+    return LINE_CLASSES[source] ?? 'text-fg-soft';
   }
 
   const session = untrack(() => new ConsoleSession(server.id));
@@ -127,7 +127,7 @@
   {#snippet actions()}
     <label class="relative">
       <span class="sr-only">Filter console lines</span>
-      <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-zinc-500" />
+      <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
       <input
         type="search"
         class="input !w-40 !py-1 !pl-8 text-xs sm:!w-52"
@@ -152,7 +152,7 @@
 
   {#if session.historyStatus === 'error'}
     <div
-      class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg"
       role="alert"
     >
       <span>Could not load the history: {session.historyError}</span>
@@ -162,7 +162,7 @@
     </div>
   {/if}
 
-  <div class="relative bg-zinc-950">
+  <div class="relative bg-canvas">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users need to scroll the log) -->
     <div
       bind:this={scroller}
@@ -175,9 +175,9 @@
       tabindex="0"
     >
       {#each visible as entry (entry.id)}
-        <div class="flex gap-3 px-3 hover:bg-zinc-900 sm:px-4">
+        <div class="flex gap-3 px-3 hover:bg-surface sm:px-4">
           <time
-            class="shrink-0 text-zinc-600 select-none"
+            class="shrink-0 text-faint select-none"
             datetime={entry.timestamp}
             title={formatDateTime(entry.timestamp)}
           >
@@ -189,7 +189,7 @@
           >
         </div>
       {:else}
-        <p class="px-4 py-10 text-center font-sans text-sm text-zinc-600">
+        <p class="px-4 py-10 text-center font-sans text-sm text-faint">
           {#if needle}
             No line matches the filter.
           {:else if session.historyStatus === 'loading'}
@@ -204,7 +204,7 @@
     {#if !pinned}
       <button
         type="button"
-        class="btn btn-secondary absolute bottom-3 left-1/2 -translate-x-1/2 !rounded-full !bg-zinc-800 text-xs shadow-lg shadow-black/50"
+        class="btn btn-secondary absolute bottom-3 left-1/2 -translate-x-1/2 !rounded-pill !bg-raised text-xs shadow-lg shadow-black/50"
         onclick={scrollToBottom}
       >
         <ArrowDown class="size-3.5" />
@@ -213,14 +213,14 @@
     {/if}
   </div>
 
-  <div class="space-y-2 border-t border-zinc-800 p-3 sm:px-4">
+  <div class="space-y-2 border-t border-line p-3 sm:px-4">
     {#if canSend}
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="mr-1 text-xs text-zinc-500">Quick commands</span>
+        <span class="mr-1 text-xs text-subtle">Quick commands</span>
         {#each QUICK_COMMANDS as quick (quick)}
           <button
             type="button"
-            class="badge font-mono hover:border-orange-500/50 hover:text-orange-300 disabled:opacity-50"
+            class="badge font-mono hover:border-accent/50 hover:text-accent-fg disabled:opacity-50"
             disabled={busy}
             onclick={() => runQuick(quick)}
           >
@@ -233,7 +233,7 @@
     <form class="flex items-center gap-2" onsubmit={submit}>
       <label class="relative min-w-0 flex-1">
         <span class="sr-only">Console command</span>
-        <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 font-mono text-sm text-orange-400">
+        <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 font-mono text-sm text-accent-fg">
           &gt;
         </span>
         <input
@@ -261,16 +261,16 @@
     </form>
 
     {#if session.commandError}
-      <p class="flex items-start justify-between gap-3 text-xs text-rose-300" role="alert">
+      <p class="flex items-start justify-between gap-3 text-xs text-danger-fg" role="alert">
         <span class="min-w-0 break-words">{session.commandError}</span>
-        <button type="button" class="shrink-0 text-zinc-500 hover:text-zinc-200" onclick={() => session.dismissError()}>
+        <button type="button" class="shrink-0 text-subtle hover:text-fg" onclick={() => session.dismissError()}>
           Dismiss
         </button>
       </p>
     {:else}
-      <p class="text-xs text-zinc-500" role="status">
+      <p class="text-xs text-subtle" role="status">
         {#if session.pendingCommand}
-          Running <code class="font-mono text-zinc-300">{session.pendingCommand}</code>…
+          Running <code class="font-mono text-fg-soft">{session.pendingCommand}</code>…
         {:else}
           {blocker ?? 'Use ↑ and ↓ to browse previous commands.'}
         {/if}

@@ -205,9 +205,9 @@
 </script>
 
 {#if history.length < 2}
-  <div class="px-4 py-12 text-center text-sm text-zinc-500">
-    <ChartLine class="mx-auto mb-2 size-7 text-zinc-700" />
-    <p class="font-medium text-zinc-300">Not enough data for a trend yet</p>
+  <div class="px-4 py-12 text-center text-sm text-subtle">
+    <ChartLine class="mx-auto mb-2 size-7 text-faint" />
+    <p class="font-medium text-fg-soft">Not enough data for a trend yet</p>
     <p class="mx-auto mt-1 max-w-md">
       Snapshots arrive monthly in game while companies exist. The chart appears with the second one{history.length ===
       1
@@ -249,10 +249,10 @@
               x2={MARGIN.left + innerWidth}
               y1={y(tick)}
               y2={y(tick)}
-              class={tick === 0 ? 'stroke-zinc-600' : 'stroke-zinc-800'}
+              class={tick === 0 ? 'stroke-faint' : 'stroke-line'}
               shape-rendering="crispEdges"
             />
-            <text x={MARGIN.left - 8} y={y(tick)} dy="0.32em" text-anchor="end" class="fill-zinc-500 font-mono text-[11px]">
+            <text x={MARGIN.left - 8} y={y(tick)} dy="0.32em" text-anchor="end" class="fill-subtle font-mono text-[11px]">
               {formatTick(tick)}
             </text>
           {/each}
@@ -262,7 +262,7 @@
               x={xs[index]}
               y={HEIGHT - 8}
               text-anchor={position === 0 ? 'start' : position === xTicks.length - 1 ? 'end' : 'middle'}
-              class="fill-zinc-500 text-[11px]"
+              class="fill-subtle text-[11px]"
             >
               {formatGameDate(history[index].gameDate, withDay)}
             </text>
@@ -274,7 +274,7 @@
               x2={hover.x}
               y1={MARGIN.top}
               y2={MARGIN.top + innerHeight}
-              class="stroke-zinc-500"
+              class="stroke-subtle"
               stroke-dasharray="3 3"
             />
           {/if}
@@ -302,7 +302,7 @@
               y={label.y}
               dy="0.32em"
               opacity={opacity(label.id)}
-              class="fill-zinc-300 font-mono text-[10px]"
+              class="fill-fg-soft font-mono text-[10px]"
             >
               {companyNumber(label.id)}
             </text>
@@ -315,7 +315,7 @@
                 cy={y(row.value)}
                 r="4"
                 fill={companyColour(row.colour).hex}
-                class="stroke-zinc-900"
+                class="stroke-surface"
                 stroke-width="2"
               />
             {/each}
@@ -325,22 +325,22 @@
 
       {#if hover}
         <div
-          class="pointer-events-none absolute top-2 z-10 w-max max-w-[min(18rem,80%)] rounded-lg border border-zinc-700 bg-zinc-950/95 px-3 py-2 text-xs shadow-xl shadow-black/50"
+          class="pointer-events-none absolute top-2 z-10 w-max max-w-[min(18rem,80%)] rounded-lg border border-line-strong bg-canvas/95 px-3 py-2 text-xs shadow-xl shadow-black/50"
           style:left={hover.x <= width / 2 ? `${hover.x + 12}px` : undefined}
           style:right={hover.x > width / 2 ? `${width - hover.x + 12}px` : undefined}
           aria-live="polite"
         >
-          <p class="font-semibold text-zinc-100">{formatGameDate(hover.date)}</p>
-          <p class="mb-1 text-zinc-500">{view.label}</p>
+          <p class="font-semibold text-fg-strong">{formatGameDate(hover.date)}</p>
+          <p class="mb-1 text-subtle">{view.label}</p>
           <ul class="space-y-0.5">
             {#each hover.rows as row (row.id)}
               <li class="flex items-center gap-2">
                 <CompanySwatch colour={row.colour} class="size-2" />
-                <span class="min-w-0 flex-1 truncate text-zinc-300">{companyNumber(row.id)} {row.name}</span>
-                <span class="font-mono text-zinc-100 tabular-nums">{format(row.value)}</span>
+                <span class="min-w-0 flex-1 truncate text-fg-soft">{companyNumber(row.id)} {row.name}</span>
+                <span class="font-mono text-fg-strong tabular-nums">{format(row.value)}</span>
               </li>
             {:else}
-              <li class="text-zinc-500">No visible company</li>
+              <li class="text-subtle">No visible company</li>
             {/each}
           </ul>
         </div>
@@ -354,9 +354,9 @@
           type="button"
           aria-pressed={visible}
           title={visible ? 'Hide from the chart' : 'Show in the chart'}
-          class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors {visible
-            ? 'border-zinc-700 bg-zinc-800/60 text-zinc-200 hover:border-zinc-500'
-            : 'border-zinc-800 text-zinc-600 line-through hover:text-zinc-400'}"
+          class="inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2.5 py-1 text-xs transition-colors {visible
+            ? 'border-line-strong bg-raised/60 text-fg hover:border-line-hover'
+            : 'border-line text-faint line-through hover:text-muted'}"
           onclick={() => toggle(entry.id)}
           onpointerenter={() => (highlighted = entry.id)}
           onpointerleave={() => (highlighted = null)}
@@ -368,18 +368,18 @@
         </button>
       {/each}
       {#if shown.length < series.length}
-        <button type="button" class="px-1 text-xs text-zinc-400 underline underline-offset-2 hover:text-zinc-100" onclick={() => hidden.clear()}>
+        <button type="button" class="px-1 text-xs text-muted underline underline-offset-2 hover:text-fg-strong" onclick={() => hidden.clear()}>
           Show all
         </button>
       {/if}
     </div>
 
     <details class="text-xs">
-      <summary class="w-fit text-zinc-400 hover:text-zinc-100">Show as table</summary>
-      <div class="mt-2 max-h-64 overflow-auto rounded-lg border border-zinc-800">
+      <summary class="w-fit text-muted hover:text-fg-strong">Show as table</summary>
+      <div class="mt-2 max-h-64 overflow-auto rounded-lg border border-line">
         <table class="w-full text-right whitespace-nowrap">
           <caption class="sr-only">{view.label} by game date, newest first</caption>
-          <thead class="sticky top-0 bg-zinc-900 text-zinc-400">
+          <thead class="sticky top-0 bg-surface text-muted">
             <tr>
               <th scope="col" class="px-3 py-1.5 text-left font-medium">Game date</th>
               {#each shown as entry (entry.id)}
@@ -387,13 +387,13 @@
               {/each}
             </tr>
           </thead>
-          <tbody class="divide-y divide-zinc-800/70 font-mono tabular-nums">
+          <tbody class="divide-y divide-line/70 font-mono tabular-nums">
             {#each history.map((snapshot, index) => ({ snapshot, index })).reverse() as row (row.index)}
               <tr>
-                <th scope="row" class="px-3 py-1 text-left font-normal text-zinc-400">{row.snapshot.gameDate}</th>
+                <th scope="row" class="px-3 py-1 text-left font-normal text-muted">{row.snapshot.gameDate}</th>
                 {#each shown as entry (entry.id)}
                   {@const value = entry.values[row.index]}
-                  <td class="px-3 py-1 text-zinc-200">{value === null ? '—' : format(value)}</td>
+                  <td class="px-3 py-1 text-fg">{value === null ? '—' : format(value)}</td>
                 {/each}
               </tr>
             {/each}

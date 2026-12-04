@@ -55,7 +55,7 @@
   {/snippet}
 
   {#if !global}
-    <div class="border-b border-zinc-800 px-4 py-3 sm:px-5">
+    <div class="border-b border-line px-4 py-3 sm:px-5">
       <PillGroup
         label="Kind of activity"
         options={ACTIVITY_FILTERS}
@@ -66,14 +66,14 @@
   {/if}
 
   {#if session.error}
-    <p class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200 sm:px-5" role="alert">
+    <p class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="alert">
       <span>Could not load the activity: {session.error}</span>
       <button type="button" class="underline underline-offset-2" onclick={() => session.load()}>Retry</button>
     </p>
   {/if}
 
   {#if session.entries === null}
-    <p class="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500" role="status">
+    <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
       {#if session.loading}
         <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
         Loading activity…
@@ -82,12 +82,12 @@
       {/if}
     </p>
   {:else if entries.length === 0}
-    <div class="px-4 py-10 text-center text-sm text-zinc-500">
-      <History class="mx-auto mb-2 size-6 text-zinc-700" />
+    <div class="px-4 py-10 text-center text-sm text-subtle">
+      <History class="mx-auto mb-2 size-6 text-faint" />
       {session.filter ? 'Nothing of this kind yet.' : 'Nothing has happened yet.'}
     </div>
   {:else}
-    <ol class="divide-y divide-zinc-800/70">
+    <ol class="divide-y divide-line/70">
       {#each entries as entry (entry.id)}
         {@const view = activityView(entry.action)}
         {@const server = global && entry.serverId ? servers.byId(entry.serverId) : undefined}
@@ -100,15 +100,15 @@
             <span class="sr-only">{view.label}:</span>
           </span>
           <div class="min-w-0 flex-1">
-            <p class="text-sm break-words text-zinc-200">{entry.summary}</p>
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
-              <span class="break-all">by <span class="text-zinc-400">{entry.actor}</span></span>
+            <p class="text-sm break-words text-fg">{entry.summary}</p>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
+              <span class="break-all">by <span class="text-muted">{entry.actor}</span></span>
               {#if server}
-                <a href={serverHref(server.id)} use:link class="badge max-w-48 hover:border-orange-500/50 hover:text-orange-300">
+                <a href={serverHref(server.id)} use:link class="badge max-w-48 hover:border-accent/50 hover:text-accent-fg">
                   <span class="truncate">{server.name}</span>
                 </a>
               {:else if global && entry.serverId && servers.hydrated}
-                <span class="badge !text-zinc-500">Deleted server</span>
+                <span class="badge !text-subtle">Deleted server</span>
               {/if}
               <time class="ml-auto whitespace-nowrap" datetime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
                 {formatRelative(entry.createdAt, now())}
@@ -120,7 +120,7 @@
     </ol>
 
     {#if session.hasMore}
-      <div class="border-t border-zinc-800 px-4 py-2 text-center">
+      <div class="border-t border-line px-4 py-2 text-center">
         <button
           type="button"
           class="btn btn-secondary !px-3 !py-1 text-xs"

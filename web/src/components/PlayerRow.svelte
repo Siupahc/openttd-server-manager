@@ -65,10 +65,10 @@
 <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
   <div class="min-w-0 flex-1 basis-56 space-y-1">
     <div class="flex flex-wrap items-center gap-2">
-      <span class="min-w-0 text-sm font-medium break-all text-zinc-100">{player.name}</span>
+      <span class="min-w-0 text-sm font-medium break-all text-fg-strong">{player.name}</span>
       <CompanyTag companyId={player.companyId} {companies} />
     </div>
-    <p class="font-mono text-xs break-all text-zinc-500">
+    <p class="font-mono text-xs break-all text-subtle">
       #{player.clientId} · {player.hostname || 'address unknown'}{player.joinDate
         ? ` · joined ${player.joinDate}`
         : ''}
@@ -106,7 +106,7 @@
     </form>
     <button
       type="button"
-      class="btn btn-secondary !px-2.5 !py-1 text-xs !text-amber-300"
+      class="btn btn-secondary !px-2.5 !py-1 text-xs !text-warn-fg"
       title={blocker ?? 'Disconnect this player'}
       disabled={blocker !== null}
       onclick={onkick}
@@ -116,7 +116,7 @@
     </button>
     <button
       type="button"
-      class="btn btn-secondary !px-2.5 !py-1 text-xs !text-rose-300"
+      class="btn btn-secondary !px-2.5 !py-1 text-xs !text-danger-fg"
       title={blocker ?? "Ban this player's address"}
       disabled={blocker !== null}
       onclick={onban}

@@ -116,12 +116,12 @@
 <Card title="Schedule" description="Automatic backups">
   <form class="space-y-4 p-4 sm:p-5" novalidate onsubmit={submit}>
     <div class="flex items-center justify-between gap-4">
-      <p id="{id}-enabled" class="text-sm font-medium text-zinc-200">Enabled</p>
+      <p id="{id}-enabled" class="text-sm font-medium text-fg">Enabled</p>
       <Switch labelledby="{id}-enabled" checked={form.enabled} disabled={busy} onchange={(enabled) => edit({ enabled })} />
     </div>
 
     <div class="space-y-2">
-      <p class="text-sm font-medium text-zinc-300">Interval</p>
+      <p class="text-sm font-medium text-fg-soft">Interval</p>
       <PillGroup label="Backup interval" options={PRESETS} value={preset} onselect={selectPreset} />
       {#if preset === 'custom'}
         <div class="flex items-center gap-2">
@@ -139,16 +139,16 @@
             value={form.intervalMinutes}
             oninput={(event) => edit({ intervalMinutes: numberOf(event.currentTarget) })}
           />
-          <span class="text-sm text-zinc-400">minutes</span>
+          <span class="text-sm text-muted">minutes</span>
         </div>
       {/if}
-      <p id="{id}-interval-help" class="text-xs {intervalError ? 'text-rose-300' : 'text-zinc-500'}">
+      <p id="{id}-interval-help" class="text-xs {intervalError ? 'text-danger-fg' : 'text-subtle'}">
         {intervalError ?? `Every ${formatDuration((form.intervalMinutes ?? 0) * 60)}`}
       </p>
     </div>
 
     <div>
-      <label for="{id}-keep" class="mb-1 block text-sm font-medium text-zinc-300">Backups to keep</label>
+      <label for="{id}-keep" class="mb-1 block text-sm font-medium text-fg-soft">Backups to keep</label>
       <input
         id="{id}-keep"
         type="number"
@@ -162,12 +162,12 @@
         value={form.keepCount}
         oninput={(event) => edit({ keepCount: numberOf(event.currentTarget) })}
       />
-      <p id="{id}-keep-help" class="mt-1 text-xs {keepError ? 'text-rose-300' : 'text-zinc-500'}">
+      <p id="{id}-keep-help" class="mt-1 text-xs {keepError ? 'text-danger-fg' : 'text-subtle'}">
         {keepError ?? 'Older archives are removed.'}
       </p>
     </div>
 
-    <label class="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+    <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
       <input
         type="checkbox"
         class="checkbox"
@@ -178,10 +178,10 @@
       Include autosaves
     </label>
 
-    <p class="text-xs text-zinc-500">
+    <p class="text-xs text-subtle">
       Last run:
       {#if schedule.lastRunAt}
-        <time datetime={schedule.lastRunAt} class="text-zinc-300">{formatDateTime(schedule.lastRunAt)}</time>
+        <time datetime={schedule.lastRunAt} class="text-fg-soft">{formatDateTime(schedule.lastRunAt)}</time>
         ({formatRelative(schedule.lastRunAt, now())})
       {:else}
         never

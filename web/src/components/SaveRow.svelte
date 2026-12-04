@@ -115,7 +115,7 @@
               if (event.key === 'Escape') void stopRename();
             }}
           />
-          <span class="font-mono text-sm text-zinc-500">{extension}</span>
+          <span class="font-mono text-sm text-subtle">{extension}</span>
           <button type="submit" class="btn btn-primary !px-2.5 !py-1 text-xs" disabled={busy !== null || invalid !== undefined}>
             {#if busy === 'rename'}
               <LoaderCircle class="size-3.5 animate-spin" />
@@ -126,21 +126,21 @@
             Cancel
           </button>
         </div>
-        <p id="{id}-help" class="text-xs break-words text-rose-300" role="alert">{failure ?? invalid ?? ''}</p>
+        <p id="{id}-help" class="text-xs break-words text-danger-fg" role="alert">{failure ?? invalid ?? ''}</p>
       </form>
     {:else}
       <div class="flex flex-wrap items-center gap-2">
-        <span class="min-w-0 font-mono text-sm break-all text-zinc-100">{file.name}</span>
+        <span class="min-w-0 font-mono text-sm break-all text-fg-strong">{file.name}</span>
         <span class="badge {kind.classes}">{kind.label}</span>
         {#if startup}
-          <span class="badge !border-orange-500/40 !bg-orange-500/15 !text-orange-300">
+          <span class="badge !border-accent/40 !bg-accent/15 !text-accent-fg">
             <Flag class="size-3" />
             Startup
           </span>
         {/if}
       </div>
     {/if}
-    <p class="text-xs text-zinc-500">
+    <p class="text-xs text-subtle">
       <span class="font-mono tabular-nums">{formatBytes(file.sizeBytes)}</span>
       · <time datetime={file.modifiedAt}>{formatDateTime(file.modifiedAt)}</time>
     </p>
@@ -149,7 +149,7 @@
   <div class="flex flex-wrap items-center gap-1.5">
     <button
       type="button"
-      class="btn btn-secondary !px-2.5 !py-1 text-xs {startup ? '!text-orange-300' : ''}"
+      class="btn btn-secondary !px-2.5 !py-1 text-xs {startup ? '!text-accent-fg' : ''}"
       title={startup ? 'Start with a new map instead' : 'Load this file when the server starts'}
       disabled={busy !== null}
       onclick={toggleStartup}
@@ -195,7 +195,7 @@
     </button>
     <button
       type="button"
-      class="btn btn-secondary !px-2 !py-1.5 !text-rose-300"
+      class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
       aria-label="Delete {file.name}"
       title="Delete"
       disabled={busy !== null}

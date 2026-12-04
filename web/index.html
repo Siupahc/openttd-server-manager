@@ -1,12 +1,26 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="dark" data-theme="signal">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#09090b" />
+    <meta name="theme-color" content="#0c0d0f" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <title>OpenTTD Server Manager</title>
+    <script>
+      // Apply the stored theme before first paint (see src/lib/theme.svelte.ts).
+      try {
+        var theme = localStorage.getItem('ottd.theme');
+        if (theme === 'signal' || theme === 'pixel') {
+          document.documentElement.dataset.theme = theme;
+          if (theme === 'pixel') {
+            document.querySelector('meta[name="theme-color"]').setAttribute('content', '#17120e');
+          }
+        }
+      } catch (e) {
+        // Storage may be unavailable; keep the default theme.
+      }
+    </script>
   </head>
   <body>
     <div id="app"></div>

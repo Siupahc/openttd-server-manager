@@ -28,16 +28,16 @@
 
 <button
   type="button"
-  class="badge font-mono hover:border-zinc-500 hover:text-zinc-100"
+  class="badge font-mono hover:border-line-hover hover:text-fg-strong"
   title="Copy {address}"
   aria-label="Game port {port}, copy server address"
   onclick={copy}
 >
   :{port}
   {#if copied}
-    <Check class="size-3 text-emerald-400" />
+    <Check class="size-3 text-ok-fg" />
   {:else}
-    <Copy class="size-3 text-zinc-500" />
+    <Copy class="size-3 text-subtle" />
   {/if}
 </button>
 <span class="sr-only" role="status">{copied ? 'Address copied' : ''}</span>

@@ -242,7 +242,7 @@
 </script>
 
 <form class="mx-auto max-w-3xl space-y-6" novalidate onsubmit={submit}>
-  <a href="/" use:link class="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-100">
+  <a href="/" use:link class="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg-strong">
     <ArrowLeft class="size-4" />
     Dashboard
   </a>
@@ -306,7 +306,7 @@
             {/if}
           </select>
         </FormField>
-        <a href="/system" use:link class="text-xs text-orange-300 underline underline-offset-2">
+        <a href="/system" use:link class="text-xs text-accent-fg underline underline-offset-2">
           Install more versions
         </a>
       </div>
@@ -568,10 +568,10 @@
               aria-pressed={borderMode === 'manual' ? isWater : undefined}
               class="flex items-center justify-between rounded-md border px-3 py-2 text-xs transition-colors {borderMode ===
               'random'
-                ? 'cursor-not-allowed border-zinc-800 bg-zinc-900/50 text-zinc-500'
+                ? 'cursor-not-allowed border-line bg-surface/50 text-subtle'
                 : isWater
-                  ? 'border-sky-500/40 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20'
-                  : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'}"
+                  ? 'border-info/40 bg-info/10 text-info-fg hover:bg-info/20'
+                  : 'border-ok/40 bg-ok/10 text-ok-fg hover:bg-ok/20'}"
             >
               <span class="font-medium">{edge.label}</span>
               <span class="font-mono text-[11px] uppercase">
@@ -597,8 +597,8 @@
       <label class="flex cursor-pointer items-start gap-3 text-sm">
         <input type="checkbox" class="checkbox mt-0.5" bind:checked={loadLatestAutosave} />
         <span>
-          <span class="block font-medium text-zinc-200">Always resume latest autosave on start</span>
-          <span class="block text-xs text-zinc-500">
+          <span class="block font-medium text-fg">Always resume latest autosave on start</span>
+          <span class="block text-xs text-subtle">
             Resumes the newest autosave (including the save taken on stop/shutdown), or generates a new map when none exists yet.
           </span>
         </span>
@@ -606,15 +606,15 @@
       <label class="flex cursor-pointer items-start gap-3 text-sm">
         <input type="checkbox" class="checkbox mt-0.5" bind:checked={autoStart} />
         <span>
-          <span class="block font-medium text-zinc-200">Auto-start when the manager boots</span>
-          <span class="block text-xs text-zinc-500">The server is launched together with the container.</span>
+          <span class="block font-medium text-fg">Auto-start when the manager boots</span>
+          <span class="block text-xs text-subtle">The server is launched together with the container.</span>
         </span>
       </label>
       <label class="flex cursor-pointer items-start gap-3 text-sm">
         <input type="checkbox" class="checkbox mt-0.5" bind:checked={autoRestart} />
         <span>
-          <span class="block font-medium text-zinc-200">Auto-restart on crash</span>
-          <span class="block text-xs text-zinc-500">Brings the server back after an unexpected exit.</span>
+          <span class="block font-medium text-fg">Auto-restart on crash</span>
+          <span class="block text-xs text-subtle">Brings the server back after an unexpected exit.</span>
         </span>
       </label>
     </div>

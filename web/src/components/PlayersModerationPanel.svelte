@@ -72,17 +72,17 @@
     description="{server.runtime.playerCount} of {server.config.maxClients || '—'} slots in use"
   >
     {#if blocker && players.length > 0}
-      <p class="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200 sm:px-5" role="status">
+      <p class="border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="status">
         {blocker}
       </p>
     {/if}
     {#if players.length === 0}
-      <div class="px-4 py-12 text-center text-sm text-zinc-500">
-        <Users class="mx-auto mb-2 size-6 text-zinc-700" />
+      <div class="px-4 py-12 text-center text-sm text-subtle">
+        <Users class="mx-auto mb-2 size-6 text-faint" />
         {server.runtime.state === 'running' ? 'No players connected' : (blocker ?? 'No players connected')}
       </div>
     {:else}
-      <ul class="divide-y divide-zinc-800/70">
+      <ul class="divide-y divide-line/70">
         {#each players as player (player.clientId)}
           <PlayerRow
             {server}
@@ -116,16 +116,16 @@
     {:else}
       <p>
         Address
-        <code class="font-mono break-all text-zinc-200">{target?.hostname || player.hostname || 'unknown'}</code>
+        <code class="font-mono break-all text-fg">{target?.hostname || player.hostname || 'unknown'}</code>
         is banned, and everyone connected from it is disconnected.
       </p>
-      <p class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-200">
+      <p class="rounded-lg border border-warn/30 bg-warn/10 p-3 text-warn-fg">
         The ban <strong>persists across restarts</strong> until you remove it from the ban list.
       </p>
     {/if}
     <div>
-      <label for="{id}-reason" class="mb-1 block font-medium text-zinc-300">
-        Reason <span class="font-normal text-zinc-500">(optional)</span>
+      <label for="{id}-reason" class="mb-1 block font-medium text-fg-soft">
+        Reason <span class="font-normal text-subtle">(optional)</span>
       </label>
       <input
         id="{id}-reason"
@@ -142,14 +142,14 @@
           void confirm();
         }}
       />
-      <p id="{id}-reason-help" class="mt-1 text-xs {reasonError ? 'text-rose-300' : 'text-zinc-500'}">
+      <p id="{id}-reason-help" class="mt-1 text-xs {reasonError ? 'text-danger-fg' : 'text-subtle'}">
         {reasonError ?? 'Shown to the player.'}
       </p>
     </div>
     {#if !busy && !target}
-      <p class="text-rose-300" role="alert">This player is no longer connected.</p>
+      <p class="text-danger-fg" role="alert">This player is no longer connected.</p>
     {:else if !busy && blocker}
-      <p class="text-rose-300" role="alert">{blocker}</p>
+      <p class="text-danger-fg" role="alert">{blocker}</p>
     {/if}
   </ConfirmModal>
 {/if}

@@ -4,6 +4,7 @@
   import Blocks from '@lucide/svelte/icons/blocks';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import LogOut from '@lucide/svelte/icons/log-out';
+  import Palette from '@lucide/svelte/icons/palette';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
   import Plus from '@lucide/svelte/icons/plus';
@@ -15,10 +16,11 @@
   import { link, router, serverHref, type RouteName } from '../lib/router.svelte';
   import { serverStateView } from '../lib/server-meta';
   import { servers } from '../lib/servers.svelte';
-  import type { Tone } from '../lib/status';
   import { system } from '../lib/system.svelte';
+  import { theme } from '../lib/theme.svelte';
   import { ws } from '../lib/ws.svelte';
   import BrandMark from './BrandMark.svelte';
+  import StatusLamp from './StatusLamp.svelte';
 
   interface Props {
     /** Whether the off-canvas drawer is shown on small screens. */
@@ -38,13 +40,10 @@
     { href: '/system', route: 'system', label: 'System', icon: Activity },
   ];
 
-  const dotClasses: Record<Tone, string> = {
-    ok: 'bg-emerald-400',
-    info: 'animate-pulse bg-sky-400 motion-reduce:animate-none',
-    warn: 'bg-amber-400',
-    danger: 'bg-rose-500',
-    neutral: 'bg-zinc-600',
-  };
+  /** The current page in the navigation and the server list. */
+  const ACTIVE =
+    'border-accent/25 bg-accent/10 text-accent-fg signal:border-transparent signal:bg-transparent signal:bg-linear-to-r signal:from-accent/20 signal:to-transparent signal:text-fg-strong pixel:border-2 pixel:border-black pixel:bg-accent pixel:text-on-accent pixel:shadow-[inset_2px_2px_0_var(--accent-bevel-hi),inset_-2px_-2px_0_var(--accent-bevel-lo)]';
+  const IDLE = 'border-transparent text-muted hover:bg-raised/70 hover:text-fg-strong';
 
   const activeServer = $derived(
     router.route.name === 'server-detail' ? router.route.params.id : null,
@@ -65,19 +64,20 @@
 
 <aside
   id="sidebar"
-  class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-zinc-800 bg-zinc-900 transition-[translate,width,visibility] duration-200 motion-reduce:transition-none lg:visible lg:translate-x-0 {open
+  class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-[translate,width,visibility] duration-200 motion-reduce:transition-none lg:visible lg:translate-x-0 {open
     ? 'translate-x-0'
     : 'invisible -translate-x-full'} {collapsed ? 'lg:w-16' : ''}"
 >
-  <div class="flex h-16 shrink-0 items-center gap-3 border-b border-zinc-800 px-4 {centerWhenCollapsed}">
+  <span class="pointer-events-none absolute inset-y-0 left-0 hidden w-1 bg-accent signal:block" aria-hidden="true"></span>
+  <div class="flex h-16 shrink-0 items-center gap-3 border-b border-line px-4 {centerWhenCollapsed}">
     <BrandMark class="size-8 shrink-0" />
     <div class="min-w-0 flex-1 leading-tight {hideWhenCollapsed}">
-      <div class="truncate text-sm font-semibold text-zinc-50">OpenTTD Manager</div>
-      <div class="truncate text-xs text-zinc-500">Server control panel</div>
+      <div class="title truncate text-sm font-semibold text-fg-strong signal:text-lg signal:font-extrabold pixel:text-base">OpenTTD Manager</div>
+      <div class="truncate text-xs text-subtle">Server control panel</div>
     </div>
     <button
       type="button"
-      class="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 lg:hidden"
+      class="rounded-md p-1 text-muted hover:bg-raised hover:text-fg-strong lg:hidden"
       aria-label="Close navigation"
       onclick={onclose}
     >
@@ -97,9 +97,9 @@
             title={collapsed ? item.label : undefined}
             aria-label={item.label}
             aria-current={active ? 'page' : undefined}
-            class="flex items-center gap-3 rounded-lg border px-3 py-2 text-sm font-medium transition-colors {centerWhenCollapsed} {active
-              ? 'border-orange-500/25 bg-orange-500/10 text-orange-300'
-              : 'border-transparent text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100'}"
+            class="flex items-center gap-3 rounded-lg border px-3 py-2 text-sm font-medium transition-colors signal:font-label signal:text-base signal:font-semibold signal:tracking-wider signal:uppercase pixel:font-display pixel:text-base {centerWhenCollapsed} {active
+              ? ACTIVE
+              : IDLE}"
           >
             <item.icon class="size-4.5 shrink-0" />
             <span class={hideWhenCollapsed}>{item.label}</span>
@@ -110,15 +110,15 @@
 
     <div class={hideWhenCollapsed}>
       <div class="mb-1 flex items-center justify-between gap-2 pr-1 pl-3">
-        <p class="text-[11px] font-semibold tracking-wider text-zinc-600 uppercase">Servers</p>
+        <p class="label text-faint">Servers</p>
         <a
           href="/servers/new"
           use:link
           onclick={onclose}
-          class="rounded-md p-1 hover:bg-zinc-800 hover:text-zinc-100 {router.route.name ===
+          class="rounded-md p-1 hover:bg-raised hover:text-fg-strong {router.route.name ===
           'server-create'
-            ? 'text-orange-300'
-            : 'text-zinc-500'}"
+            ? 'text-accent-fg'
+            : 'text-subtle'}"
           title="Create Server"
           aria-label="Create Server"
         >
@@ -126,7 +126,7 @@
         </a>
       </div>
       {#if servers.totalCount === 0}
-        <p class="px-3 py-1 text-xs text-zinc-600">
+        <p class="px-3 py-1 text-xs text-faint">
           {servers.hydrated ? 'No servers yet' : 'Loading…'}
         </p>
       {:else}
@@ -142,14 +142,16 @@
                 title="{server.name} · {view.label}"
                 aria-current={active ? 'page' : undefined}
                 class="flex items-center gap-3 rounded-lg border px-3 py-1.5 text-sm transition-colors {active
-                  ? 'border-orange-500/25 bg-orange-500/10 text-orange-300'
-                  : 'border-transparent text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100'}"
+                  ? ACTIVE
+                  : IDLE}"
               >
-                <span class="mx-1.25 size-2 shrink-0 rounded-full {dotClasses[view.tone]}"></span>
+                <span class="flex w-4.5 shrink-0 justify-center">
+                  <StatusLamp tone={view.tone} pulse={view.pulse && view.tone !== 'ok'} />
+                </span>
                 <span class="min-w-0 flex-1 truncate">{server.name}</span>
                 <span class="sr-only">{view.label}</span>
                 {#if server.runtime.playerCount > 0}
-                  <span class="font-mono text-xs text-zinc-500" title="Connected players">
+                  <span class="font-mono text-xs text-subtle" title="Connected players">
                     {server.runtime.playerCount}
                   </span>
                 {/if}
@@ -161,18 +163,18 @@
     </div>
   </nav>
 
-  <div class="space-y-2 border-t border-zinc-800 p-3">
+  <div class="space-y-2 border-t border-line p-3">
     <div class="flex items-center gap-2 {collapsed ? 'lg:justify-center' : ''}">
-      <UserRound class="ml-1 size-4.5 shrink-0 text-zinc-500 {hideWhenCollapsed}" />
+      <UserRound class="ml-1 size-4.5 shrink-0 text-subtle {hideWhenCollapsed}" />
       <span
-        class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-200 {hideWhenCollapsed}"
+        class="min-w-0 flex-1 truncate text-sm font-medium text-fg {hideWhenCollapsed}"
         title="Signed in as {auth.user?.username}"
       >
         {auth.user?.username}
       </span>
       <button
         type="button"
-        class="flex items-center gap-1.5 rounded-md p-1.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+        class="flex items-center gap-1.5 rounded-md p-1.5 text-xs text-muted hover:bg-raised hover:text-fg-strong"
         title="Log out {auth.user?.username}"
         aria-label="Log out"
         onclick={() => auth.logout()}
@@ -182,13 +184,22 @@
       </button>
     </div>
     <div class="flex items-center justify-between gap-2 {centerWhenCollapsed}">
-      <div class="min-w-0 px-1 text-xs text-zinc-500 {hideWhenCollapsed}">
+      <div class="min-w-0 px-1 text-xs text-subtle {hideWhenCollapsed}">
         Backend
-        <span class="ml-1 font-mono text-zinc-300">{version ? formatVersion(version) : '—'}</span>
+        <span class="ml-1 font-mono text-fg-soft">{version ? formatVersion(version) : '—'}</span>
       </div>
       <button
         type="button"
-        class="hidden rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-100 lg:block"
+        class="ml-auto rounded-md p-1.5 text-subtle hover:bg-raised hover:text-fg-strong {hideWhenCollapsed}"
+        title="Theme: {theme.option.label} (click to switch)"
+        aria-label="Switch theme, current theme {theme.option.label}"
+        onclick={() => theme.cycle()}
+      >
+        <Palette class="size-4.5" />
+      </button>
+      <button
+        type="button"
+        class="hidden rounded-md p-1.5 text-subtle hover:bg-raised hover:text-fg-strong lg:block"
         aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         onclick={ontogglecollapse}

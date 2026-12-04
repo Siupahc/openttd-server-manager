@@ -35,20 +35,20 @@
 {#if update?.updateAvailable && update.latestVersion !== dismissed}
   <div
     role="status"
-    class="mb-4 flex items-start gap-3 rounded-xl border border-orange-500/30 bg-linear-to-r from-orange-500/10 to-amber-500/10 p-3 text-sm text-orange-100 sm:mb-6"
+    class="mb-4 flex items-start gap-3 rounded-xl border border-accent/30 bg-linear-to-r from-accent/10 to-warn/10 p-3 text-sm text-accent-fg sm:mb-6"
   >
-    <CircleArrowUp class="mt-0.5 size-4.5 shrink-0 text-orange-300" />
+    <CircleArrowUp class="mt-0.5 size-4.5 shrink-0 text-accent-fg" />
     <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
       <p class="min-w-0 break-words">
         New version available: <strong class="font-mono">{formatVersion(update.latestVersion)}</strong>
-        <span class="text-zinc-400">(current: <span class="font-mono">{formatVersion(update.currentVersion)}</span>)</span>
+        <span class="text-muted">(current: <span class="font-mono">{formatVersion(update.currentVersion)}</span>)</span>
       </p>
       {#if releaseUrl}
         <a
           href={releaseUrl}
           target="_blank"
           rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 text-sky-300 underline underline-offset-2"
+          class="inline-flex items-center gap-1 text-info-fg underline underline-offset-2"
         >
           GitHub release
           <ExternalLink class="size-3.5" />
@@ -58,7 +58,7 @@
     </div>
     <button
       type="button"
-      class="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+      class="rounded-md p-1 text-muted hover:bg-raised hover:text-fg-strong"
       aria-label="Dismiss the update notice"
       title="Dismiss"
       onclick={() => dismiss(update.latestVersion)}
