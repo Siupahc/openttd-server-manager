@@ -5,6 +5,8 @@
   import type { ServerView } from '../lib/api';
   import { link, serverHref } from '../lib/router.svelte';
   import { gameTypeLabel, isActive, mapLabel } from '../lib/server-meta';
+  import { theme } from '../lib/theme.svelte';
+  import CapacityCells from './CapacityCells.svelte';
   import LifecycleControls from './LifecycleControls.svelte';
   import PortBadge from './PortBadge.svelte';
   import ServerStatePill from './ServerStatePill.svelte';
@@ -13,17 +15,26 @@
 
   const href = $derived(serverHref(server.id));
   const companyCount = $derived(isActive(server.runtime.state) ? server.runtime.companies.length : 0);
+  const landscape = $derived(server.runtime.landscape || server.config.landscape || 'temperate');
 </script>
 
-<article class="flex min-w-0 flex-col rounded-xl border border-zinc-800 bg-zinc-900/60">
+<article class="surface flex min-w-0 flex-col overflow-hidden">
+  {#if theme.current === 'pixel'}
+    <div class="terrain" data-landscape={landscape} aria-hidden="true">
+      <span class="terrain-rails"></span>
+      {#if server.runtime.state === 'running'}
+        <span class="terrain-train"><i></i><i></i><i></i><i></i></span>
+      {/if}
+    </div>
+  {/if}
   <div class="flex-1 space-y-3 p-4">
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <h3 class="truncate text-base font-semibold text-zinc-50">
-          <a {href} use:link class="hover:text-orange-300" title={server.name}>{server.name}</a>
+        <h3 class="truncate text-base font-semibold text-fg-strong signal:text-[1.0625rem] pixel:font-display pixel:text-lg">
+          <a {href} use:link class="hover:text-accent-fg" title={server.name}>{server.name}</a>
         </h3>
         {#if server.description}
-          <p class="line-clamp-2 text-sm break-words text-zinc-500">{server.description}</p>
+          <p class="line-clamp-2 text-sm break-words text-subtle">{server.description}</p>
         {/if}
       </div>
       <ServerStatePill state={server.runtime.state} />
@@ -47,21 +58,22 @@
     </div>
 
     <dl class="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-sm">
-      <dt class="order-1 text-xs text-zinc-500">Players</dt>
-      <dt class="order-2 text-xs text-zinc-500">Game date</dt>
-      <dt class="order-3 text-xs text-zinc-500">Map</dt>
-      <dd class="order-4 font-mono text-zinc-200 tabular-nums">
+      <dt class="label order-1 text-subtle">Players</dt>
+      <dt class="label order-2 text-subtle">Game date</dt>
+      <dt class="label order-3 text-subtle">Map</dt>
+      <dd class="order-4 font-mono text-fg tabular-nums">
         {server.runtime.playerCount} / {server.config.maxClients || '—'}
+        <CapacityCells used={server.runtime.playerCount} total={server.config.maxClients} />
       </dd>
-      <dd class="order-5 font-mono whitespace-nowrap text-zinc-200 tabular-nums">
+      <dd class="order-5 font-mono whitespace-nowrap text-fg tabular-nums">
         {server.runtime.gameDate || '—'}
       </dd>
-      <dd class="order-6 truncate text-zinc-200" title={mapLabel(server)}>{mapLabel(server)}</dd>
+      <dd class="order-6 truncate text-fg" title={mapLabel(server)}>{mapLabel(server)}</dd>
     </dl>
 
     {#if server.runtime.lastError}
       <p
-        class="line-clamp-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 font-mono text-xs break-all text-rose-200"
+        class="hazard tone-danger line-clamp-2 rounded-lg border px-3 py-2 font-mono text-xs break-all"
         title={server.runtime.lastError}
       >
         {server.runtime.lastError}
@@ -69,7 +81,7 @@
     {/if}
   </div>
 
-  <div class="flex flex-wrap items-center gap-2 border-t border-zinc-800 px-4 py-3">
+  <div class="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 pixel:border-t-2 pixel:border-black">
     <LifecycleControls {server} />
     <a {href} use:link class="btn btn-secondary ml-auto">
       <SquareTerminal class="size-4" />

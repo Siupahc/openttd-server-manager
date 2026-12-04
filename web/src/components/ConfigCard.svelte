@@ -36,15 +36,15 @@
 </script>
 
 <Card title="Configuration" description="Read-only overview">
-  <dl class="divide-y divide-zinc-800/70">
+  <dl class="divide-y divide-line/70">
     {#each rows as row (row.label)}
       <div class="flex items-baseline justify-between gap-4 px-4 py-2 text-sm sm:px-5">
-        <dt class="shrink-0 text-zinc-500">{row.label}</dt>
-        <dd class="min-w-0 text-right break-words text-zinc-200">{row.value}</dd>
+        <dt class="shrink-0 text-subtle">{row.label}</dt>
+        <dd class="min-w-0 text-right break-words text-fg">{row.value}</dd>
       </div>
     {/each}
   </dl>
-  <p class="border-t border-zinc-800 px-4 py-3 text-xs text-zinc-500 sm:px-5">
+  <p class="border-t border-line px-4 py-3 text-xs text-subtle sm:px-5">
     Change these in the Settings and Savegames tabs.
   </p>
 </Card>

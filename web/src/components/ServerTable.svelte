@@ -1,0 +1,85 @@
+<script lang="ts">
+  import SquareTerminal from '@lucide/svelte/icons/square-terminal';
+  import type { ServerView } from '../lib/api';
+  import { capitalize } from '../lib/format';
+  import { link, serverHref } from '../lib/router.svelte';
+  import { gameTypeLabel, mapLabel, serverStateView } from '../lib/server-meta';
+  import CapacityCells from './CapacityCells.svelte';
+  import LifecycleControls from './LifecycleControls.svelte';
+  import PortBadge from './PortBadge.svelte';
+  import ServerStatePill from './ServerStatePill.svelte';
+  import StatusLamp from './StatusLamp.svelte';
+
+  /** The dashboard's list view: one row per server. */
+  let { servers }: { servers: readonly ServerView[] } = $props();
+</script>
+
+<div class="surface overflow-x-auto">
+  <table class="w-full border-collapse text-sm">
+    <thead>
+      <tr class="border-b border-line bg-canvas/40 text-left text-subtle">
+        <th class="w-10 px-3 py-2.5"><span class="sr-only">Signal</span></th>
+        <th class="label px-3 py-2.5">Server</th>
+        <th class="label px-3 py-2.5">Port</th>
+        <th class="label px-3 py-2.5">Map</th>
+        <th class="label px-3 py-2.5">Players</th>
+        <th class="label px-3 py-2.5">Game date</th>
+        <th class="label px-3 py-2.5">Status</th>
+        <th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-line">
+      {#each servers as server (server.id)}
+        {@const view = serverStateView(server.runtime.state)}
+        {@const href = serverHref(server.id)}
+        <tr
+          class="align-middle {server.runtime.lastError
+            ? 'bg-danger/5 shadow-[inset_3px_0_0_var(--color-danger)]'
+            : 'hover:bg-raised/40'}"
+        >
+          <td class="px-3 py-3 text-center">
+            <StatusLamp tone={view.tone} pulse={view.pulse && view.tone !== 'ok'} />
+          </td>
+          <td class="max-w-72 min-w-48 px-3 py-3">
+            <a
+              {href}
+              use:link
+              class="block truncate font-semibold text-fg-strong hover:text-accent-fg signal:text-[0.9375rem] pixel:font-display pixel:text-base"
+              title={server.name}
+            >
+              {server.name}
+            </a>
+            <p class="truncate text-xs text-subtle" title={server.description || undefined}>
+              {capitalize(gameTypeLabel(server.config.serverGameType))}{server.config.hasServerPassword
+                ? ' · Password'
+                : ''}{server.description ? ` · ${server.description}` : ''}
+            </p>
+            {#if server.runtime.lastError}
+              <p class="mt-1 line-clamp-2 font-mono text-xs break-all text-danger-fg" title={server.runtime.lastError}>
+                {server.runtime.lastError}
+              </p>
+            {/if}
+          </td>
+          <td class="px-3 py-3"><PortBadge port={server.gamePort} /></td>
+          <td class="px-3 py-3 font-mono text-xs whitespace-nowrap text-fg-soft">{mapLabel(server)}</td>
+          <td class="px-3 py-3 font-mono text-xs whitespace-nowrap text-fg tabular-nums">
+            {server.runtime.playerCount} / {server.config.maxClients || '—'}
+            <CapacityCells used={server.runtime.playerCount} total={server.config.maxClients} />
+          </td>
+          <td class="px-3 py-3 font-mono text-xs whitespace-nowrap text-fg-soft tabular-nums">
+            {server.runtime.gameDate || '—'}
+          </td>
+          <td class="px-3 py-3"><ServerStatePill state={server.runtime.state} /></td>
+          <td class="px-3 py-3">
+            <div class="flex items-center justify-end gap-2">
+              <LifecycleControls {server} />
+              <a {href} use:link class="btn btn-secondary !px-2" title="Open console" aria-label="Open {server.name}">
+                <SquareTerminal class="size-4" />
+              </a>
+            </div>
+          </td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+</div>

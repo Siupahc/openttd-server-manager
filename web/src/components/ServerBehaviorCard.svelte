@@ -85,7 +85,7 @@
 <Card title="Server behavior" description="How the manager treats this server">
   <form class="space-y-4 p-4 sm:p-5" novalidate onsubmit={save}>
     <div>
-      <label for="{id}-description" class="mb-1 block text-sm font-medium text-zinc-300">Description</label>
+      <label for="{id}-description" class="mb-1 block text-sm font-medium text-fg-soft">Description</label>
       <textarea
         id="{id}-description"
         class="input resize-y"
@@ -95,7 +95,7 @@
         disabled={saving}
         bind:value={() => description, (next: string) => (draft.description = next)}
       ></textarea>
-      <p id="{id}-description-help" class="mt-1 text-xs {tooLong ? 'text-rose-300' : 'text-zinc-500'}">
+      <p id="{id}-description-help" class="mt-1 text-xs {tooLong ? 'text-danger-fg' : 'text-subtle'}">
         Only shown in this control panel. {descriptionBytes} / {DESCRIPTION_BYTES} bytes.
       </p>
     </div>
@@ -103,8 +103,8 @@
     {#each TOGGLES as toggle (toggle.key)}
       <div class="flex items-start justify-between gap-4">
         <div class="min-w-0 text-sm">
-          <p id="{id}-{toggle.key}" class="font-medium text-zinc-200">{toggle.label}</p>
-          <p id="{id}-{toggle.key}-help" class="text-xs text-zinc-500">{toggle.hint}</p>
+          <p id="{id}-{toggle.key}" class="font-medium text-fg">{toggle.label}</p>
+          <p id="{id}-{toggle.key}-help" class="text-xs text-subtle">{toggle.hint}</p>
         </div>
         <Switch
           labelledby="{id}-{toggle.key}"
@@ -121,7 +121,7 @@
     {/if}
 
     {#if dirty}
-      <div class="flex flex-wrap justify-end gap-2 border-t border-zinc-800 pt-3">
+      <div class="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
         <button type="button" class="btn btn-secondary" disabled={saving} onclick={discard}>Discard</button>
         <button type="submit" class="btn btn-primary" disabled={saving || tooLong}>
           {#if saving}

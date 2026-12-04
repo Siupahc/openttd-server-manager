@@ -81,7 +81,7 @@
         </button>
       </div>
     {:else}
-      <p class="flex items-center gap-2 text-sm text-zinc-400" role="status">
+      <p class="flex items-center gap-2 text-sm text-muted" role="status">
         <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
         Connecting to the manager…
       </p>

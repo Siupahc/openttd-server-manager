@@ -13,9 +13,9 @@
   }
 
   const BADGE_CLASSES: Record<NonNullable<Tab['badgeTone']>, string> = {
-    warn: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
-    new: 'border-orange-400/60 bg-orange-500/25 text-orange-200',
-    neutral: 'border-zinc-700 bg-zinc-800 text-zinc-300',
+    warn: 'border-warn/40 bg-warn/15 text-warn-fg',
+    new: 'border-accent-hi/60 bg-accent/25 text-accent-fg',
+    neutral: 'border-line-strong bg-raised text-fg-soft',
   };
 
   interface Props {
@@ -62,7 +62,7 @@
   bind:this={list}
   role="tablist"
   aria-label={label}
-  class="flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-zinc-800)]"
+  class="flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-line)]"
 >
   {#each tabs as tab, index (tab.value)}
     {@const selected = tab.value === value}
@@ -73,9 +73,7 @@
       aria-selected={selected}
       aria-controls="{idPrefix}-panel-{tab.value}"
       tabindex={selected ? 0 : -1}
-      class="inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 sm:px-4 text-sm font-medium transition-colors focus-visible:-outline-offset-2 {selected
-        ? 'border-orange-400 text-zinc-50'
-        : 'border-transparent text-zinc-400 hover:border-zinc-700 hover:text-zinc-100'}"
+      class="tab"
       onclick={() => onselect(tab.value)}
       onkeydown={(event) => navigate(event, index)}
     >
@@ -83,7 +81,7 @@
       {tab.label}
       {#if tab.badge}
         <span
-          class="rounded-full border px-1.5 font-mono text-xs tabular-nums {BADGE_CLASSES[
+          class="rounded-pill border px-1.5 font-mono text-xs tabular-nums {BADGE_CLASSES[
             tab.badgeTone ?? 'warn'
           ]}"
           title={tab.badgeLabel}

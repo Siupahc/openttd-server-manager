@@ -45,33 +45,33 @@
 
 <div
   class="grid gap-x-6 gap-y-2 border-l-2 px-4 py-3 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] {dirty
-    ? 'border-l-orange-400 bg-orange-500/5'
+    ? 'border-l-accent-hi bg-accent/5'
     : 'border-l-transparent'}"
 >
   <div class="min-w-0 space-y-1">
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <label id="{id}-label" for={id} class="text-sm font-medium text-zinc-100">{def.label}</label>
+      <label id="{id}-label" for={id} class="text-sm font-medium text-fg-strong">{def.label}</label>
       <span class="badge {mode.classes}" title={mode.description}>{mode.label}</span>
       {#if pendingRestart}
-        <span class="badge !rounded-full !border-amber-400/50 !bg-amber-500/20 !text-amber-200">
+        <span class="badge !rounded-pill !border-warn/50 !bg-warn/20 !text-warn-fg">
           Pending restart
         </span>
       {/if}
       {#if dirty}
-        <span class="inline-flex items-center gap-1 text-xs text-orange-300">
-          <span class="size-1.5 rounded-full bg-orange-400"></span>
+        <span class="inline-flex items-center gap-1 text-xs text-accent-fg">
+          <span class="size-1.5 rounded-pill bg-accent-hi"></span>
           Modified
         </span>
       {/if}
     </div>
-    <p class="font-mono text-xs break-all text-zinc-600">{def.id}</p>
-    <p id="{id}-description" class="text-xs text-zinc-400">{def.description}</p>
+    <p class="font-mono text-xs break-all text-faint">{def.id}</p>
+    <p id="{id}-description" class="text-xs text-muted">{def.description}</p>
   </div>
 
   <div class="min-w-0 space-y-1">
     <div class="flex items-center gap-2 md:justify-end">
       {#if def.type === 'bool'}
-        <span class="text-xs text-zinc-500" aria-hidden="true">{value ? 'On' : 'Off'}</span>
+        <span class="text-xs text-subtle" aria-hidden="true">{value ? 'On' : 'Off'}</span>
         <Switch
           {id}
           labelledby="{id}-label"
@@ -97,7 +97,7 @@
           }
         />
         {#if def.unit}
-          <span class="shrink-0 text-xs text-zinc-500">{def.unit}</span>
+          <span class="shrink-0 text-xs text-subtle">{def.unit}</span>
         {/if}
       {:else if def.type === 'enum'}
         <select
@@ -143,7 +143,7 @@
       {#if dirty && def.type !== 'password'}
         <button
           type="button"
-          class="shrink-0 rounded p-1 text-zinc-500 hover:text-zinc-100 disabled:opacity-50"
+          class="shrink-0 rounded p-1 text-subtle hover:text-fg-strong disabled:opacity-50"
           aria-label="Undo the change to {def.label}"
           title="Undo this change"
           {disabled}
@@ -157,11 +157,11 @@
     {#if def.type === 'password'}
       <div class="flex flex-wrap items-center gap-2 md:justify-end">
         {#if clearing}
-          <span class="badge !border-rose-500/30 !bg-rose-500/10 !text-rose-300">Will be cleared</span>
+          <span class="badge !tone-danger">Will be cleared</span>
         {:else}
           <span
             class="badge {secretSet
-              ? '!border-emerald-500/30 !bg-emerald-500/10 !text-emerald-300'
+              ? '!tone-ok'
               : ''}"
           >
             {secretSet ? 'Set' : 'Not set'}
@@ -181,7 +181,7 @@
         {#if secretSet && !clearing}
           <button
             type="button"
-            class="btn btn-secondary !px-2 !py-0.5 text-xs !text-rose-300"
+            class="btn btn-secondary !px-2 !py-0.5 text-xs !text-danger-fg"
             aria-label="Clear {def.label}"
             {disabled}
             onclick={() => session.clearSecret(def)}
@@ -195,7 +195,7 @@
 
     <p
       id="{id}-help"
-      class="text-xs md:text-right {error ? 'text-rose-300' : 'text-zinc-500'}"
+      class="text-xs md:text-right {error ? 'text-danger-fg' : 'text-subtle'}"
       role={error ? 'alert' : undefined}
     >
       {error ?? hint}

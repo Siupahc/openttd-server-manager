@@ -120,7 +120,7 @@
 <dialog
   {@attach showModal}
   aria-labelledby="{id}-title"
-  class="m-auto max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-900 p-0 text-zinc-200 shadow-2xl backdrop:bg-black/70"
+  class="m-auto max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto surface p-0 text-fg signal:shadow-2xl backdrop:bg-black/70"
   oncancel={(event) => {
     event.preventDefault();
     if (!busy) onclose();
@@ -129,7 +129,7 @@
 >
   <form novalidate onsubmit={submit}>
     <div class="space-y-4 p-5">
-      <h2 id="{id}-title" class="text-base font-semibold text-zinc-50">
+      <h2 id="{id}-title" class="text-base title font-semibold text-fg-strong">
         {original ? 'Edit webhook' : 'New webhook'}
       </h2>
 
@@ -142,7 +142,7 @@
       </FormField>
 
       <div class="space-y-1">
-        <p class="text-sm font-medium text-zinc-300">Format</p>
+        <p class="text-sm font-medium text-fg-soft">Format</p>
         <PillGroup label="Payload format" variant="segmented" options={formats} value={format} onselect={(next) => (format = next)} />
       </div>
 
@@ -160,14 +160,14 @@
             <PasswordInput id="{id}-secret" autocomplete="new-password" disabled={busy || removeSecret} invalid={secretError !== undefined} placeholder={original?.hasSecret ? 'Unchanged' : ''} bind:value={secret} />
           </FormField>
           {#if original?.hasSecret}
-            <label class="mt-1 flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+            <label class="mt-1 flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
               <input type="checkbox" class="checkbox" disabled={busy} bind:checked={removeSecret} onchange={() => (secret = '')} />
               Remove the current secret
             </label>
           {/if}
         </div>
       {:else if original?.hasSecret}
-        <p class="text-xs text-amber-300">Saving with this format removes the HMAC secret.</p>
+        <p class="text-xs text-warn-fg">Saving with this format removes the HMAC secret.</p>
       {/if}
 
       <FormField id="{id}-scope" label="Scope">
@@ -183,17 +183,17 @@
       </FormField>
 
       <fieldset class="space-y-3" disabled={busy}>
-        <legend class="mb-2 text-sm font-medium text-zinc-300">Events</legend>
-        <label class="flex cursor-pointer items-center gap-2 text-sm text-zinc-200">
+        <legend class="mb-2 text-sm font-medium text-fg-soft">Events</legend>
+        <label class="flex cursor-pointer items-center gap-2 text-sm text-fg">
           <input type="checkbox" class="checkbox" checked={all} onchange={(event) => (events = event.currentTarget.checked ? [ALL_EVENTS] : [])} />
-          All events <code class="font-mono text-xs text-zinc-500">*</code>
+          All events <code class="font-mono text-xs text-subtle">*</code>
         </label>
         {#if !all}
           <div class="grid gap-3 sm:grid-cols-2">
             {#each groups as group (group.id)}
               {@const count = group.events.filter((event) => events.includes(event)).length}
-              <div class="space-y-1.5 rounded-lg border border-zinc-800 p-3">
-                <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-200">
+              <div class="space-y-1.5 rounded-lg border border-line p-3">
+                <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-fg">
                   <input
                     type="checkbox"
                     class="checkbox"
@@ -204,7 +204,7 @@
                   {group.label}
                 </label>
                 {#each group.events as item (item)}
-                  <label class="flex cursor-pointer items-center gap-2 pl-6 text-xs text-zinc-400">
+                  <label class="flex cursor-pointer items-center gap-2 pl-6 text-xs text-muted">
                     <input type="checkbox" class="checkbox" checked={events.includes(item)} onchange={(event) => toggle([item], event.currentTarget.checked)} />
                     {eventLabel(item)}
                   </label>
@@ -214,12 +214,12 @@
           </div>
         {/if}
         {#if submitted && eventsError}
-          <p class="text-xs text-rose-300" role="alert">{eventsError}</p>
+          <p class="text-xs text-danger-fg" role="alert">{eventsError}</p>
         {/if}
       </fieldset>
 
       <div class="flex items-center justify-between gap-4">
-        <p id="{id}-enabled" class="text-sm font-medium text-zinc-200">Enabled</p>
+        <p id="{id}-enabled" class="text-sm font-medium text-fg">Enabled</p>
         <Switch labelledby="{id}-enabled" checked={enabled} disabled={busy} onchange={(next) => (enabled = next)} />
       </div>
 
@@ -228,7 +228,7 @@
       {/if}
     </div>
 
-    <div class="flex flex-wrap justify-end gap-2 border-t border-zinc-800 px-5 py-3">
+    <div class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
       <button type="button" class="btn btn-secondary" disabled={busy} onclick={onclose}>Cancel</button>
       <button type="submit" class="btn btn-primary" disabled={busy}>
         {#if busy}

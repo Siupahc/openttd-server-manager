@@ -20,14 +20,14 @@
   aria-labelledby={labelledby}
   aria-describedby={describedby}
   {disabled}
-  class="inline-flex h-6 w-11 shrink-0 items-center rounded-full border px-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 {checked
-    ? 'border-orange-400/60 bg-orange-600'
-    : 'border-zinc-600 bg-zinc-800'}"
+  class="inline-flex h-6 w-11 shrink-0 items-center rounded-pill border px-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 {checked
+    ? 'border-accent-hi/60 bg-accent'
+    : 'border-line-hover bg-raised'}"
   onclick={() => onchange(!checked)}
 >
   <span
-    class="size-4.5 rounded-full shadow transition-transform motion-reduce:transition-none {checked
-      ? 'translate-x-5 bg-white'
-      : 'translate-x-0 bg-zinc-400'}"
+    class="size-4.5 rounded-pill shadow transition-transform motion-reduce:transition-none {checked
+      ? 'translate-x-5 bg-fg-strong'
+      : 'translate-x-0 bg-muted'}"
   ></span>
 </button>

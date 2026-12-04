@@ -14,7 +14,7 @@
   const view = $derived(affiliation(companyId, companies));
 </script>
 
-<span class="badge max-w-full min-w-0 {companyId < 254 ? '!text-zinc-100' : '!text-zinc-400'}" title={view.label}>
+<span class="badge max-w-full min-w-0 {companyId < 254 ? '!text-fg-strong' : '!text-muted'}" title={view.label}>
   <CompanySwatch colour={view.colour} class="size-2" />
   <span class="max-w-40 truncate">{view.label}</span>
 </span>

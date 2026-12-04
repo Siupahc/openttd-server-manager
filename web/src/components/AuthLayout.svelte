@@ -15,13 +15,13 @@
   <div class="w-full max-w-sm">
     <div class="mb-6 flex flex-col items-center text-center">
       <BrandMark class="size-12" />
-      <p class="mt-3 text-xs font-medium tracking-wider text-zinc-500 uppercase">
+      <p class="mt-3 label text-subtle">
         OpenTTD Server Manager
       </p>
-      <h1 class="mt-1 text-xl font-semibold text-zinc-50">{title}</h1>
-      <p class="mt-1 text-sm text-zinc-400">{description}</p>
+      <h1 class="mt-1 text-xl title font-semibold text-fg-strong">{title}</h1>
+      <p class="mt-1 text-sm text-muted">{description}</p>
     </div>
-    <div class="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5 shadow-xl shadow-black/30">
+    <div class="surface p-5 signal:shadow-xl signal:shadow-black/30">
       {@render children()}
     </div>
   </div>

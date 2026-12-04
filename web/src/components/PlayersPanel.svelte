@@ -28,17 +28,17 @@
   {/snippet}
 
   {#if players.length === 0}
-    <div class="px-4 py-8 text-center text-sm text-zinc-500">
-      <Users class="mx-auto mb-2 size-6 text-zinc-700" />
+    <div class="px-4 py-8 text-center text-sm text-subtle">
+      <Users class="mx-auto mb-2 size-6 text-faint" />
       No players connected
     </div>
   {:else}
-    <ul class="max-h-80 divide-y divide-zinc-800/70 overflow-y-auto">
+    <ul class="max-h-80 divide-y divide-line/70 overflow-y-auto">
       {#each players as player (player.clientId)}
         <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5 sm:px-5">
           <div class="min-w-0">
-            <p class="truncate text-sm font-medium text-zinc-100" title={player.name}>{player.name}</p>
-            <p class="font-mono text-xs text-zinc-500">
+            <p class="truncate text-sm font-medium text-fg-strong" title={player.name}>{player.name}</p>
+            <p class="font-mono text-xs text-subtle">
               ID {player.clientId}{player.joinDate ? ` · joined ${player.joinDate}` : ''}
             </p>
           </div>

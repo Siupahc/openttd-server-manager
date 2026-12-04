@@ -14,7 +14,7 @@
 
 <button
   type="button"
-  class="inline-flex items-center gap-1 rounded font-mono text-zinc-400 hover:text-zinc-100"
+  class="inline-flex items-center gap-1 rounded font-mono text-muted hover:text-fg-strong"
   title="MD5 {md5} (click to copy)"
   aria-label="Copy MD5 {md5}"
   onclick={copy}

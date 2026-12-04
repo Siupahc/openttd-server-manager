@@ -123,7 +123,7 @@
 </script>
 
 <div class="space-y-4">
-  <p class="max-w-2xl text-sm text-zinc-400">
+  <p class="max-w-2xl text-sm text-muted">
     BaNaNaS is the online content service of OpenTTD. NewGRFs installed from here, along with their
     dependencies, join the shared library.
   </p>
@@ -131,7 +131,7 @@
   <div class="flex flex-wrap items-center gap-2">
     <form class="relative min-w-0 flex-1 basis-60" role="search" onsubmit={submit}>
       <label for="bananas-search" class="sr-only">Search BaNaNaS</label>
-      <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-500" />
+      <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
       <input
         id="bananas-search"
         type="search"
@@ -165,7 +165,7 @@
     >
       {#snippet actions()}
         {#if catalog.loading}
-          <span class="flex items-center gap-1.5 text-xs text-zinc-500" role="status">
+          <span class="flex items-center gap-1.5 text-xs text-subtle" role="status">
             <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
             Loading…
           </span>
@@ -173,27 +173,27 @@
       {/snippet}
 
       {#if !data}
-        <p class="px-4 py-10 text-center text-sm text-zinc-500">
+        <p class="px-4 py-10 text-center text-sm text-subtle">
           {catalog.loading
             ? 'Fetching the catalog. The first time can take a while…'
             : 'The catalog is not available.'}
         </p>
       {:else if data.items.length === 0}
-        <div class="px-4 py-10 text-center text-sm text-zinc-500">
-          <Globe class="mx-auto mb-2 size-6 text-zinc-700" />
+        <div class="px-4 py-10 text-center text-sm text-subtle">
+          <Globe class="mx-auto mb-2 size-6 text-faint" />
           <p>{total > 0 ? 'This page is empty.' : 'No NewGRF matches this search.'}</p>
           {#if total > 0}
             <button type="button" class="btn btn-secondary mt-3" onclick={() => turnPage(0)}>First page</button>
           {/if}
         </div>
       {:else}
-        <ul class="divide-y divide-zinc-800/70 {catalog.loading ? 'opacity-70' : ''}">
+        <ul class="divide-y divide-line/70 {catalog.loading ? 'opacity-70' : ''}">
           {#each data.items as entry (entry.contentId)}
             {@const url = webUrl(entry.url)}
             <li class="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
               <div class="min-w-0 flex-1 basis-64 space-y-1.5">
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="min-w-0 text-sm font-medium break-words text-zinc-100">{entry.name}</span>
+                  <span class="min-w-0 text-sm font-medium break-words text-fg-strong">{entry.name}</span>
                   {#if entry.version}
                     <span class="badge max-w-48 font-mono" title="Version">
                       <span class="truncate">{entry.version}</span>
@@ -202,12 +202,12 @@
                   <span class="badge font-mono" title="GRF ID">{entry.uniqueId}</span>
                 </div>
                 {#if entry.description}
-                  <p class="line-clamp-3 text-xs break-words text-zinc-400" title={entry.description}>{entry.description}</p>
+                  <p class="line-clamp-3 text-xs break-words text-muted" title={entry.description}>{entry.description}</p>
                 {/if}
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
                   <span class="font-mono tabular-nums">{formatBytes(entry.fileSize)}</span>
                   {#if entry.dependencies.length > 0}
-                    <span class="badge !border-sky-500/30 !bg-sky-500/10 !text-sky-300">
+                    <span class="badge !tone-info">
                       {entry.dependencies.length}
                       {entry.dependencies.length === 1 ? 'dependency' : 'dependencies'}
                     </span>
@@ -216,7 +216,7 @@
                     <span class="badge max-w-40"><span class="truncate">{tag}</span></span>
                   {/each}
                   {#if url}
-                    <a href={url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline underline-offset-2 hover:text-orange-300">
+                    <a href={url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline underline-offset-2 hover:text-accent-fg">
                       More info
                       <ExternalLink class="size-3" />
                     </a>
@@ -224,7 +224,7 @@
                 </div>
               </div>
               {#if entry.installed}
-                <span class="badge !border-emerald-500/30 !bg-emerald-500/10 !px-2.5 !py-1 !text-emerald-300">
+                <span class="badge !border-ok/30 !bg-ok/10 !px-2.5 !py-1 !text-ok-fg">
                   <Check class="size-3.5" />
                   Installed
                 </span>
@@ -251,8 +251,8 @@
       {/if}
 
       {#if total > PAGE_SIZE}
-        <nav class="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 px-4 py-3 sm:px-5" aria-label="Result pages">
-          <p class="text-xs text-zinc-500">
+        <nav class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-5" aria-label="Result pages">
+          <p class="text-xs text-subtle">
             Page {Math.floor(offset / PAGE_SIZE) + 1} of {Math.ceil(total / PAGE_SIZE)}
           </p>
           <div class="flex gap-2">

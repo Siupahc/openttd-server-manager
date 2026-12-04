@@ -31,12 +31,12 @@ export interface ActivityView {
   classes: string;
 }
 
-const EMERALD = 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300';
-const ROSE = 'border-rose-500/30 bg-rose-500/10 text-rose-300';
-const AMBER = 'border-amber-500/30 bg-amber-500/10 text-amber-300';
-const SKY = 'border-sky-500/30 bg-sky-500/10 text-sky-300';
-const VIOLET = 'border-violet-500/30 bg-violet-500/10 text-violet-300';
-const ZINC = 'border-zinc-700 bg-zinc-800/60 text-zinc-400';
+const EMERALD = 'tone-ok';
+const ROSE = 'tone-danger';
+const AMBER = 'tone-warn';
+const SKY = 'tone-info';
+const VIOLET = 'tone-special';
+const ZINC = 'border-line-strong bg-raised/60 text-muted';
 
 const VIEWS: Record<string, [IconComponent, string]> = {
   'server.created': [Plus, EMERALD],

@@ -16,11 +16,11 @@
 </script>
 
 <header
-  class="sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-zinc-800 bg-zinc-950/85 px-4 py-2 backdrop-blur sm:px-6"
+  class="sticky top-0 z-20 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-canvas/85 px-4 py-2 backdrop-blur sm:px-6"
 >
   <button
     type="button"
-    class="-ml-1 rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 lg:hidden"
+    class="-ml-1 rounded-md p-1.5 text-muted hover:bg-raised hover:text-fg-strong lg:hidden"
     aria-label="Open navigation"
     aria-controls="sidebar"
     aria-expanded={menuOpen}
@@ -29,7 +29,7 @@
     <Menu class="size-5" />
   </button>
 
-  <h1 class="min-w-0 flex-1 truncate text-base font-semibold text-zinc-50 sm:text-lg">{title}</h1>
+  <h1 class="title min-w-0 flex-1 truncate text-base font-semibold text-fg-strong sm:text-lg signal:font-extrabold signal:sm:text-2xl pixel:font-bold pixel:sm:text-2xl">{title}</h1>
 
   <div class="flex items-center gap-2">
     <ConnectionBadge />

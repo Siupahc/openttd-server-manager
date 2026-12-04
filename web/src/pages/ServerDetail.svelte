@@ -169,27 +169,27 @@
 {#if !server}
   <section class="py-20 text-center">
     {#if !servers.hydrated || pending === 'delete'}
-      <LoaderCircle class="mx-auto size-8 animate-spin text-zinc-600" />
-      <p class="mt-4 text-sm text-zinc-400" role="status">
+      <LoaderCircle class="mx-auto size-8 animate-spin text-faint" />
+      <p class="mt-4 text-sm text-muted" role="status">
         {pending === 'delete' ? 'Deleting server…' : 'Waiting for live data…'}
       </p>
     {:else}
-      <SearchX class="mx-auto size-10 text-zinc-600" />
-      <h2 class="mt-4 text-xl font-semibold text-zinc-50">Server not found</h2>
-      <p class="mt-2 text-sm text-zinc-400">It may have been deleted.</p>
+      <SearchX class="mx-auto size-10 text-faint" />
+      <h2 class="mt-4 text-xl title font-semibold text-fg-strong">Server not found</h2>
+      <p class="mt-2 text-sm text-muted">It may have been deleted.</p>
       <a href="/" use:link class="btn btn-secondary mt-6">Back to Dashboard</a>
     {/if}
   </section>
 {:else}
   <div class="space-y-6">
     <div class="space-y-3">
-      <a href="/" use:link class="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-100">
+      <a href="/" use:link class="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg-strong">
         <ArrowLeft class="size-4" />
         Dashboard
       </a>
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="min-w-0 space-y-2">
-          <h2 class="text-2xl font-semibold break-words text-zinc-50">{server.name}</h2>
+          <h2 class="text-2xl title font-semibold break-words text-fg-strong">{server.name}</h2>
           <div class="flex flex-wrap items-center gap-2">
             <ServerStatePill state={server.runtime.state} />
             <PortBadge port={server.gamePort} />
@@ -200,14 +200,14 @@
             {/if}
           </div>
           {#if server.description}
-            <p class="max-w-2xl text-sm break-words text-zinc-400">{server.description}</p>
+            <p class="max-w-2xl text-sm break-words text-muted">{server.description}</p>
           {/if}
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <LifecycleControls {server} />
           <button
             type="button"
-            class="btn btn-secondary !text-rose-300"
+            class="btn btn-secondary !text-danger-fg"
             disabled={pending !== undefined}
             onclick={askDelete}
           >
@@ -222,16 +222,16 @@
       <Alert title="Last error">
         <p class="font-mono text-xs break-all whitespace-pre-wrap">{server.runtime.lastError}</p>
         {#if server.runtime.exitCode !== null}
-          <p class="mt-1 text-xs text-rose-300/70">Exit code {server.runtime.exitCode}</p>
+          <p class="mt-1 text-xs text-danger-fg/70">Exit code {server.runtime.exitCode}</p>
         {/if}
       </Alert>
     {/if}
 
-    <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-zinc-800 bg-zinc-800 md:grid-cols-3 2xl:grid-cols-6">
+    <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-raised md:grid-cols-3 2xl:grid-cols-6">
       {#each stats as stat (stat.label)}
-        <div class="min-w-0 bg-zinc-900 px-4 py-3" title={stat.title}>
-          <dt class="text-xs font-medium tracking-wide text-zinc-500 uppercase">{stat.label}</dt>
-          <dd class="mt-1 truncate font-mono text-sm text-zinc-100 tabular-nums" title={stat.title ?? stat.value}>
+        <div class="min-w-0 bg-surface px-4 py-3" title={stat.title}>
+          <dt class="label text-subtle">{stat.label}</dt>
+          <dd class="mt-1 truncate font-mono text-sm text-fg-strong tabular-nums" title={stat.title ?? stat.value}>
             {stat.value}
           </dd>
         </div>
@@ -317,10 +317,10 @@
     >
       <p>
         This permanently deletes the server, including its
-        <strong class="text-zinc-200">configuration and savegames</strong>. It cannot be undone.
+        <strong class="text-fg">configuration and savegames</strong>. It cannot be undone.
       </p>
       {#if active}
-        <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-rose-200">
+        <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-danger/30 bg-danger/10 p-3 text-danger-fg">
           <input type="checkbox" class="checkbox mt-0.5" disabled={pending === 'delete'} bind:checked={force} />
           <span>The server is active. Force stop it and delete it; connected players are dropped.</span>
         </label>

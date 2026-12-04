@@ -16,19 +16,19 @@
 
 <div
   role="status"
-  class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 sm:px-4"
+  class="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-warn/30 bg-warn/10 p-3 text-sm text-warn-fg sm:px-4"
 >
   <TriangleAlert class="size-5 shrink-0" />
   <div class="min-w-0 flex-1 basis-60 space-y-1.5">
     <p class="font-semibold">
       {changes.length === 1 ? '1 change is' : `${changes.length} changes are`} saved but not active yet
     </p>
-    <p class="text-xs text-amber-200/80">
+    <p class="text-xs text-warn-fg/80">
       Restart the server to apply them. Map generation settings only affect newly generated maps.
     </p>
     <ul class="flex flex-wrap gap-1.5">
       {#each changes.slice(0, LISTED) as change (change)}
-        <li class="badge !border-amber-500/30 !bg-amber-500/10 font-mono !whitespace-normal !text-amber-200">
+        <li class="badge !border-warn/30 !bg-warn/10 font-mono !whitespace-normal !text-warn-fg">
           {pendingLabel(change)}
         </li>
       {/each}
@@ -41,7 +41,7 @@
   </div>
   <button
     type="button"
-    class="btn btn-secondary !border-amber-500/40 !text-amber-200"
+    class="btn btn-secondary !border-warn/40 !text-warn-fg"
     disabled={pending !== undefined}
     onclick={() => lifecycle.run(server, 'restart')}
   >

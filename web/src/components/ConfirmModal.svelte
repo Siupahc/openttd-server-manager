@@ -35,7 +35,7 @@
 <dialog
   {@attach showModal}
   aria-labelledby="{id}-title"
-  class="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-0 text-zinc-200 shadow-2xl backdrop:bg-black/70"
+  class="m-auto w-[calc(100%-2rem)] max-w-md surface p-0 text-fg signal:shadow-2xl backdrop:bg-black/70"
   oncancel={(event) => {
     event.preventDefault();
     if (!busy) oncancel();
@@ -44,12 +44,12 @@
 >
   <div class="space-y-4 p-5">
     <div class="flex items-start gap-3">
-      <TriangleAlert class="mt-0.5 size-5 shrink-0 text-rose-400" />
-      <h2 id="{id}-title" class="min-w-0 text-base font-semibold break-words text-zinc-50">{title}</h2>
+      <TriangleAlert class="mt-0.5 size-5 shrink-0 text-danger-fg" />
+      <h2 id="{id}-title" class="min-w-0 text-base title font-semibold break-words text-fg-strong">{title}</h2>
     </div>
-    <div class="space-y-3 text-sm text-zinc-400">{@render children()}</div>
+    <div class="space-y-3 text-sm text-muted">{@render children()}</div>
   </div>
-  <div class="flex flex-wrap justify-end gap-2 border-t border-zinc-800 px-5 py-3">
+  <div class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
     <button type="button" class="btn btn-secondary" disabled={busy} onclick={oncancel}>Cancel</button>
     <button
       type="button"

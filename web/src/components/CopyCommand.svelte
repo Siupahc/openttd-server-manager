@@ -12,8 +12,8 @@
   }
 </script>
 
-<div class="flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-950 py-1 pr-1 pl-3">
-  <code class="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-zinc-200">{command}</code>
+<div class="flex max-w-full min-w-0 items-center gap-2 rounded-lg border border-line-strong bg-canvas py-1 pr-1 pl-3">
+  <code class="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-fg">{command}</code>
   <button
     type="button"
     class="btn btn-secondary !px-2 !py-1 text-xs"

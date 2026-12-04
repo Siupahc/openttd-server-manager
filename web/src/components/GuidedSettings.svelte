@@ -125,7 +125,7 @@
         </button>
       </Alert>
     {:else}
-      <p class="flex items-center justify-center gap-2 py-12 text-sm text-zinc-400" role="status">
+      <p class="flex items-center justify-center gap-2 py-12 text-sm text-muted" role="status">
         <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
         Loading settings…
       </p>
@@ -159,11 +159,11 @@
       <div class="flex flex-wrap items-center gap-3">
         <label class="relative min-w-0 flex-1 basis-60">
           <span class="sr-only">Search settings</span>
-          <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-zinc-500" />
+          <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
           <input type="search" class="input !pl-9" placeholder="Search settings…" bind:value={query} />
         </label>
         {#if dirtyCount > 0}
-          <label class="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+          <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
             <input type="checkbox" class="checkbox" bind:checked={modifiedOnly} />
             Modified only ({dirtyCount})
           </label>
@@ -175,14 +175,14 @@
     <form class="space-y-4" novalidate onsubmit={save}>
       {#each groups as group (group.info.id)}
         <Card title={group.info.label} description={group.info.description}>
-          <div class="divide-y divide-zinc-800/70 overflow-hidden rounded-b-xl">
+          <div class="divide-y divide-line/70 overflow-hidden rounded-b-xl">
             {#each group.defs as def (def.id)}
               <SettingRow {def} {session} pendingRestart={pending.has(def.id)} />
             {/each}
           </div>
         </Card>
       {:else}
-        <div class="rounded-xl border border-dashed border-zinc-800 px-4 py-10 text-center text-sm text-zinc-500">
+        <div class="rounded-xl border border-dashed border-line px-4 py-10 text-center text-sm text-subtle">
           <p>No setting matches these filters.</p>
           <button
             type="button"
@@ -200,16 +200,16 @@
       {/each}
 
       {#if dirtyCount > 0}
-        <div class="sticky bottom-3 z-20 space-y-2 rounded-xl border border-orange-500/40 bg-zinc-900/95 p-3 shadow-xl shadow-black/50 backdrop-blur sm:px-4">
+        <div class="sticky bottom-3 z-20 space-y-2 rounded-xl border border-accent/40 bg-surface/95 p-3 shadow-xl shadow-black/50 backdrop-blur sm:px-4">
           {#if session.saveError}
-            <p class="max-h-24 overflow-y-auto text-xs break-words whitespace-pre-wrap text-rose-300" role="alert">
+            <p class="max-h-24 overflow-y-auto text-xs break-words whitespace-pre-wrap text-danger-fg" role="alert">
               Could not save: {session.saveError}
             </p>
           {/if}
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0" role="status">
-              <p class="text-sm font-semibold text-zinc-100">{plural(dirtyCount, 'unsaved change')}</p>
-              <p class="text-xs {session.invalidCount ? 'text-rose-300' : 'text-zinc-400'}">
+              <p class="text-sm font-semibold text-fg-strong">{plural(dirtyCount, 'unsaved change')}</p>
+              <p class="text-xs {session.invalidCount ? 'text-danger-fg' : 'text-muted'}">
                 {session.invalidCount
                   ? `Fix ${plural(session.invalidCount, 'invalid value')} to save.`
                   : breakdown}

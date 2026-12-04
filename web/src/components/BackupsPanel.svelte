@@ -125,7 +125,7 @@
   <div class="grid items-start gap-4 lg:grid-cols-2">
     <Card title="Backup now" description="Archive the configuration, savegames and NewGRFs">
       <div class="space-y-3 p-4 sm:p-5">
-        <label class="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+        <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
           <input type="checkbox" class="checkbox" disabled={creating} bind:checked={includeAutosaves} />
           Include autosaves
         </label>
@@ -138,8 +138,8 @@
             Backup now
           {/if}
         </button>
-        <p class="flex items-start gap-2 text-xs text-zinc-500">
-          <ShieldCheck class="mt-px size-3.5 shrink-0 text-emerald-400" />
+        <p class="flex items-start gap-2 text-xs text-subtle">
+          <ShieldCheck class="mt-px size-3.5 shrink-0 text-ok-fg" />
           <span><code class="font-mono">secrets.cfg</code> is never included in backups, so keep your passwords elsewhere.</span>
         </p>
       </div>
@@ -171,7 +171,7 @@
     {/snippet}
 
     {#if session.data === null}
-      <p class="flex items-center justify-center gap-2 py-10 text-sm text-zinc-500" role="status">
+      <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
           Loading backups…
@@ -180,20 +180,20 @@
         {/if}
       </p>
     {:else if backups.length === 0}
-      <div class="px-4 py-10 text-center text-sm text-zinc-500">
-        <Archive class="mx-auto mb-2 size-6 text-zinc-700" />
+      <div class="px-4 py-10 text-center text-sm text-subtle">
+        <Archive class="mx-auto mb-2 size-6 text-faint" />
         No backup yet.
       </div>
     {:else}
       {#if active}
-        <p class="border-b border-zinc-800 px-4 py-2 text-xs text-zinc-500 sm:px-5">{STOP_FIRST}.</p>
+        <p class="border-b border-line px-4 py-2 text-xs text-subtle sm:px-5">{STOP_FIRST}.</p>
       {/if}
-      <ul class="divide-y divide-zinc-800/70">
+      <ul class="divide-y divide-line/70">
         {#each backups as file (file.name)}
           <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
             <div class="min-w-0 flex-1 basis-64 space-y-1">
-              <p class="font-mono text-sm break-all text-zinc-100">{file.name}</p>
-              <p class="text-xs text-zinc-500">
+              <p class="font-mono text-sm break-all text-fg-strong">{file.name}</p>
+              <p class="text-xs text-subtle">
                 <span class="font-mono tabular-nums">{formatBytes(file.sizeBytes)}</span>
                 · {formatRelative(file.createdAt, now())}
                 · <time datetime={file.createdAt}>{formatDateTime(file.createdAt)}</time>
@@ -224,7 +224,7 @@
               </span>
               <button
                 type="button"
-                class="btn btn-secondary !px-2 !py-1.5 !text-rose-300"
+                class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
                 aria-label="Delete {file.name}"
                 title="Delete"
                 disabled={busy || restoreBusy}
@@ -250,7 +250,7 @@
       if (!busy) deleting = null;
     }}
   >
-    <p><code class="font-mono break-all text-zinc-200">{deleting}</code> is deleted permanently.</p>
+    <p><code class="font-mono break-all text-fg">{deleting}</code> is deleted permanently.</p>
   </ConfirmModal>
 {/if}
 
@@ -265,19 +265,19 @@
       if (!restoreBusy) restoring = null;
     }}
   >
-    <p><code class="font-mono break-all text-zinc-200">{restoring}</code> is restored onto this server.</p>
-    <p class="text-amber-300">
+    <p><code class="font-mono break-all text-fg">{restoring}</code> is restored onto this server.</p>
+    <p class="text-warn-fg">
       <strong>Replaces</strong> <code class="font-mono">openttd.cfg</code>,
       <code class="font-mono">private.cfg</code>, <code class="font-mono">save/</code>,
       <code class="font-mono">scenario/</code> and <code class="font-mono">newgrf/</code> with the
       contents of this archive.
     </p>
     <p>
-      <strong class="text-zinc-200">Preserves</strong> <code class="font-mono">secrets.cfg</code>
+      <strong class="text-fg">Preserves</strong> <code class="font-mono">secrets.cfg</code>
       (passwords), the allocated ports and the bind addresses.
     </p>
     {#if active}
-      <p class="text-rose-300" role="alert">{STOP_FIRST}.</p>
+      <p class="text-danger-fg" role="alert">{STOP_FIRST}.</p>
     {/if}
   </ConfirmModal>
 {/if}

@@ -7,8 +7,8 @@ export const ALL_EVENTS = '*';
 
 export const WEBHOOK_FORMATS: Record<WebhookFormat, { label: string; classes: string }> = {
   generic: { label: 'Generic', classes: '' },
-  discord: { label: 'Discord', classes: '!border-violet-500/30 !bg-violet-500/10 !text-violet-300' },
-  slack: { label: 'Slack', classes: '!border-sky-500/30 !bg-sky-500/10 !text-sky-300' },
+  discord: { label: 'Discord', classes: '!tone-special' },
+  slack: { label: 'Slack', classes: '!tone-info' },
 };
 
 export interface WebhookList {

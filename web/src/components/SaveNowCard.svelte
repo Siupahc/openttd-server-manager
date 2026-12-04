@@ -51,7 +51,7 @@
 
 <Card title="Save now" description="Write the running game to a savegame">
   <form class="space-y-2 p-4 sm:p-5" novalidate onsubmit={submit}>
-    <label for="{id}-name" class="block text-sm font-medium text-zinc-300">Save name</label>
+    <label for="{id}-name" class="block text-sm font-medium text-fg-soft">Save name</label>
     <div class="flex flex-wrap gap-2">
       <input
         id="{id}-name"
@@ -84,10 +84,10 @@
     <p
       id="{id}-help"
       class="text-xs break-words {failure || invalid
-        ? 'text-rose-300'
+        ? 'text-danger-fg'
         : replaces
-          ? 'text-amber-300'
-          : 'text-zinc-500'}"
+          ? 'text-warn-fg'
+          : 'text-subtle'}"
       role={failure ? 'alert' : undefined}
     >
       {failure ??

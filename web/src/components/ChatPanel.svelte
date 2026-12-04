@@ -162,13 +162,13 @@
               : `Company ${companyNumber(target)}`;
         return {
           label: `Team: ${message.targetName || fallback}`,
-          classes: '!border-sky-500/30 !bg-sky-500/10 !text-sky-300',
+          classes: '!tone-info',
         };
       }
       case 'client':
         return {
           label: `Whisper → ${message.targetName || `client #${message.targetId ?? '?'}`}`,
-          classes: '!border-violet-500/30 !bg-violet-500/10 !text-violet-300',
+          classes: '!tone-special',
         };
       case 'server':
         return { label: 'Server notice', classes: '' };
@@ -179,7 +179,7 @@
 <Card title="Chat" description="In-game chat, live in both directions">
   {#if session.error}
     <div
-      class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg"
       role="alert"
     >
       <span>Could not load the chat history: {session.error}</span>
@@ -189,7 +189,7 @@
     </div>
   {/if}
 
-  <div class="relative bg-zinc-950">
+  <div class="relative bg-canvas">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users need to scroll the chat) -->
     <div
       bind:this={scroller}
@@ -203,12 +203,12 @@
       {#each messages as message (message.id)}
         {@const to = scopeView(message)}
         <div
-          class="flex gap-3 border-l-2 px-3 py-1 hover:bg-zinc-900 sm:px-4 {message.senderType === 'admin'
-            ? 'border-orange-500/60'
+          class="flex gap-3 border-l-2 px-3 py-1 hover:bg-surface sm:px-4 {message.senderType === 'admin'
+            ? 'border-accent/60'
             : 'border-transparent'}"
         >
           <time
-            class="shrink-0 pt-0.5 font-mono text-xs text-zinc-600 select-none"
+            class="shrink-0 pt-0.5 font-mono text-xs text-faint select-none"
             datetime={message.timestamp}
             title={formatDateTime(message.timestamp)}
           >
@@ -217,48 +217,48 @@
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
               {#if message.senderType === 'admin'}
-                <span class="badge !border-orange-500/30 !bg-orange-500/10 !text-orange-300">Admin</span>
-                <span class="min-w-0 font-medium break-all text-orange-200">{message.senderName}</span>
+                <span class="badge !border-accent/30 !bg-accent/10 !text-accent-fg">Admin</span>
+                <span class="min-w-0 font-medium break-all text-accent-fg">{message.senderName}</span>
               {:else if message.senderType === 'player'}
                 <span class="inline-flex min-w-0 items-center gap-1.5">
                   <CompanySwatch colour={senderColour(message)} />
                   {#if message.clientId !== undefined && isOnline(message.clientId, message.senderName)}
                     <button
                       type="button"
-                      class="min-w-0 font-medium break-all text-zinc-100 underline-offset-2 hover:text-violet-300 hover:underline"
+                      class="min-w-0 font-medium break-all text-fg-strong underline-offset-2 hover:text-special-fg hover:underline"
                       title="Whisper to {message.senderName}"
                       onclick={() => whisper(message.clientId ?? 0, message.senderName)}
                     >
                       {message.senderName}
                     </button>
                   {:else}
-                    <span class="min-w-0 font-medium break-all text-zinc-100">{message.senderName}</span>
+                    <span class="min-w-0 font-medium break-all text-fg-strong">{message.senderName}</span>
                   {/if}
                 </span>
                 {#if senderCompany(message)}
-                  <span class="max-w-48 truncate text-xs text-zinc-500">{senderCompany(message)}</span>
+                  <span class="max-w-48 truncate text-xs text-subtle">{senderCompany(message)}</span>
                 {/if}
               {:else}
-                <span class="badge !text-zinc-400">System</span>
+                <span class="badge !text-muted">System</span>
               {/if}
               <span class="badge max-w-full !whitespace-normal break-all {to.classes}">{to.label}</span>
             </div>
             <p
               class="break-words whitespace-pre-wrap {message.senderType === 'system'
-                ? 'text-zinc-400 italic'
-                : 'text-zinc-200'}"
+                ? 'text-muted italic'
+                : 'text-fg'}"
             >
               {message.message}
             </p>
           </div>
         </div>
       {:else}
-        <div class="px-4 py-12 text-center text-sm text-zinc-600">
+        <div class="px-4 py-12 text-center text-sm text-faint">
           {#if session.messages === null && session.loading}
             <LoaderCircle class="mx-auto mb-2 size-6 animate-spin motion-reduce:animate-none" />
             Loading the chat…
           {:else}
-            <MessagesSquare class="mx-auto mb-2 size-6 text-zinc-700" />
+            <MessagesSquare class="mx-auto mb-2 size-6 text-faint" />
             No message yet.
           {/if}
         </div>
@@ -268,7 +268,7 @@
     {#if !pinned}
       <button
         type="button"
-        class="btn btn-secondary absolute bottom-3 left-1/2 -translate-x-1/2 !rounded-full !bg-zinc-800 text-xs shadow-lg shadow-black/50"
+        class="btn btn-secondary absolute bottom-3 left-1/2 -translate-x-1/2 !rounded-pill !bg-raised text-xs shadow-lg shadow-black/50"
         onclick={jumpToLatest}
       >
         <ArrowDown class="size-3.5" />
@@ -277,10 +277,10 @@
     {/if}
   </div>
 
-  <div class="space-y-2 border-t border-zinc-800 p-3 sm:px-4">
+  <div class="space-y-2 border-t border-line p-3 sm:px-4">
     {#if blocker}
       <p
-        class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+        class="rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn-fg"
         role="status"
       >
         {blocker} Messages cannot be sent or received right now.
@@ -289,7 +289,7 @@
 
     <form class="space-y-2" onsubmit={submit}>
       <div class="flex flex-wrap items-center gap-2">
-        <label for="{id}-scope" class="text-xs text-zinc-500">To</label>
+        <label for="{id}-scope" class="text-xs text-subtle">To</label>
         <select
           id="{id}-scope"
           class="input !w-auto !py-1 text-xs"
@@ -341,7 +341,7 @@
         {/if}
 
         {#if blocker === null && targetProblem}
-          <span class="text-xs text-amber-300">{targetProblem}</span>
+          <span class="text-xs text-warn-fg">{targetProblem}</span>
         {/if}
       </div>
 
@@ -375,13 +375,13 @@
 
     <div id="{id}-help" class="flex flex-wrap items-start justify-between gap-x-3 text-xs">
       {#if failure}
-        <p class="min-w-0 flex-1 break-words text-rose-300" role="alert">{failure}</p>
+        <p class="min-w-0 flex-1 break-words text-danger-fg" role="alert">{failure}</p>
       {:else}
-        <p class="min-w-0 flex-1 text-zinc-500">
+        <p class="min-w-0 flex-1 text-subtle">
           Click a player's name to whisper. Team chat between players stays private to their company.
         </p>
       {/if}
-      <span class="font-mono tabular-nums {tooLong ? 'text-rose-300' : 'text-zinc-600'}">
+      <span class="font-mono tabular-nums {tooLong ? 'text-danger-fg' : 'text-faint'}">
         {bytes} / {MAX_CHAT_BYTES} bytes
       </span>
     </div>

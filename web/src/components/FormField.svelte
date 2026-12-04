@@ -16,14 +16,14 @@
 </script>
 
 <div class="min-w-0 {className}">
-  <label for={id} class="mb-1 block text-sm font-medium text-zinc-300">
+  <label for={id} class="mb-1 block text-sm font-medium text-fg-soft">
     {label}
     {#if optional}
-      <span class="font-normal text-zinc-500">(optional)</span>
+      <span class="font-normal text-subtle">(optional)</span>
     {/if}
   </label>
   {@render children()}
-  <p id="{id}-help" class="mt-1 text-xs {error ? 'text-rose-300' : 'text-zinc-500'}">
+  <p id="{id}-help" class="mt-1 text-xs {error ? 'text-danger-fg' : 'text-subtle'}">
     {error ?? hint ?? ''}
   </p>
 </div>

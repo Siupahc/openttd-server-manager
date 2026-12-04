@@ -4,6 +4,7 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Unplug from '@lucide/svelte/icons/unplug';
   import { onMount } from 'svelte';
+  import AppearanceCard from '../components/AppearanceCard.svelte';
   import Card from '../components/Card.svelte';
   import ConnectionBadge from '../components/ConnectionBadge.svelte';
   import DetailList, { type Detail } from '../components/DetailList.svelte';
@@ -100,13 +101,13 @@
 
       {#if system.error}
         <div
-          class="flex items-start gap-3 border-b border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:px-5"
+          class="flex items-start gap-3 border-b border-warn/20 bg-warn/10 px-4 py-3 text-sm text-warn-fg sm:px-5"
           role="alert"
         >
           <TriangleAlert class="mt-0.5 size-4 shrink-0" />
           <p>
             {system.error.message}
-            <span class="font-mono text-xs text-amber-300/70">({system.error.code})</span>
+            <span class="font-mono text-xs text-warn-fg/70">({system.error.code})</span>
             {#if system.info}<br />Showing the last known values.{/if}
           </p>
         </div>
@@ -115,7 +116,7 @@
       {#if system.info}
         <DetailList items={runtime} />
       {:else}
-        <p class="px-5 py-10 text-center text-sm text-zinc-500">
+        <p class="px-5 py-10 text-center text-sm text-subtle">
           {system.loading ? 'Loading system information…' : 'System information is unavailable.'}
         </p>
       {/if}
@@ -140,6 +141,8 @@
       <DetailList items={connection} />
     </Card>
   </div>
+
+  <AppearanceCard />
 
   <ManagerUpdateCard />
 

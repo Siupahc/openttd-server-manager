@@ -2,19 +2,146 @@
 @import 'tailwindcss' source('.');
 @source '../index.html';
 
+/*
+ * Theming
+ * -------
+ * Components only use the semantic tokens below (`bg-surface`, `text-muted`,
+ * `border-line`, `text-ok-fg`, …), never Tailwind's raw palette. Each theme is
+ * a set of values for those tokens, selected by `data-theme` on <html> (set
+ * before first paint by index.html, then by lib/theme.svelte.ts).
+ *
+ * `@theme` holds the Signal values, the default. Other themes override the
+ * same variables further down. Ornaments a theme alone has use the `signal:`
+ * and `pixel:` variants, or the theme blocks at the end of this file.
+ */
+@custom-variant signal (&:where([data-theme='signal'], [data-theme='signal'] *));
+@custom-variant pixel (&:where([data-theme='pixel'], [data-theme='pixel'] *));
+
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    sans-serif;
-  --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+  /* Surfaces, from the page backdrop up to raised controls. */
+  --color-canvas: #0c0d0f;
+  --color-surface: #131518;
+  --color-raised: #1c1f24;
+  /* Borders and dividers. */
+  --color-line: #262a30;
+  --color-line-strong: #343941;
+  --color-line-hover: #4b525c;
+  /* Text, from headings down to decorative glyphs. */
+  --color-fg-strong: #f5f2ea;
+  --color-fg: #e4e0d7;
+  --color-fg-soft: #c6c2b9;
+  --color-muted: #a1a6ae;
+  --color-subtle: #868c95;
+  --color-faint: #5a606a;
+  /* Brand orange: solid fills, lighter edges, readable text, text on fills. */
+  --color-accent: #ff6a13;
+  --color-accent-hi: #ff8a3d;
+  --color-accent-fg: #ff9d5c;
+  --color-on-accent: #0c0d0f;
+  /* Status tones: a solid colour for dots and tints, `-fg` for text. */
+  --color-ok: #3ddc84;
+  --color-ok-fg: #74e8a6;
+  --color-warn: #ffb627;
+  --color-warn-fg: #ffcb5e;
+  --color-danger: #ff4545;
+  --color-danger-fg: #ff9393;
+  --color-info: #47b4ff;
+  --color-info-fg: #8dd1ff;
+  --color-special: #b28cff;
+  --color-special-fg: #ccb3ff;
+
+  --font-sans: 'Barlow', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+  /* Headings. */
+  --font-display: 'Barlow Condensed', var(--font-sans);
+  /* Small uppercase captions. */
+  --font-label: 'Barlow Condensed', var(--font-sans);
+  /* Large figures on stat tiles. */
+  --font-figure: 'JetBrains Mono Variable', var(--font-mono);
+
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 3px;
+  --radius-xl: 4px;
+  --radius-2xl: 4px;
+  /* Pills and status dots: round here, square in Pixel. */
+  --radius-pill: 9999px;
 }
 
 @layer base {
   :root {
     color-scheme: dark;
+    --title-case: uppercase;
+    --title-tracking: 0.04em;
+    --label-size: 0.75rem;
+    --label-tracking: 0.16em;
+    --label-weight: 700;
+  }
+
+  :root[data-theme='pixel'] {
+    --color-canvas: #17120e;
+    --color-surface: #261e17;
+    --color-raised: #33281f;
+    --color-line: #3d3026;
+    --color-line-strong: #4d3d2f;
+    --color-line-hover: #6b5644;
+    --color-fg-strong: #fbf1e3;
+    --color-fg: #efe2d0;
+    --color-fg-soft: #d8c6ae;
+    --color-muted: #b7a38a;
+    --color-subtle: #a08d76;
+    --color-faint: #6f5f4d;
+    --color-accent: #ff7a1a;
+    --color-accent-hi: #ffa45c;
+    --color-accent-fg: #ffa45c;
+    --color-on-accent: #1a0d03;
+    --color-ok: #8bd450;
+    --color-ok-fg: #a9e27a;
+    --color-warn: #ffc53d;
+    --color-warn-fg: #ffd772;
+    --color-danger: #ff5340;
+    --color-danger-fg: #ff9d90;
+    --color-info: #6cc3ff;
+    --color-info-fg: #9ad6ff;
+    --color-special: #c49bff;
+    --color-special-fg: #d9bcff;
+
+    --font-sans: 'Space Grotesk Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: 'Space Mono', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
+    --font-display: 'Pixelify Sans Variable', var(--font-sans);
+    --font-label: 'Silkscreen', var(--font-mono);
+    --font-figure: 'VT323', var(--font-mono);
+
+    --radius-sm: 0px;
+    --radius-md: 0px;
+    --radius-lg: 0px;
+    --radius-xl: 0px;
+    --radius-2xl: 0px;
+    --radius-pill: 0px;
+
+    --title-case: none;
+    --title-tracking: 0;
+    --label-size: 0.625rem;
+    --label-tracking: 0.02em;
+    --label-weight: 400;
+
+    /* Bevel light and shade, and the hard outline around raised parts. */
+    --bevel-hi: #4d3d2f;
+    --bevel-lo: #0d0a07;
+    --accent-bevel-hi: #ffa45c;
+    --accent-bevel-lo: #b84d05;
+    --edge: #000;
   }
 
   body {
-    @apply min-h-screen bg-zinc-950 font-sans text-zinc-200 antialiased;
+    @apply min-h-screen bg-canvas font-sans text-fg antialiased;
+  }
+
+  [data-theme='pixel'] body {
+    background-image:
+      linear-gradient(rgb(255 255 255 / 0.018) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(255 255 255 / 0.018) 1px, transparent 1px);
+    background-size: 16px 16px;
   }
 
   button:not(:disabled),
@@ -23,46 +150,469 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-orange-400);
+    outline: 2px solid var(--color-accent-hi);
     outline-offset: 2px;
   }
 }
 
+/* Headings: condensed capitals in Signal, pixel type in Pixel. */
+@utility title {
+  font-family: var(--font-display);
+  text-transform: var(--title-case);
+  letter-spacing: var(--title-tracking);
+}
+
+/* Small uppercase captions over figures and lists. */
+@utility label {
+  font-family: var(--font-label);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: var(--label-tracking);
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+/* A tinted chip, banner or icon well in one status tone. */
+@utility tone-ok {
+  border-color: color-mix(in oklab, var(--color-ok) 30%, transparent);
+  background-color: color-mix(in oklab, var(--color-ok) 10%, transparent);
+  color: var(--color-ok-fg);
+}
+@utility tone-warn {
+  border-color: color-mix(in oklab, var(--color-warn) 30%, transparent);
+  background-color: color-mix(in oklab, var(--color-warn) 10%, transparent);
+  color: var(--color-warn-fg);
+}
+@utility tone-danger {
+  border-color: color-mix(in oklab, var(--color-danger) 30%, transparent);
+  background-color: color-mix(in oklab, var(--color-danger) 10%, transparent);
+  color: var(--color-danger-fg);
+}
+@utility tone-info {
+  border-color: color-mix(in oklab, var(--color-info) 30%, transparent);
+  background-color: color-mix(in oklab, var(--color-info) 10%, transparent);
+  color: var(--color-info-fg);
+}
+@utility tone-special {
+  border-color: color-mix(in oklab, var(--color-special) 30%, transparent);
+  background-color: color-mix(in oklab, var(--color-special) 10%, transparent);
+  color: var(--color-special-fg);
+}
+@utility tone-neutral {
+  border-color: var(--color-line-strong);
+  background-color: color-mix(in oklab, var(--color-raised) 60%, transparent);
+  color: var(--color-fg-soft);
+}
+
 @layer components {
+  /* Panels: cards, stat tiles, dialogs. */
+  .surface {
+    @apply rounded-xl border border-line bg-surface;
+  }
+
+  /* A recessed area inside a panel: consoles, wells, inputs. */
+  .sunken {
+    @apply border border-line bg-canvas;
+  }
+
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-primary {
-    @apply border-orange-500/50 bg-orange-600 text-white enabled:hover:bg-orange-500;
+    @apply border-accent bg-accent text-on-accent enabled:hover:border-accent-hi enabled:hover:bg-accent-hi;
   }
 
   .btn-secondary {
-    @apply border-zinc-700 bg-zinc-800/60 text-zinc-200 enabled:hover:border-zinc-600 enabled:hover:bg-zinc-800;
+    @apply border-line-strong bg-raised text-fg enabled:hover:border-line-hover enabled:hover:text-fg-strong;
   }
 
   /* Anchors styled as buttons never match `:enabled`. */
   a.btn-primary {
-    @apply hover:bg-orange-500;
+    @apply hover:border-accent-hi hover:bg-accent-hi;
   }
 
   a.btn-secondary {
-    @apply hover:border-zinc-600 hover:bg-zinc-800;
+    @apply hover:border-line-hover hover:text-fg-strong;
   }
 
   .btn-danger {
-    @apply border-rose-500/50 bg-rose-600 text-white enabled:hover:bg-rose-500;
+    @apply border-danger/50 bg-danger/15 text-danger-fg enabled:hover:bg-danger/25;
   }
 
   .input {
-    @apply w-full min-w-0 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 enabled:hover:border-zinc-600 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-rose-500/70;
+    @apply w-full min-w-0 rounded-lg border border-line-strong bg-canvas px-3 py-2 text-sm text-fg-strong placeholder:text-faint enabled:hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger/70;
   }
 
   .checkbox {
-    @apply size-4 shrink-0 cursor-pointer accent-orange-500;
+    @apply size-4 shrink-0 cursor-pointer accent-accent;
   }
 
   .badge {
-    @apply inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-800/60 px-1.5 py-0.5 text-xs whitespace-nowrap text-zinc-300;
+    @apply inline-flex items-center gap-1 rounded-md border border-line-strong bg-raised/60 px-1.5 py-0.5 text-xs whitespace-nowrap text-fg-soft;
+  }
+
+  /* One tab of a TabBar; `aria-selected` marks the current one. */
+  .tab {
+    @apply inline-flex shrink-0 items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-sm font-medium text-muted transition-colors hover:border-line-strong hover:text-fg-strong focus-visible:-outline-offset-2 sm:px-4;
+  }
+
+  .tab[aria-selected='true'] {
+    @apply border-accent-hi text-fg-strong;
+  }
+
+  /*
+   * A status lamp. Signal draws a three-aspect railway signal (danger on top,
+   * caution, clear at the bottom); Pixel a single square LED.
+   */
+  .lamp {
+    @apply inline-flex shrink-0 flex-col items-center justify-around rounded-pill;
+    width: 8px;
+    height: 20px;
+    padding: 2px 0;
+    background: #050506;
+  }
+
+  .lamp > i {
+    @apply rounded-pill;
+    width: 4px;
+    height: 4px;
+    background: #23262b;
+  }
+
+  .lamp[data-tone='danger'] > i:nth-child(1) {
+    background: var(--color-danger);
+    box-shadow: 0 0 6px var(--color-danger);
+  }
+
+  .lamp:is([data-tone='warn'], [data-tone='info']) > i:nth-child(2) {
+    background: var(--color-warn);
+    box-shadow: 0 0 6px var(--color-warn);
+  }
+
+  .lamp[data-tone='ok'] > i:nth-child(3) {
+    background: var(--color-ok);
+    box-shadow: 0 0 6px var(--color-ok);
+  }
+
+  .lamp[data-pulse] > i {
+    animation: lamp-blink 1.2s steps(2) infinite;
+  }
+
+  /* One character of a split-flap display. */
+  .flap {
+    @apply relative isolate inline-grid place-items-center rounded-sm font-figure font-bold;
+    min-width: 1.1em;
+    padding: 0 0.2em;
+    height: 1.55em;
+    background: linear-gradient(#272a30 50%, #1e2126 50%);
+    box-shadow:
+      inset 0 0 0 1px rgb(0 0 0 / 0.55),
+      inset 0 1px 0 rgb(255 255 255 / 0.06),
+      0 1px 0 #000;
+  }
+
+  .flap::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: 1px;
+    z-index: -1;
+    background: #000;
+  }
+
+  .flap-gap {
+    @apply inline-block font-figure text-faint;
+    min-width: 0.4em;
+  }
+
+  /* Capacity as a row of cells, e.g. players out of max clients. */
+  .cells {
+    @apply flex gap-0.5;
+  }
+
+  .cells > i {
+    @apply h-1.5 min-w-0 flex-1 bg-raised;
+    max-width: 6px;
+  }
+
+  .cells > i[data-on] {
+    @apply bg-warn;
+  }
+
+  /* A danger banner gets hazard stripes. */
+  .hazard {
+    @apply relative overflow-hidden;
+  }
+
+  [data-theme='signal'] .hazard {
+    padding-left: 1.75rem;
+  }
+
+  [data-theme='signal'] .hazard::before {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 0.875rem;
+    background: repeating-linear-gradient(-45deg, var(--color-accent) 0 5px, #000 5px 10px);
+  }
+
+  [data-theme='pixel'] .hazard {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      color-mix(in oklab, var(--color-danger) 12%, transparent) 0 6px,
+      transparent 6px 12px
+    );
+  }
+
+  /* ---------- Signal ornaments ---------- */
+
+  [data-theme='signal'] .btn {
+    font-family: var(--font-label);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  [data-theme='signal'] .btn-primary {
+    box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.25);
+  }
+
+  [data-theme='signal'] .input:focus {
+    border-bottom-color: var(--color-accent);
+  }
+
+  [data-theme='signal'] .tab {
+    font-family: var(--font-label);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border-bottom-width: 3px;
+  }
+
+  [data-theme='signal'] .tab[aria-selected='true'] {
+    border-color: var(--color-accent);
+  }
+
+  /* ---------- Pixel ornaments ---------- */
+
+  [data-theme='pixel'] .surface {
+    border-width: 2px;
+    border-color: var(--edge);
+    box-shadow:
+      inset 2px 2px 0 var(--bevel-hi),
+      inset -2px -2px 0 var(--bevel-lo);
+  }
+
+  [data-theme='pixel'] :is(.sunken, .input) {
+    border-width: 2px;
+    border-color: var(--bevel-lo);
+    border-right-color: var(--bevel-hi);
+    border-bottom-color: var(--bevel-hi);
+  }
+
+  [data-theme='pixel'] .btn {
+    border-width: 2px;
+    border-color: var(--edge);
+    font-family: var(--font-display);
+    font-weight: 600;
+    box-shadow:
+      inset 2px 2px 0 var(--bevel-hi),
+      inset -2px -2px 0 var(--bevel-lo);
+  }
+
+  [data-theme='pixel'] .btn-primary {
+    box-shadow:
+      inset 2px 2px 0 var(--accent-bevel-hi),
+      inset -2px -2px 0 var(--accent-bevel-lo);
+  }
+
+  [data-theme='pixel'] .btn-danger {
+    background-color: #8a2418;
+    color: #ffe1dc;
+    box-shadow:
+      inset 2px 2px 0 #c4402f,
+      inset -2px -2px 0 #4a0f08;
+  }
+
+  [data-theme='pixel'] .btn:enabled:active,
+  [data-theme='pixel'] a.btn:active {
+    translate: 0 1px;
+    box-shadow:
+      inset 2px 2px 0 var(--bevel-lo),
+      inset -2px -2px 0 var(--bevel-hi);
+  }
+
+  [data-theme='pixel'] .badge {
+    border-color: var(--edge);
+  }
+
+  [data-theme='pixel'] .tab {
+    font-family: var(--font-display);
+  }
+
+  [data-theme='pixel'] .tab[aria-selected='true'] {
+    border-color: var(--color-accent);
+    color: var(--color-accent-fg);
+    background: var(--color-surface);
+    box-shadow: inset 2px 2px 0 var(--bevel-hi);
+  }
+
+  [data-theme='pixel'] .lamp {
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    outline: 2px solid var(--edge);
+    background: var(--color-faint);
+  }
+
+  [data-theme='pixel'] .lamp > i {
+    display: none;
+  }
+
+  [data-theme='pixel'] .lamp[data-tone='ok'] {
+    background: var(--color-ok);
+    box-shadow: 0 0 8px color-mix(in oklab, var(--color-ok) 60%, transparent);
+  }
+
+  [data-theme='pixel'] .lamp[data-tone='warn'] {
+    background: var(--color-warn);
+  }
+
+  [data-theme='pixel'] .lamp[data-tone='info'] {
+    background: var(--color-info);
+  }
+
+  [data-theme='pixel'] .lamp[data-tone='danger'] {
+    background: var(--color-danger);
+  }
+
+  [data-theme='pixel'] .lamp[data-pulse] {
+    animation: lamp-blink 1s steps(2) infinite;
+  }
+
+  /* Pixel shows figures plainly, in its pixel numerals. */
+  [data-theme='pixel'] .flap {
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    font-weight: 400;
+  }
+
+  [data-theme='pixel'] .flap::after {
+    display: none;
+  }
+
+  [data-theme='pixel'] .cells > i {
+    max-width: none;
+    box-shadow: inset 1px 1px 0 #000;
+  }
+
+  [data-theme='pixel'] .cells > i[data-on] {
+    @apply bg-ok;
+    box-shadow: inset 0 -2px 0 #4f8a26;
+  }
+}
+
+@keyframes lamp-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lamp[data-pulse],
+  .lamp[data-pulse] > i {
+    animation: none;
+  }
+}
+
+/* Pixel server cards: a strip of the map's climate, with a train when running. */
+@layer components {
+  .terrain {
+    --t1: #3e7a32;
+    --t2: #478a39;
+    --t3: #4e9440;
+    position: relative;
+    height: 4.5rem;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-bottom: 2px solid var(--edge, #000);
+    background: conic-gradient(from 90deg at 8px 8px, var(--t1) 25%, var(--t2) 0 50%, var(--t1) 0 75%, var(--t3) 0)
+      0 0 / 16px 16px;
+  }
+
+  .terrain[data-landscape='arctic'] {
+    --t1: #c9d6df;
+    --t2: #dfe8ee;
+    --t3: #b8c7d1;
+  }
+
+  .terrain[data-landscape='tropic'] {
+    --t1: #cfa75a;
+    --t2: #d9b46a;
+    --t3: #5f9a3a;
+  }
+
+  .terrain[data-landscape='toyland'] {
+    --t1: #9c4a86;
+    --t2: #b05a99;
+    --t3: #8a3f76;
+  }
+
+  .terrain-rails {
+    position: absolute;
+    inset-inline: 0;
+    top: 2.375rem;
+    height: 12px;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 6px, rgb(0 0 0 / 0.35) 6px 8px),
+      linear-gradient(#4f4a44 0 5px, #c9b98d 5px 6px, #4f4a44 6px 12px);
+  }
+
+  .terrain-train {
+    position: absolute;
+    top: calc(2.375rem - 5px);
+    left: 30%;
+    display: flex;
+    gap: 2px;
+  }
+
+  .terrain-train > i {
+    width: 22px;
+    height: 12px;
+    background: var(--color-accent);
+    box-shadow:
+      inset 0 -3px 0 var(--accent-bevel-lo, #b84d05),
+      inset 0 2px 0 var(--accent-bevel-hi, #ffa45c),
+      0 0 0 1px #000;
+  }
+
+  /* The locomotive leads, to the right. */
+  .terrain-train > i:last-child {
+    width: 26px;
+    background: #2b2b2b;
+    box-shadow:
+      inset 0 -3px 0 #111,
+      0 0 0 1px #000;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .terrain-train {
+      animation: terrain-train 18s linear infinite;
+    }
+  }
+}
+
+@keyframes terrain-train {
+  from {
+    left: -110px;
+  }
+  to {
+    left: 100%;
   }
 }

@@ -71,7 +71,7 @@
 
   <Card title="Economy trends" description="Recorded in game time since the current game began">
     {#if session.history === null}
-      <p class="flex items-center justify-center gap-2 py-12 text-sm text-zinc-500" role="status">
+      <p class="flex items-center justify-center gap-2 py-12 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
           Loading the history…
@@ -85,13 +85,13 @@
   </Card>
 
   <section class="space-y-3" aria-label="Companies">
-    <h3 class="text-sm font-semibold text-zinc-100">
+    <h3 class="text-sm title font-semibold text-fg-strong">
       Companies
-      <span class="ml-1 font-mono text-zinc-500 tabular-nums">{companies.length}</span>
+      <span class="ml-1 font-mono text-subtle tabular-nums">{companies.length}</span>
     </h3>
     {#if companies.length === 0}
-      <div class="rounded-xl border border-dashed border-zinc-800 px-4 py-12 text-center text-sm text-zinc-500">
-        <Building2 class="mx-auto mb-2 size-7 text-zinc-700" />
+      <div class="rounded-xl border border-dashed border-line px-4 py-12 text-center text-sm text-subtle">
+        <Building2 class="mx-auto mb-2 size-7 text-faint" />
         {blocker ?? 'No company has been founded in this game yet.'}
       </div>
     {:else}
@@ -116,11 +116,11 @@
     }}
   >
     <p>
-      This <strong class="text-zinc-200">permanently removes the idle company</strong> from the game,
+      This <strong class="text-fg">permanently removes the idle company</strong> from the game,
       with its vehicles and property. It cannot be undone.
     </p>
     {#if !busy && targetBlocker}
-      <p class="text-rose-300" role="alert">{targetBlocker}</p>
+      <p class="text-danger-fg" role="alert">{targetBlocker}</p>
     {/if}
   </ConfirmModal>
 {/if}

@@ -12,11 +12,11 @@
   );
 
   const textClasses: Record<Tone, string> = {
-    ok: 'text-emerald-300',
-    info: 'text-sky-300',
-    warn: 'text-amber-300',
-    danger: 'text-rose-300',
-    neutral: 'text-zinc-400',
+    ok: 'text-ok-fg',
+    info: 'text-info-fg',
+    warn: 'text-warn-fg',
+    danger: 'text-danger-fg',
+    neutral: 'text-muted',
   };
 </script>
 
@@ -24,8 +24,8 @@
   href="/system"
   use:link
   title="OpenTTD runtime: {detail}"
-  class="flex min-w-0 items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs transition-colors hover:border-zinc-700"
+  class="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs transition-colors hover:border-line-strong"
 >
-  <span class="text-zinc-500">OpenTTD</span>
+  <span class="text-subtle">OpenTTD</span>
   <span class="max-w-32 truncate font-mono {textClasses[view.tone]}">{detail}</span>
 </a>

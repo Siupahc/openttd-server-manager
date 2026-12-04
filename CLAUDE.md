@@ -127,6 +127,7 @@ Standard client message types: `subscribe`, `unsubscribe`, `ping`, `console.comm
 - Use Svelte 5 runes (`$state`, `$derived`, `$props`, `$effect`) — no legacy Svelte 4 `export let` or `writable` stores.
 - Strict TypeScript (`strict: true`, no `any`).
 - Tailwind CSS v4 utility classes, dark-mode-first design, crisp dashboard aesthetics (clean borders, clear status indicators, high contrast).
+- Two themes, **Signal** (default) and **Pixel**, chosen per browser (`lib/theme.svelte.ts`, `data-theme` on `<html>`). Colours, fonts and radii are semantic tokens defined in `src/app.css`: use `bg-canvas/surface/raised`, `border-line/line-strong`, `text-fg-strong/fg/fg-soft/muted/subtle/faint`, `accent`, and the `ok/warn/danger/info/special` tones (`text-ok-fg`, `bg-ok/10`, or the `tone-*` utilities). Never use Tailwind's raw palette (`zinc-*`, `orange-*`, …) or hex colours in components (OpenTTD company colours excepted). Use the shared classes (`surface`, `btn`, `badge`, `input`, `tab`, `label`, `title`) and the `signal:` / `pixel:` variants for theme-specific touches, and check both themes.
 - Verify with `npm run check` and `npm run build` in `web/`.
 
 ## Environment Variables
