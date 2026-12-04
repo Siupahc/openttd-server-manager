@@ -10,7 +10,6 @@
   import SearchX from '@lucide/svelte/icons/search-x';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import SquareTerminal from '@lucide/svelte/icons/square-terminal';
-  import Trash2 from '@lucide/svelte/icons/trash-2';
   import Users from '@lucide/svelte/icons/users';
   import { onMount, untrack } from 'svelte';
   import ActivityFeed from '../components/ActivityFeed.svelte';
@@ -19,8 +18,8 @@
   import ChatPanel from '../components/ChatPanel.svelte';
   import CompaniesPanel from '../components/CompaniesPanel.svelte';
   import ConfigCard from '../components/ConfigCard.svelte';
-  import ConfirmModal from '../components/ConfirmModal.svelte';
   import ConsoleTerminal from '../components/ConsoleTerminal.svelte';
+  import DeleteServerButton from '../components/DeleteServerButton.svelte';
   import LifecycleControls from '../components/LifecycleControls.svelte';
   import NewGRFsPanel from '../components/NewGRFsPanel.svelte';
   import PendingRestartBanner from '../components/PendingRestartBanner.svelte';
@@ -127,9 +126,6 @@
     router.setQuery('tab', next === 'console' ? null : next);
   }
 
-  let confirming = $state(false);
-  let force = $state(false);
-
   const stats = $derived.by((): { label: string; value: string; title?: string }[] => {
     if (!server) return [];
     const { runtime, config } = server;
@@ -149,18 +145,10 @@
     ];
   });
 
-  function askDelete(): void {
-    force = false;
-    confirming = true;
-  }
-
-  async function confirmDelete(): Promise<void> {
-    if (!server) return;
-    const target = server.id;
-    const deleted = await lifecycle.delete(server, active && force);
-    confirming = false;
+  /** Leaves the page once its server is deleted, unless the user moved on. */
+  function leaveDeleted(target: string): void {
     const { route } = router;
-    if (deleted && route.name === 'server-detail' && route.params.id === target) {
+    if (route.name === 'server-detail' && route.params.id === target) {
       router.navigate('/', { replace: true });
     }
   }
@@ -205,15 +193,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <LifecycleControls {server} />
-          <button
-            type="button"
-            class="btn btn-secondary !text-danger-fg"
-            disabled={pending !== undefined}
-            onclick={askDelete}
-          >
-            <Trash2 class="size-4" />
-            Delete
-          </button>
+          <DeleteServerButton {server} ondeleted={leaveDeleted} />
         </div>
       </div>
     </div>
@@ -306,25 +286,4 @@
     </div>
   </div>
 
-  {#if confirming}
-    <ConfirmModal
-      title="Delete “{server.name}”?"
-      confirmLabel={active ? 'Force stop and delete' : 'Delete server'}
-      busy={pending === 'delete'}
-      confirmDisabled={(active && !force) || (pending !== undefined && pending !== 'delete')}
-      onconfirm={confirmDelete}
-      oncancel={() => (confirming = false)}
-    >
-      <p>
-        This permanently deletes the server, including its
-        <strong class="text-fg">configuration and savegames</strong>. It cannot be undone.
-      </p>
-      {#if active}
-        <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-danger/30 bg-danger/10 p-3 text-danger-fg">
-          <input type="checkbox" class="checkbox mt-0.5" disabled={pending === 'delete'} bind:checked={force} />
-          <span>The server is active. Force stop it and delete it; connected players are dropped.</span>
-        </label>
-      {/if}
-    </ConfirmModal>
-  {/if}
 {/if}

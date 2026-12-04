@@ -5,6 +5,7 @@
   import { link, serverHref } from '../lib/router.svelte';
   import { gameTypeLabel, mapLabel, serverStateView } from '../lib/server-meta';
   import CapacityCells from './CapacityCells.svelte';
+  import DeleteServerButton from './DeleteServerButton.svelte';
   import LifecycleControls from './LifecycleControls.svelte';
   import PortBadge from './PortBadge.svelte';
   import ServerStatePill from './ServerStatePill.svelte';
@@ -76,6 +77,7 @@
               <a {href} use:link class="btn btn-secondary !px-2" title="Open console" aria-label="Open {server.name}">
                 <SquareTerminal class="size-4" />
               </a>
+              <DeleteServerButton {server} compact />
             </div>
           </td>
         </tr>

@@ -7,6 +7,7 @@
   import { gameTypeLabel, isActive, mapLabel } from '../lib/server-meta';
   import { theme } from '../lib/theme.svelte';
   import CapacityCells from './CapacityCells.svelte';
+  import DeleteServerButton from './DeleteServerButton.svelte';
   import LifecycleControls from './LifecycleControls.svelte';
   import PortBadge from './PortBadge.svelte';
   import ServerStatePill from './ServerStatePill.svelte';
@@ -87,5 +88,6 @@
       <SquareTerminal class="size-4" />
       Console
     </a>
+    <DeleteServerButton {server} compact />
   </div>
 </article>
