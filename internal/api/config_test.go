@@ -14,6 +14,7 @@ import (
 )
 
 func TestMilestone2RoutesRequireAuth(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	for _, route := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/settings/catalog"},
@@ -60,6 +61,7 @@ func errorOf(t *testing.T, body string) ErrorBody {
 }
 
 func TestConfigRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	call := routeCaller(t, env, env.login(t))
 
@@ -137,6 +139,7 @@ func TestConfigRoutes(t *testing.T) {
 
 // The real manager, so that api and server agree on requests and errors.
 func TestConfigWithServerManager(t *testing.T) {
+	t.Parallel()
 	env, cfg := newManagerEnv(t)
 	call := caller(t, env.login(t), env.url)
 

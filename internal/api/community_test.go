@@ -37,6 +37,7 @@ var communityRoutes = []struct{ method, path string }{
 }
 
 func TestCommunityRoutesRequireAuth(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	env.login(t) // an account exists, but these requests carry no session
 	for _, route := range communityRoutes {
@@ -49,6 +50,7 @@ func TestCommunityRoutesRequireAuth(t *testing.T) {
 }
 
 func TestCommunityMethodNotAllowed(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	for path, allow := range map[string]string{
 		"/api/v1/servers/a/players/2/kick":    "POST",
@@ -70,6 +72,7 @@ func TestCommunityMethodNotAllowed(t *testing.T) {
 }
 
 func TestPlayerRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	call := routeCaller(t, env, env.login(t))
 	const base = "/api/v1/servers/a/players/"
@@ -119,6 +122,7 @@ func TestPlayerRoutes(t *testing.T) {
 }
 
 func TestBanRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	call := routeCaller(t, env, env.login(t))
 	const base = "/api/v1/servers/a/bans"
@@ -156,6 +160,7 @@ func TestBanRoutes(t *testing.T) {
 }
 
 func TestCompanyAndChatRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	call := routeCaller(t, env, env.login(t))
 	const base = "/api/v1/servers/a"
@@ -201,6 +206,7 @@ func TestCompanyAndChatRoutes(t *testing.T) {
 }
 
 func TestActivityRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	call := routeCaller(t, env, env.login(t))
 	for path, server := range map[string]string{"/api/v1/activity": "", "/api/v1/servers/a/activity": "a"} {
@@ -233,6 +239,7 @@ func TestActivityRoutes(t *testing.T) {
 // Every protected request runs with the user of its session as the actor, also
 // where the operation outlives the request.
 func TestRequestsAreAttributedToTheUser(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	actors := make(chan string, 1)

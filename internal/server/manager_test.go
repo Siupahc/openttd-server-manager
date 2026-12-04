@@ -47,6 +47,7 @@ func testTiming() Timing {
 		StopGrace:          500 * time.Millisecond,
 		DrainTimeout:       20 * time.Millisecond,
 		ShutdownTimeout:    20 * time.Second,
+		SaveSettle:         40 * time.Millisecond,
 	}
 }
 
@@ -305,6 +306,7 @@ func (r *recorder) awaitStates(t *testing.T, id string, want ...State) {
 }
 
 func TestCreateGetListDelete(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	if list := h.m.List(); list == nil || len(list) != 0 {
@@ -414,6 +416,7 @@ func TestCreateGetListDelete(t *testing.T) {
 func errOf[T any](_ T, err error) error { return err }
 
 func TestCreateValidationAndPorts(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	for name, req := range map[string]CreateRequest{
@@ -456,6 +459,7 @@ func TestCreateValidationAndPorts(t *testing.T) {
 }
 
 func TestPortAllocation(t *testing.T) {
+	t.Parallel()
 	games, admins := portRange{13999, 14001}, portRange{14000, 14003}
 	if got, err := allocateAdminPort(admins, games, map[int]bool{14002: true}, 14003); err == nil {
 		t.Errorf("admin port = %d, want exhaustion", got)
@@ -469,6 +473,7 @@ func TestPortAllocation(t *testing.T) {
 }
 
 func TestGamePortExhaustionAndConcurrentCreate(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(o *Options) { o.Config.PortRangeStart, o.Config.PortRangeEnd = 4000, 4004 })
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
@@ -498,6 +503,7 @@ func TestGamePortExhaustionAndConcurrentCreate(t *testing.T) {
 }
 
 func TestCreateCleansUpWhenInsertFails(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	if _, err := h.opts.DB.Exec(`CREATE TRIGGER nope BEFORE INSERT ON servers BEGIN SELECT RAISE(ABORT, 'nope'); END`); err != nil {
 		t.Fatal(err)
@@ -515,6 +521,7 @@ func TestCreateCleansUpWhenInsertFails(t *testing.T) {
 }
 
 func TestServerDirRejectsTraversal(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"", "..", "../x", "srv_../../../..", "srv_0123456789ab/..", "srv_0123456789AB", `srv_0123456789ab\x`} {
 		if dir, err := serverDir("/data", id); err == nil {
 			t.Errorf("serverDir(%q) = %q", id, dir)
@@ -523,6 +530,7 @@ func TestServerDirRejectsTraversal(t *testing.T) {
 }
 
 func TestLifecycleWithAdminBridge(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.net.refuse = 3
 	ctx := context.Background()
@@ -657,6 +665,7 @@ func TestLifecycleWithAdminBridge(t *testing.T) {
 }
 
 func TestStopFallsBackToStdin(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.net.refuse = -1
 	v := h.create(t, CreateRequest{}, "")
@@ -680,6 +689,7 @@ func TestStopFallsBackToStdin(t *testing.T) {
 }
 
 func TestStopKillsStubbornProcess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(o *Options) { o.Timing.QuitTimeout = 100 * time.Millisecond })
 	v := h.create(t, CreateRequest{}, "stubborn")
 	h.start(t, v.ID)
@@ -692,6 +702,7 @@ func TestStopKillsStubbornProcess(t *testing.T) {
 }
 
 func TestUnexpectedExit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 
@@ -734,6 +745,7 @@ func TestUnexpectedExit(t *testing.T) {
 }
 
 func TestCrashLoopGivesUp(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.net.refuse = -1
 	v := h.create(t, CreateRequest{AutoRestart: true}, "crash")
@@ -762,6 +774,7 @@ func TestCrashLoopGivesUp(t *testing.T) {
 }
 
 func TestStopCancelsPendingRestart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(o *Options) { o.Timing.RestartBackoff = []time.Duration{time.Hour} })
 	h.net.refuse = -1
 	v := h.create(t, CreateRequest{AutoRestart: true}, "crash")
@@ -776,6 +789,7 @@ func TestStopCancelsPendingRestart(t *testing.T) {
 }
 
 func TestStartFailure(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(o *Options) { o.Config.OpenTTDBin = filepath.Join(o.Config.DataDir, "missing") })
 	v := h.create(t, CreateRequest{AutoRestart: true}, "")
 	if err := h.m.Start(context.Background(), v.ID); err == nil {
@@ -799,6 +813,7 @@ func TestStartFailure(t *testing.T) {
 }
 
 func TestUnreachableAdminPortIsReported(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(o *Options) { o.Timing.AdminConnectWindow = 30 * time.Millisecond })
 	h.net.refuse = 20
 	v := h.create(t, CreateRequest{}, "")
@@ -811,6 +826,7 @@ func TestUnreachableAdminPortIsReported(t *testing.T) {
 }
 
 func TestLoadExistingAndAutoStart(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	manual := h.create(t, CreateRequest{Name: "manual", RconPassword: "x"}, "")
@@ -848,6 +864,7 @@ func TestLoadExistingAndAutoStart(t *testing.T) {
 }
 
 func TestLoadExistingUpgradesBindAddresses(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "old"}, "")
@@ -888,6 +905,7 @@ func TestLoadExistingUpgradesBindAddresses(t *testing.T) {
 }
 
 func TestShutdown(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(o *Options) { o.Timing.RestartBackoff = []time.Duration{time.Hour} })
 	ctx := context.Background()
 	first := h.create(t, CreateRequest{}, "")
@@ -924,6 +942,7 @@ func TestShutdown(t *testing.T) {
 }
 
 func TestShutdownKillsWhenTimeRunsOut(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, func(o *Options) {
 		o.Timing.QuitTimeout, o.Timing.StopGrace = time.Minute, time.Minute
 	})
@@ -956,6 +975,7 @@ func TestShutdownKillsWhenTimeRunsOut(t *testing.T) {
 }
 
 func TestConcurrentOperations(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{}, "")

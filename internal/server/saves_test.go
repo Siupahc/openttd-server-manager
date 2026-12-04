@@ -54,6 +54,7 @@ func savePaths(files []saves.SaveFile) []string {
 }
 
 func TestSaveFiles(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{}, "")
@@ -165,6 +166,7 @@ func (r *hookReader) Read(p []byte) (int, error) {
 }
 
 func TestUploadToDeletedServerLeavesNothing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{}, "")
@@ -183,7 +185,11 @@ func TestUploadToDeletedServerLeavesNothing(t *testing.T) {
 }
 
 func TestSaveNow(t *testing.T) {
-	h := newHarness(t, func(o *Options) { o.Timing.SaveTimeout = 2 * time.Second })
+	t.Parallel()
+	h := newHarness(t, func(o *Options) {
+		o.Timing.SaveTimeout = 400 * time.Millisecond
+		o.Timing.SaveSettle = 40 * time.Millisecond
+	})
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{}, "")
 	console := h.useConsole(t, v.ID)
@@ -210,10 +216,10 @@ func TestSaveNow(t *testing.T) {
 
 	// Overwriting, with the file finished in the background.
 	h.writeSave(t, v.ID, "save/slow.sav", time.Hour)
-	console.set(func(c *fakeConsole) { c.slowSaves = 800 * time.Millisecond })
+	console.set(func(c *fakeConsole) { c.slowSaves = 150 * time.Millisecond })
 	start := time.Now()
 	file, err = h.m.SaveNow(ctx, v.ID, "slow")
-	if err != nil || file.SizeBytes != int64(len(completeSave)) || time.Since(start) < 800*time.Millisecond {
+	if err != nil || file.SizeBytes != int64(len(completeSave)) || time.Since(start) < 150*time.Millisecond {
 		t.Fatalf("slow save = %+v after %s, %v", file, time.Since(start), err)
 	}
 	console.set(func(c *fakeConsole) { c.slowSaves = 0 })
@@ -250,6 +256,7 @@ func TestSaveNow(t *testing.T) {
 }
 
 func TestLoadSave(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{}, "")
@@ -319,6 +326,7 @@ func TestLoadSave(t *testing.T) {
 }
 
 func TestStartupSave(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.net.refuse = -1 // the arguments are only recorded without admin console
 	ctx := context.Background()
@@ -391,6 +399,7 @@ func TestStartupSave(t *testing.T) {
 }
 
 func TestConcurrentConfigurationAndLifecycle(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{}, "")
@@ -430,6 +439,7 @@ func TestConcurrentConfigurationAndLifecycle(t *testing.T) {
 }
 
 func TestCreateDefaultsAndTownName(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 
@@ -502,6 +512,7 @@ func TestCreateDefaultsAndTownName(t *testing.T) {
 }
 
 func TestSaveBeforeQuit(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "AutoSaveOnStop"}, "")

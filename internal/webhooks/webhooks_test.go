@@ -122,6 +122,7 @@ func publish(bus *events.Bus, serverID, action, summary string) {
 }
 
 func TestCRUDNeverLeaksSecret(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	if list, err := s.List(ctx); err != nil || list == nil || len(list) != 0 {
@@ -215,6 +216,7 @@ func TestCRUDNeverLeaksSecret(t *testing.T) {
 }
 
 func TestValidation(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	valid := func() CreateRequest {
 		return CreateRequest{Name: "n", URL: "https://example.com/hook", Events: []string{"*"}}
@@ -262,6 +264,7 @@ func TestValidation(t *testing.T) {
 }
 
 func TestMatching(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		patterns []string
 		action   string
@@ -317,6 +320,7 @@ func TestMatching(t *testing.T) {
 }
 
 func TestSendTestGenericSignature(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	srv, ch := receiver(t, http.StatusOK)
 	d := newDispatcher(t, s, events.NewBus(nil), nil)
@@ -358,6 +362,7 @@ func TestSendTestGenericSignature(t *testing.T) {
 }
 
 func TestSendTestFailures(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	d := newDispatcher(t, s, events.NewBus(nil), nil)
 	srv, _ := receiver(t, http.StatusInternalServerError)
@@ -392,6 +397,7 @@ func TestSendTestFailures(t *testing.T) {
 }
 
 func TestChatFormats(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	d := newDispatcher(t, s, events.NewBus(nil), nil)
 	srv, ch := receiver(t, http.StatusNoContent)
@@ -449,6 +455,7 @@ func TestChatFormats(t *testing.T) {
 }
 
 func TestDispatcherDeliversBusEvents(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	bus := events.NewBus(nil)
 	defer bus.Close()
@@ -497,6 +504,7 @@ func TestDispatcherDeliversBusEvents(t *testing.T) {
 }
 
 func TestSlowReceiverNeitherBlocksBusNorShutdown(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	bus := events.NewBus(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	var hits atomic.Int32

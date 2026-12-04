@@ -257,6 +257,7 @@ func (f *fakeServers) ListActivity(_ context.Context, filter activity.ListFilter
 }
 
 func TestServerRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	call := func(method, path, payload string, status int, calls ...string) string {
@@ -325,6 +326,7 @@ func (m missing) Error() string { return string(m) }
 func (missing) Unwrap() error { return server.ErrNotFound }
 
 func TestServerErrorMapping(t *testing.T) {
+	t.Parallel()
 	var logs syncBuffer
 	env := newTestEnv(t, testOptions{logger: newTextLogger(&logs)})
 	client := env.login(t)
@@ -398,6 +400,7 @@ func TestServerErrorMapping(t *testing.T) {
 }
 
 func TestMethodNotAllowedListsMethods(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	for path, allow := range map[string]string{
 		"/api/health":               "GET, HEAD",
@@ -437,6 +440,7 @@ func TestMethodNotAllowedListsMethods(t *testing.T) {
 // A client that gives up must not cancel, and thereby turn into a kill, an
 // operation that stops a server.
 func TestStoppingOutlivesTheRequest(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	for _, tc := range []struct {
@@ -514,6 +518,7 @@ func caller(t *testing.T, client *http.Client, base string) func(method, path, p
 }
 
 func TestWithServerManager(t *testing.T) {
+	t.Parallel()
 	env, cfg := newManagerEnv(t)
 	call := caller(t, env.login(t), env.url)
 

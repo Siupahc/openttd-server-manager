@@ -53,6 +53,7 @@ func lastCompanies(t *testing.T, h *harness, id string, atLeast int) (int, Compa
 }
 
 func TestCompaniesLifecycle(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, withActivity(t))
 	if _, err := h.m.GetEconomy("srv_000000000000"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown server = %v", err)
@@ -164,6 +165,7 @@ func TestCompaniesLifecycle(t *testing.T) {
 }
 
 func TestEconomyHistory(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	id, session := h.startConnected(t)
 	session.send(

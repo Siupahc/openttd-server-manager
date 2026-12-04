@@ -171,6 +171,7 @@ func names(t *testing.T, s *Store) []string {
 }
 
 func TestCreateContents(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		autosaves bool
@@ -211,6 +212,7 @@ func TestCreateContents(t *testing.T) {
 }
 
 func TestCreateSkipsLinks(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	dir := newServerDir(t)
 	outside := t.TempDir()
@@ -238,6 +240,7 @@ func TestCreateSkipsLinks(t *testing.T) {
 }
 
 func TestCreateSkipsHardLinkedSecrets(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	dir := newServerDir(t)
 	if err := os.Link(filepath.Join(dir, "secrets.cfg"), filepath.Join(dir, "save", "innocent.sav")); err != nil {
@@ -250,6 +253,7 @@ func TestCreateSkipsHardLinkedSecrets(t *testing.T) {
 }
 
 func TestCreateFailures(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	ctx := context.Background()
 	if _, err := s.Create(ctx, serverID, "x", filepath.Join(t.TempDir(), "missing"), false, 0); !errors.Is(err, ErrNotFound) {
@@ -275,6 +279,7 @@ func TestCreateFailures(t *testing.T) {
 }
 
 func TestListAndRetention(t *testing.T) {
+	t.Parallel()
 	s, c := newStore(t)
 	list, err := s.List(serverID)
 	if err != nil || list == nil || len(list) != 0 {
@@ -309,6 +314,7 @@ func TestListAndRetention(t *testing.T) {
 }
 
 func TestRetentionKeepsNewest(t *testing.T) {
+	t.Parallel()
 	s, c := newStore(t)
 	dir := newServerDir(t)
 	for range 3 { // all within one second
@@ -325,6 +331,7 @@ func TestRetentionKeepsNewest(t *testing.T) {
 }
 
 func TestOpenDeleteValidation(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	write(t, s.dir, "backup-outside.tar.gz", "x")
 	b := create(t, s, newServerDir(t), false, 0)
@@ -381,6 +388,7 @@ func TestOpenDeleteValidation(t *testing.T) {
 }
 
 func TestSchedules(t *testing.T) {
+	t.Parallel()
 	s, c := newStore(t)
 	ctx := context.Background()
 
@@ -472,6 +480,7 @@ func save(t *testing.T, s *Store, schedule Schedule) {
 }
 
 func TestRunOnce(t *testing.T) {
+	t.Parallel()
 	s, c := newStore(t)
 	ctx := context.Background()
 	save(t, s, Schedule{ServerID: serverID, Enabled: true, IntervalMinutes: 15, KeepCount: 3, IncludeAutosaves: true})
@@ -511,6 +520,7 @@ func TestRunOnce(t *testing.T) {
 }
 
 func TestRunOncePanic(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	save(t, s, Schedule{ServerID: serverID, Enabled: true, IntervalMinutes: 15, KeepCount: 1})
 	r := &fakeRunner{run: func(context.Context, string) error { panic("kaboom") }}
@@ -522,6 +532,7 @@ func TestRunOncePanic(t *testing.T) {
 }
 
 func TestStartAndShutdown(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	save(t, s, Schedule{ServerID: serverID, Enabled: true, IntervalMinutes: 15, KeepCount: 1})
 	started := make(chan struct{})

@@ -12,6 +12,7 @@ import (
 // TestLive checks the protocol against the official service. It needs the
 // network, so it only runs with BANANAS_LIVE_TEST=1.
 func TestLive(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("BANANAS_LIVE_TEST") != "1" {
 		t.Skip("set BANANAS_LIVE_TEST=1 to contact the BaNaNaS service")
 	}

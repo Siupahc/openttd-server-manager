@@ -76,6 +76,7 @@ var protectedRoutes = []struct{ method, path string }{
 }
 
 func TestProtectedRoutesRequireASession(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	env.login(t) // an account exists, but the requests below carry no session
 	for _, route := range protectedRoutes {
@@ -102,6 +103,7 @@ func TestProtectedRoutesRequireASession(t *testing.T) {
 }
 
 func TestPublicRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	for _, p := range []string{"/api/health", "/api/v1/auth/status", "/", "/login"} {
 		if resp, body := do(t, http.MethodGet, env.url+p); resp.StatusCode != http.StatusOK {
@@ -126,6 +128,7 @@ func sessionCookie(t *testing.T, resp *http.Response) *http.Cookie {
 }
 
 func TestAuthFlow(t *testing.T) {
+	t.Parallel()
 	var logs syncBuffer
 	clock := &fakeClock{now: time.Unix(1_000_000, 0)}
 	env := newTestEnv(t, testOptions{logger: newTextLogger(&logs), limit: LoginRateLimit{Burst: 2, Now: clock.Now}})
@@ -225,6 +228,7 @@ func TestAuthFlow(t *testing.T) {
 }
 
 func TestAuthDatabaseFailure(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	if _, err := env.db.ExecContext(t.Context(), `DROP TABLE sessions`); err != nil {
@@ -251,6 +255,7 @@ func TestAuthDatabaseFailure(t *testing.T) {
 }
 
 func TestRequestBodies(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{limit: LoginRateLimit{Burst: 100}})
 	client := env.login(t)
 	huge := `{"username":"` + strings.Repeat("x", maxBodyBytes) + `"}`
@@ -271,6 +276,7 @@ func TestRequestBodies(t *testing.T) {
 }
 
 func TestRateLimiter(t *testing.T) {
+	t.Parallel()
 	clock := &fakeClock{now: time.Unix(0, 0)}
 	l := newRateLimiter(LoginRateLimit{Now: clock.Now})
 	take := func(key string, want bool) {
@@ -319,6 +325,7 @@ func (c *countingCommands) ExecuteConsoleCommand(context.Context, string, string
 }
 
 func TestLogoutClosesWebSocketsOfTheSession(t *testing.T) {
+	t.Parallel()
 	commands := &countingCommands{}
 	env := newTestEnv(t, testOptions{commands: commands, limit: LoginRateLimit{Burst: 100}})
 	leaving := env.login(t)
@@ -389,6 +396,7 @@ func (d *disconnectRecorder) recorded() []string {
 }
 
 func TestSessionDisconnectorSelection(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	logout := func(opts Options, want int) {
 		t.Helper()
@@ -433,6 +441,7 @@ func TestSessionDisconnectorSelection(t *testing.T) {
 }
 
 func TestClientIPBehindTrustedProxies(t *testing.T) {
+	t.Parallel()
 	trusted := []netip.Prefix{
 		netip.MustParsePrefix("127.0.0.1/32"),
 		netip.MustParsePrefix("::1/128"),
@@ -480,6 +489,7 @@ func TestClientIPBehindTrustedProxies(t *testing.T) {
 }
 
 func TestLoginRateLimitUsesTrustedProxies(t *testing.T) {
+	t.Parallel()
 	loopback := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}
 	for name, tc := range map[string]struct {
 		trusted []netip.Prefix
@@ -520,6 +530,7 @@ func TestLoginRateLimitUsesTrustedProxies(t *testing.T) {
 }
 
 func TestClientIP(t *testing.T) {
+	t.Parallel()
 	for remote, want := range map[string]string{
 		"192.0.2.1:5000":          "192.0.2.1",
 		"[::ffff:192.0.2.1]:5000": "192.0.2.1",
@@ -537,6 +548,7 @@ func TestClientIP(t *testing.T) {
 }
 
 func TestSetupToken(t *testing.T) {
+	t.Parallel()
 	const token = "one-time-setup-token-1234567890"
 	clock := &fakeClock{now: time.Unix(2_000_000, 0)}
 	env := newTestEnv(t, testOptions{

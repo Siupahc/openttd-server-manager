@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/ulikunitz/xz"
+	"github.com/ulikunitz/xz/lzma"
 
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
@@ -31,7 +32,7 @@ const testRelease = "15.3"
 func releaseServer(t *testing.T, content []byte) string {
 	t.Helper()
 	var buf bytes.Buffer
-	compressed, err := xz.NewWriter(&buf)
+	compressed, err := xz.WriterConfig{DictCap: 4096, Matcher: lzma.HashTable4}.NewWriter(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +121,7 @@ func (h *harness) pin(t *testing.T, id, version string) ServerView {
 }
 
 func TestOpenTTDVersions(t *testing.T) {
+	t.Parallel()
 	h, releases := newM5Harness(t)
 	ctx := WithActor(context.Background(), "alice")
 
@@ -198,6 +200,7 @@ func TestOpenTTDVersions(t *testing.T) {
 }
 
 func TestWithoutVersionManager(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	if _, err := h.m.Create(context.Background(), CreateRequest{Name: "x", OpenTTDVersion: testRelease}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("create: %v", err)
@@ -208,6 +211,7 @@ func TestWithoutVersionManager(t *testing.T) {
 }
 
 func TestRestoreBackup(t *testing.T) {
+	t.Parallel()
 	h := newM4Harness(t)
 	ctx := WithActor(context.Background(), "alice")
 	v := h.create(t, CreateRequest{Name: "Trains"}, "")

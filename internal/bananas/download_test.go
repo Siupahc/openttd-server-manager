@@ -15,6 +15,7 @@ import (
 const downloadID = 1556995
 
 func TestDownload(t *testing.T) {
+	t.Parallel()
 	compressed, plain := tarGz(t, "set/set.grf", []byte("content"))
 	var posted string
 	var web *httptest.Server
@@ -58,6 +59,7 @@ func TestDownload(t *testing.T) {
 }
 
 func TestDownloadFailures(t *testing.T) {
+	t.Parallel()
 	compressed, plain := tarGz(t, "a.grf", []byte("content"))
 	bomb, _ := tarGz(t, "zeros", make([]byte, 1<<20))
 	const limit = 64 << 10
@@ -136,6 +138,7 @@ func TestDownloadFailures(t *testing.T) {
 }
 
 func TestDownloadRequiresHTTPS(t *testing.T) {
+	t.Parallel()
 	plain := httpServer(t, func(http.ResponseWriter, *http.Request) { t.Error("plain HTTP was used") })
 	for name, handler := range map[string]http.HandlerFunc{
 		"http URL": func(w http.ResponseWriter, _ *http.Request) {
@@ -161,6 +164,7 @@ func TestDownloadRequiresHTTPS(t *testing.T) {
 }
 
 func TestTarName(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"/newgrf/00000002/x/00000002-CSDSignalSet_v2.01-1.tar.gz": "00000002-CSDSignalSet_v2.01-1.tar",
 		"/a/Map.TAR.GZ":         "Map.tar",

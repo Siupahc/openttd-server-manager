@@ -60,6 +60,7 @@ func (h *harness) awaitActivity(t *testing.T, id string, want ...string) {
 }
 
 func TestActorFromContext(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for want, ctx := range map[string]context.Context{
 		"system": ctx, "root": WithActor(ctx, "root"),
@@ -74,6 +75,7 @@ func TestActorFromContext(t *testing.T) {
 }
 
 func TestWithoutActivityLog(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{}, "")
@@ -92,6 +94,7 @@ func TestWithoutActivityLog(t *testing.T) {
 }
 
 func TestActivityOfUserActions(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, withActivity(t))
 	// The context of a request that is over must not lose its entry.
 	ctx := WithActor(context.Background(), "root")
@@ -191,6 +194,7 @@ func TestActivityOfUserActions(t *testing.T) {
 }
 
 func TestActivityOfPlayersAndSupervision(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, withActivity(t))
 	id, session := h.startConnected(t)
 	session.send(
@@ -233,6 +237,7 @@ func TestActivityOfPlayersAndSupervision(t *testing.T) {
 }
 
 func TestActivityOfAutomaticRestartsAndShutdown(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, withActivity(t))
 	ctx := context.Background()
 	crashing := h.create(t, CreateRequest{AutoRestart: true}, "crash")
@@ -264,6 +269,7 @@ func TestActivityOfAutomaticRestartsAndShutdown(t *testing.T) {
 }
 
 func TestActivityFailureIsNotFatal(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, withActivity(t))
 	if _, err := h.opts.DB.Exec(`CREATE TRIGGER mute BEFORE INSERT ON activity_log BEGIN SELECT RAISE(ABORT, 'mute'); END`); err != nil {
 		t.Fatal(err)

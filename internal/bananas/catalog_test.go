@@ -15,6 +15,7 @@ import (
 )
 
 func TestContentTypes(t *testing.T) {
+	t.Parallel()
 	// The numbers are those of enum ContentType in OpenTTD 15.3.
 	for want, typ := range map[uint8]ContentType{
 		1: TypeBaseGraphic, 2: TypeNewGRF, 3: TypeAI, 5: TypeScenario, 9: TypeGameScript,
@@ -46,6 +47,7 @@ func TestContentTypes(t *testing.T) {
 }
 
 func TestEncodeRequests(t *testing.T) {
+	t.Parallel()
 	want := "160000" + "02" + "ffffffff" + "01" + hex.EncodeToString([]byte("vanilla\x0015.3\x00"))
 	if got := hex.EncodeToString(encodeInfoList(TypeNewGRF)); got != want {
 		t.Errorf("info list = %s, want %s", got, want)
@@ -57,6 +59,7 @@ func TestEncodeRequests(t *testing.T) {
 }
 
 func TestDecodeInfo(t *testing.T) {
+	t.Parallel()
 	// The payload content.openttd.org sends for CSDSignalSet v2.01.
 	payload, err := hex.DecodeString("02" + "03c21700" + "28280000" +
 		hex.EncodeToString([]byte("CSDSignalSet v2.01\x001\x00http://tycoonez.com/?id=41\x00Czech signal's set.\nCeske signaly.\x00")) +
@@ -95,6 +98,7 @@ func TestDecodeInfo(t *testing.T) {
 }
 
 func TestDecodeInfoText(t *testing.T) {
+	t.Parallel()
 	it := newItem(TypeNewGRF, 7, "Bad\x01 name\xff\n", 9, 8)
 	it.uniqueID = 0x4F472B31 // "OG+1", OpenGFX+ Trains
 	it.url = "javascript:alert(1)"
@@ -112,6 +116,7 @@ func TestDecodeInfoText(t *testing.T) {
 }
 
 func TestEntryJSON(t *testing.T) {
+	t.Parallel()
 	e, err := decodeInfo(newItem(TypeScenario, 5, "x").payload())
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +141,7 @@ func names(entries []Entry) string {
 }
 
 func TestList(t *testing.T) {
+	t.Parallel()
 	gone := newItem(TypeNewGRF, 4, "gone")
 	gone.size = 0
 	f := startFake(t, &fakeContent{items: []item{
@@ -179,6 +185,7 @@ func TestList(t *testing.T) {
 }
 
 func TestListWithoutEndMarker(t *testing.T) {
+	t.Parallel()
 	items := []item{newItem(TypeNewGRF, 1, "a"), newItem(TypeNewGRF, 2, "b")}
 	for name, f := range map[string]*fakeContent{
 		"silence": {items: items, ignoreInfoID: true},
@@ -201,6 +208,7 @@ func TestListWithoutEndMarker(t *testing.T) {
 }
 
 func TestListBadAnswers(t *testing.T) {
+	t.Parallel()
 	good := frame(packetServerInfo, newItem(TypeNewGRF, 1, "a").payload())
 	join := func(extra ...byte) []byte { return append(append([]byte{}, good...), extra...) }
 	tests := map[string]struct {
@@ -220,6 +228,7 @@ func TestListBadAnswers(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := startFake(t, &fakeContent{raw: tt.raw, closeAfterRaw: tt.hangUp, ignoreInfoID: true})
 			c := testClient(f, Options{})
 			c.timeouts.first, c.timeouts.idle = 300*time.Millisecond, 300*time.Millisecond
@@ -239,6 +248,7 @@ func TestListBadAnswers(t *testing.T) {
 }
 
 func TestListTooLarge(t *testing.T) {
+	t.Parallel()
 	var raw []byte
 	for i := range maxCatalogEntries + 1 {
 		raw = append(raw, frame(packetServerInfo, newItem(TypeNewGRF, uint32(i+1), "x").payload())...)
@@ -250,6 +260,7 @@ func TestListTooLarge(t *testing.T) {
 }
 
 func TestListFailures(t *testing.T) {
+	t.Parallel()
 	if _, _, err := NewClient(Options{}).List(t.Context(), "nope", false); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("unknown type: %v", err)
 	}
@@ -285,6 +296,7 @@ func TestListFailures(t *testing.T) {
 }
 
 func TestListCache(t *testing.T) {
+	t.Parallel()
 	it := newItem(TypeNewGRF, 1, "a", 2)
 	it.tags = []string{"tag"}
 	f := startFake(t, &fakeContent{items: []item{it}})
@@ -324,6 +336,7 @@ func TestListCache(t *testing.T) {
 }
 
 func TestListSharesFetch(t *testing.T) {
+	t.Parallel()
 	for _, force := range []bool{false, true} {
 		f := startFake(t, &fakeContent{items: []item{newItem(TypeNewGRF, 1, "a")}, gate: make(chan struct{})})
 		c := testClient(f, Options{})
@@ -355,6 +368,7 @@ func TestListSharesFetch(t *testing.T) {
 }
 
 func TestSearch(t *testing.T) {
+	t.Parallel()
 	describe := newItem(TypeNewGRF, 4, "zulu")
 	describe.desc = "More TRAINS"
 	tagged := newItem(TypeNewGRF, 5, "yankee")
@@ -408,6 +422,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestSearchLimits(t *testing.T) {
+	t.Parallel()
 	var items []item
 	for i := range 150 {
 		items = append(items, newItem(TypeScenario, uint32(i+1), fmt.Sprintf("map %03d", i)))
@@ -425,6 +440,7 @@ func TestSearchLimits(t *testing.T) {
 }
 
 func TestResolveWithDependencies(t *testing.T) {
+	t.Parallel()
 	f := startFake(t, &fakeContent{items: []item{
 		newItem(TypeScenario, 1, "map", 2, 3),
 		newItem(TypeNewGRF, 2, "two", 4, 1), // back to the map
@@ -485,6 +501,7 @@ func TestResolveWithDependencies(t *testing.T) {
 }
 
 func TestResolveLimit(t *testing.T) {
+	t.Parallel()
 	chain := func(length int) []item {
 		var items []item
 		for i := 1; i <= length; i++ {

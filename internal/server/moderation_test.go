@@ -156,6 +156,7 @@ func (h *harness) awaitBansEvent(t *testing.T, id string, want ...string) {
 }
 
 func TestBansOffline(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, withActivity(t))
 	ctx := WithActor(context.Background(), "root")
 	v := h.create(t, CreateRequest{}, "")
@@ -239,6 +240,7 @@ func TestBansOffline(t *testing.T) {
 }
 
 func TestBansOnline(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, withActivity(t))
 	ctx := WithActor(context.Background(), "root")
 	v := h.create(t, CreateRequest{}, "")
@@ -388,6 +390,7 @@ func TestBansOnline(t *testing.T) {
 }
 
 func TestBansNeedTheAdminPortOfALiveProcess(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.net.refuse = -1
 	ctx := context.Background()
@@ -411,6 +414,7 @@ func TestBansNeedTheAdminPortOfALiveProcess(t *testing.T) {
 }
 
 func TestKickMoveAndReset(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, withActivity(t))
 	ctx := WithActor(context.Background(), "root")
 	id, session := h.startConnected(t)

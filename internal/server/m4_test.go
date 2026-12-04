@@ -87,6 +87,7 @@ func (h *harness) actions(t *testing.T, id string) []string {
 }
 
 func TestNewGRFLibraryAndServers(t *testing.T) {
+	t.Parallel()
 	h := newM4Harness(t)
 	ctx := WithActor(context.Background(), "alice")
 	v := h.create(t, CreateRequest{Name: "Trains"}, "")
@@ -191,6 +192,7 @@ func TestNewGRFLibraryAndServers(t *testing.T) {
 }
 
 func TestServerBackups(t *testing.T) {
+	t.Parallel()
 	h := newM4Harness(t)
 	ctx := WithActor(context.Background(), "alice")
 	v := h.create(t, CreateRequest{Name: "Trains"}, "")
@@ -273,6 +275,7 @@ func TestServerBackups(t *testing.T) {
 }
 
 func TestWithoutOptionalStores(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	v := h.create(t, CreateRequest{}, "")
 	if _, err := h.m.ListLibraryNewGRFs(); err == nil {

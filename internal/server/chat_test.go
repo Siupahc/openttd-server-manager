@@ -35,6 +35,7 @@ func describe(m ChatMessage) string {
 }
 
 func TestSendChat(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	stopped := h.create(t, CreateRequest{}, "")
@@ -148,6 +149,7 @@ func TestSendChat(t *testing.T) {
 }
 
 func TestIncomingChatAndCapacity(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	id, session := h.startConnected(t)
 	session.send(

@@ -114,6 +114,7 @@ func liveServer(t *testing.T) string {
 }
 
 func TestRestoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newStore(t)
 	dir := filepath.Join(t.TempDir(), "server")
@@ -207,6 +208,7 @@ func TestRestoreRoundTrip(t *testing.T) {
 }
 
 func TestRestoreWithoutCurrentFiles(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	install(t, s, tarGz(t,
 		entry{name: "openttd.cfg", content: "[network]\nserver_port = 3979\n"},
@@ -230,6 +232,7 @@ func TestRestoreWithoutCurrentFiles(t *testing.T) {
 }
 
 func TestRestoreEmptiesUnarchivedDirectories(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	install(t, s, tarGz(t, entry{name: "save/a.sav", content: "a"}))
 	dir := liveServer(t)
@@ -247,6 +250,7 @@ func TestRestoreEmptiesUnarchivedDirectories(t *testing.T) {
 }
 
 func TestRestoreIgnoresSecretsAndManifest(t *testing.T) {
+	t.Parallel()
 	s, _ := newStore(t)
 	install(t, s, tarGz(t,
 		entry{name: "secrets.cfg", content: "evil"},
@@ -274,6 +278,7 @@ func TestRestoreIgnoresSecretsAndManifest(t *testing.T) {
 }
 
 func TestRestoreRejectsMaliciousArchives(t *testing.T) {
+	t.Parallel()
 	good := entry{name: "save/good.sav", content: "good"}
 	bad := func(name string) []entry { return []entry{good, {name: name, content: "evil"}} }
 	cases := map[string][]entry{
@@ -350,6 +355,7 @@ func TestRestoreRejectsMaliciousArchives(t *testing.T) {
 }
 
 func TestRestoreErrors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := newStore(t)
 	dir := liveServer(t)
@@ -381,6 +387,7 @@ func TestRestoreErrors(t *testing.T) {
 }
 
 func TestSwapInRollsBack(t *testing.T) {
+	t.Parallel()
 	dir := liveServer(t)
 	staging := restorePrefix + "x"
 	write(t, dir, staging+"/new/save/a.sav", "a")

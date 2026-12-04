@@ -53,6 +53,9 @@ func newTestService(t *testing.T, opts Options) (*Service, *sql.DB) {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.DiscardHandler)
 	}
+	if opts.HashParams == nil {
+		opts.HashParams = &ArgonParams{Memory: 64, Time: 1, Threads: 1}
+	}
 	svc, err := NewService(conn, opts)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
@@ -88,6 +91,7 @@ func count(t *testing.T, conn *sql.DB, table string) int {
 }
 
 func TestPasswordHashing(t *testing.T) {
+	t.Parallel()
 	hash, err := HashPassword(testPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
@@ -117,6 +121,7 @@ func TestPasswordHashing(t *testing.T) {
 }
 
 func TestVerifyPasswordRejectsCorruptedHashes(t *testing.T) {
+	t.Parallel()
 	const salt, key = "c29tZXNhbHRzb21lc2FsdA", "a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2V5a2U"
 	build := func(alg, version, params, salt, key string) string {
 		return strings.Join([]string{"", alg, version, params, salt, key}, "$")
@@ -149,6 +154,7 @@ func TestVerifyPasswordRejectsCorruptedHashes(t *testing.T) {
 }
 
 func TestNewServiceValidatesArguments(t *testing.T) {
+	t.Parallel()
 	if _, err := NewService(nil, Options{}); err == nil {
 		t.Error("nil database: expected an error")
 	}
@@ -158,6 +164,7 @@ func TestNewServiceValidatesArguments(t *testing.T) {
 }
 
 func TestSetupAdmin(t *testing.T) {
+	t.Parallel()
 	svc, conn := newTestService(t, Options{})
 
 	if needed, err := svc.NeedsSetup(t.Context()); err != nil || !needed {
@@ -225,6 +232,7 @@ func TestSetupAdmin(t *testing.T) {
 }
 
 func TestSetupAdminConcurrently(t *testing.T) {
+	t.Parallel()
 	svc, conn := newTestService(t, Options{})
 	names := []string{"alice", "bobby", "carol", "david", "erin", "frank"}
 	errs := make([]error, len(names))
@@ -251,6 +259,7 @@ func TestSetupAdminConcurrently(t *testing.T) {
 }
 
 func TestBootstrap(t *testing.T) {
+	t.Parallel()
 	svc, conn := newTestService(t, Options{})
 
 	if err := svc.Bootstrap(t.Context(), "", ""); err != nil {
@@ -283,6 +292,7 @@ func TestBootstrap(t *testing.T) {
 }
 
 func TestLoginAndAuthenticate(t *testing.T) {
+	t.Parallel()
 	now := &clock{now: time.Date(2026, 12, 3, 12, 0, 0, 500, time.UTC)}
 	svc, conn := newTestService(t, Options{Now: now.Now})
 	admin := setupAdmin(t, svc)
@@ -369,6 +379,7 @@ func TestLoginAndAuthenticate(t *testing.T) {
 }
 
 func TestLoginReportsCorruptedStoredHash(t *testing.T) {
+	t.Parallel()
 	svc, conn := newTestService(t, Options{})
 	setupAdmin(t, svc)
 	if _, err := conn.ExecContext(t.Context(), `UPDATE users SET password_hash = 'garbage'`); err != nil {
@@ -380,6 +391,7 @@ func TestLoginReportsCorruptedStoredHash(t *testing.T) {
 }
 
 func TestLoginHonoursCancellationWhileWaitingToHash(t *testing.T) {
+	t.Parallel()
 	svc, _ := newTestService(t, Options{})
 	setupAdmin(t, svc)
 	for range cap(svc.hashSlots) {
@@ -393,6 +405,7 @@ func TestLoginHonoursCancellationWhileWaitingToHash(t *testing.T) {
 }
 
 func TestSessionExpiry(t *testing.T) {
+	t.Parallel()
 	now := &clock{now: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}
 	svc, conn := newTestService(t, Options{Now: now.Now, SessionTTL: time.Hour})
 	setupAdmin(t, svc)
@@ -412,6 +425,7 @@ func TestSessionExpiry(t *testing.T) {
 }
 
 func TestPruneExpiredSessions(t *testing.T) {
+	t.Parallel()
 	now := &clock{now: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}
 	svc, conn := newTestService(t, Options{Now: now.Now, SessionTTL: time.Hour})
 	setupAdmin(t, svc)
@@ -437,6 +451,7 @@ func TestPruneExpiredSessions(t *testing.T) {
 }
 
 func TestRequireAuth(t *testing.T) {
+	t.Parallel()
 	svc, conn := newTestService(t, Options{})
 	admin := setupAdmin(t, svc)
 	session := login(t, svc)
@@ -494,6 +509,7 @@ func TestRequireAuth(t *testing.T) {
 }
 
 func TestUserFromEmptyContext(t *testing.T) {
+	t.Parallel()
 	if _, ok := UserFromContext(t.Context()); ok {
 		t.Error("found a user in an empty context")
 	}
@@ -512,6 +528,7 @@ func responseCookie(t *testing.T, w *httptest.ResponseRecorder) *http.Cookie {
 }
 
 func TestSessionCookies(t *testing.T) {
+	t.Parallel()
 	plain := func() *http.Request { return httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil) }
 	withTLS := plain()
 	withTLS.TLS = &tls.ConnectionState{}
@@ -560,6 +577,7 @@ func TestSessionCookies(t *testing.T) {
 }
 
 func TestTokenFromRequest(t *testing.T) {
+	t.Parallel()
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	if _, ok := TokenFromRequest(r); ok {
 		t.Error("token found without cookie")

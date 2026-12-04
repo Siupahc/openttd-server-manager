@@ -128,6 +128,7 @@ var m4Routes = []struct{ method, path string }{
 }
 
 func TestM4RoutesRequireAuthAndMethods(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	for _, route := range m4Routes {
@@ -145,6 +146,7 @@ func TestM4RoutesRequireAuthAndMethods(t *testing.T) {
 }
 
 func TestM4ServerRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	call := routeCaller(t, env, client)
@@ -232,6 +234,7 @@ func TestM4ServerRoutes(t *testing.T) {
 }
 
 func TestWebhookRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	check := func(method, path, payload string, status int, calls ...string) string {
@@ -353,6 +356,7 @@ func minimalGRF() string {
 }
 
 func TestM4WithRealServices(t *testing.T) {
+	t.Parallel()
 	env := newM4Env(t)
 	client := env.login(t)
 	call := caller(t, client, env.url)

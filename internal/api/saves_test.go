@@ -98,6 +98,7 @@ func post(t *testing.T, client *http.Client, url, contentType string, body io.Re
 }
 
 func TestSaveRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	call := routeCaller(t, env, env.login(t))
 	const base = "/api/v1/servers/a/saves"
@@ -146,6 +147,7 @@ func TestSaveRoutes(t *testing.T) {
 }
 
 func TestUploadRoute(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	const route = "/api/v1/servers/a/saves/upload"
@@ -252,6 +254,7 @@ func TestUploadRoute(t *testing.T) {
 }
 
 func TestDownloadRoute(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	const content = "OTTX\x00\x01<html>\xff"
@@ -316,6 +319,7 @@ func TestDownloadRoute(t *testing.T) {
 
 // The real manager, so that api and server agree on requests and errors.
 func TestSavesWithServerManager(t *testing.T) {
+	t.Parallel()
 	env, cfg := newManagerEnv(t)
 	client := env.login(t)
 	call := caller(t, client, env.url)

@@ -89,6 +89,7 @@ func (h *harness) assertNoSecret(t *testing.T, id, secret string) {
 }
 
 func TestUpdateServer(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "Before", ServerPassword: "keep-me"}, "")
@@ -171,6 +172,7 @@ func TestUpdateServer(t *testing.T) {
 }
 
 func TestUpdateServerNameWhileRunning(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "Old"}, "")
@@ -202,6 +204,7 @@ func TestUpdateServerNameWhileRunning(t *testing.T) {
 }
 
 func TestPatchSettingsStopped(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "S", RconPassword: "initial-rcon"}, "")
@@ -263,6 +266,7 @@ func TestPatchSettingsStopped(t *testing.T) {
 }
 
 func TestPatchSettingsLive(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{}, "")
@@ -329,6 +333,7 @@ func TestPatchSettingsLive(t *testing.T) {
 }
 
 func TestPatchSettingsWhileStarting(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.net.refuse = -1
 	ctx := context.Background()
@@ -355,6 +360,7 @@ func TestPatchSettingsWhileStarting(t *testing.T) {
 }
 
 func TestRedactSecrets(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		`setting network.server_password "a b"`:                             `setting network.server_password [redacted]`,
 		`dbg: [net:3] [rcon] Client-id 5 executed: SETTING rcon_password x`: `dbg: [net:3] [rcon] Client-id 5 executed: SETTING rcon_password [redacted]`,
@@ -373,6 +379,7 @@ func TestRedactSecrets(t *testing.T) {
 }
 
 func TestRawConfig(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "Raw", ServerPassword: "raw-secret"}, "")
@@ -438,6 +445,7 @@ func TestRawConfig(t *testing.T) {
 }
 
 func TestDatabaseFailureRestoresConfiguration(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "Stable"}, "")
@@ -456,6 +464,7 @@ func TestDatabaseFailureRestoresConfiguration(t *testing.T) {
 }
 
 func TestCreateWithInitialSettings(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 

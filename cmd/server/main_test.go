@@ -282,6 +282,9 @@ func TestRun(t *testing.T) {
 	client := newClient(t)
 	request(t, client, http.MethodPost, base+"/api/v1/auth/login", `{"username":"alice","password":"correct-horse-battery"}`, 200)
 	socket := dial(ctx, t, client, "ws://"+addr+"/api/ws")
+	// Close the client socket before the deferred stop() runs, so hub.Shutdown
+	// does not wait for its 5s unresponsive-client timeout.
+	defer func() { _ = socket.CloseNow() }()
 
 	var view server.ServerView
 	body := request(t, client, http.MethodPost, base+"/api/v1/servers", `{"name":"One"}`, 201)

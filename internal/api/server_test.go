@@ -256,6 +256,7 @@ func expectError(t *testing.T, resp *http.Response, body string, status int, cod
 }
 
 func TestNewValidatesOptions(t *testing.T) {
+	t.Parallel()
 	valid := Options{
 		WebSocket: http.NotFoundHandler(), WebFS: builtFS(),
 		Auth: &auth.Service{}, Servers: &fakeServers{}, Webhooks: &fakeWebhooks{},
@@ -279,6 +280,7 @@ func TestNewValidatesOptions(t *testing.T) {
 }
 
 func TestHealth(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	resp, body := do(t, http.MethodGet, env.url+"/api/health")
 	if resp.StatusCode != http.StatusOK {
@@ -290,6 +292,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestSystemInfo(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	resp, body := send(t, env.login(t), http.MethodGet, env.url+"/api/v1/system/info", "")
 	if resp.StatusCode != http.StatusOK {
@@ -350,16 +353,19 @@ func TestHangingBinaryTimesOut(t *testing.T) {
 	}
 	t.Setenv(fakeOpenTTDEnv, "hang")
 	start := time.Now()
-	available, version := newOpenTTDProbe(self, slog.New(slog.DiscardHandler)).check(t.Context())
+	p := newOpenTTDProbe(self, slog.New(slog.DiscardHandler))
+	p.timeout = 80 * time.Millisecond
+	available, version := p.check(t.Context())
 	if !available || version != "" {
 		t.Errorf("available = %v, version = %q", available, version)
 	}
-	if elapsed := time.Since(start); elapsed > 10*time.Second {
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Errorf("probe took %v", elapsed)
 	}
 }
 
 func TestParseVersion(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"OpenTTD 14.1\n\nCommand line options:": "OpenTTD 14.1",
 		"warning\r\n  OpenTTD 15.0-beta1\r\n":   "OpenTTD 15.0-beta1",
@@ -374,6 +380,7 @@ func TestParseVersion(t *testing.T) {
 }
 
 func TestUnknownAPIPaths(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	for _, p := range []string{"/api", "/api/", "/api/nope", "/api/v1/nope", "/api/health/x"} {
 		for _, method := range []string{http.MethodGet, http.MethodPost} {
@@ -384,6 +391,7 @@ func TestUnknownAPIPaths(t *testing.T) {
 }
 
 func TestMethodNotAllowed(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	for _, p := range []string{"/api/health", "/api/v1/system/info", "/api/ws", "/", "/servers"} {
 		resp, body := do(t, http.MethodPost, env.url+p)
@@ -392,6 +400,7 @@ func TestMethodNotAllowed(t *testing.T) {
 }
 
 func TestSPA(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	const index = "<!doctype html><title>app</title>"
 	tests := []struct{ path, body, contentType, cache string }{
@@ -420,6 +429,7 @@ func TestSPA(t *testing.T) {
 }
 
 func TestSPANotBuilt(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{files: fstest.MapFS{".gitkeep": {}}})
 	for _, p := range []string{"/", "/servers"} {
 		resp, body := do(t, http.MethodGet, env.url+p)
@@ -432,6 +442,7 @@ func TestSPANotBuilt(t *testing.T) {
 }
 
 func TestEmbeddedDist(t *testing.T) {
+	t.Parallel()
 	files, err := web.DistFS()
 	if err != nil {
 		t.Fatal(err)
@@ -466,6 +477,7 @@ func expectWS(ctx context.Context, t *testing.T, conn *websocket.Conn, want stri
 }
 
 func TestWebSocketRoute(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -482,6 +494,7 @@ func TestWebSocketRoute(t *testing.T) {
 }
 
 func TestPanicRecovery(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	s := &Server{logger: slog.New(slog.NewTextHandler(&logs, nil))}
 	handler := s.logRequests(s.recoverPanics(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -501,6 +514,7 @@ func TestPanicRecovery(t *testing.T) {
 }
 
 func TestPanicAfterWriteAborts(t *testing.T) {
+	t.Parallel()
 	s := &Server{logger: slog.New(slog.DiscardHandler)}
 	handler := s.logRequests(s.recoverPanics(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -515,6 +529,7 @@ func TestPanicAfterWriteAborts(t *testing.T) {
 }
 
 func TestHealthIsLoggedAtDebugOnly(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	s := &Server{logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))}
 	handler := s.logRequests(http.NotFoundHandler())

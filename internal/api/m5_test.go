@@ -60,6 +60,7 @@ var m5Routes = []struct{ method, path string }{
 }
 
 func TestM5RoutesRequireAuthAndMethods(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	for _, route := range m5Routes {
@@ -84,6 +85,7 @@ func TestM5RoutesRequireAuthAndMethods(t *testing.T) {
 }
 
 func TestM5ServerRoutes(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	call := routeCaller(t, env, client)
@@ -129,6 +131,7 @@ func TestM5ServerRoutes(t *testing.T) {
 }
 
 func TestM5WithoutOptionalServices(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	client := env.login(t)
 	resp, body := send(t, client, http.MethodGet, env.url+"/api/v1/bananas", "")
@@ -144,6 +147,7 @@ func TestM5WithoutOptionalServices(t *testing.T) {
 }
 
 func TestSystemUpdateCheck(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	tag, hits := "v10.0.0", 0
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -329,6 +333,7 @@ func grfChecksum(t *testing.T) string {
 }
 
 func TestBananasWithRealServices(t *testing.T) {
+	t.Parallel()
 	sum := grfChecksum(t)
 	client := fakeBananas(t, []content{
 		{typ: bananas.TypeNewGRF, id: 1, name: "set", uniqueID: 0x41420102, md5: sum, deps: []uint32{2},
@@ -402,6 +407,7 @@ func TestBananasWithRealServices(t *testing.T) {
 }
 
 func TestBananasUnreachable(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -416,6 +422,7 @@ func TestBananasUnreachable(t *testing.T) {
 }
 
 func TestExtractScenariosIsBounded(t *testing.T) {
+	t.Parallel()
 	zr, err := gzip.NewReader(bytes.NewReader(tarball(t, map[string]string{"a.scn": "12345"})))
 	if err != nil {
 		t.Fatal(err)

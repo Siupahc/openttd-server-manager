@@ -482,6 +482,7 @@ func TestUploadValid(t *testing.T) {
 			{"europe.SCN", "scenario/europe.scn", "scenario/europe.scn", KindScenario},
 		} {
 			t.Run(magic+" "+c.in, func(t *testing.T) {
+				t.Parallel()
 				root := t.TempDir()
 				dir := filepath.Join(root, "servers", "new") // not yet created
 				s, err := NewStore(dir, 0)
@@ -489,8 +490,10 @@ func TestUploadValid(t *testing.T) {
 					t.Fatal(err)
 				}
 				content := magic + "\x00\x01\x00\x00" + strings.Repeat("data", 50_000)
-				// OneByteReader exercises short reads, including in the header.
-				got, err := s.Upload(c.in, iotest.OneByteReader(strings.NewReader(content)), false)
+				// OneByteReader exercises short reads across the header and into the body
+				// without forcing 200k 1-byte write syscalls per subtest.
+				r := io.MultiReader(iotest.OneByteReader(strings.NewReader(content[:64])), strings.NewReader(content[64:]))
+				got, err := s.Upload(c.in, r, false)
 				if err != nil {
 					t.Fatal(err)
 				}

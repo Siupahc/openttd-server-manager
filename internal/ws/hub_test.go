@@ -139,12 +139,14 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 }
 
 func TestNewHubRequiresBus(t *testing.T) {
+	t.Parallel()
 	if _, err := NewHub(Options{}); err == nil {
 		t.Fatal("expected an error")
 	}
 }
 
 func TestHandshake(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conn := dialRaw(t, f.url)
 
@@ -166,6 +168,7 @@ type snapshotFunc func(context.Context) (any, error)
 func (f snapshotFunc) GetSnapshot(ctx context.Context) (any, error) { return f(ctx) }
 
 func TestCustomSnapshot(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{Snapshot: snapshotFunc(func(context.Context) (any, error) {
 		return map[string]any{"servers": []string{"a"}}, nil
 	})})
@@ -177,6 +180,7 @@ func TestCustomSnapshot(t *testing.T) {
 }
 
 func TestSnapshotFailure(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{Snapshot: snapshotFunc(func(context.Context) (any, error) {
 		return nil, errors.New("secret internal detail")
 	})})
@@ -193,6 +197,7 @@ func TestSnapshotFailure(t *testing.T) {
 }
 
 func TestEventsDuringSnapshotFollowIt(t *testing.T) {
+	t.Parallel()
 	var bus *events.Bus
 	ready := make(chan struct{})
 	f := newFixture(t, Options{Snapshot: snapshotFunc(func(context.Context) (any, error) {
@@ -208,6 +213,7 @@ func TestEventsDuringSnapshotFollowIt(t *testing.T) {
 }
 
 func TestPingPong(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conn := dial(t, f.url)
 	send(t, conn, `{"type":"ping"}`)
@@ -218,6 +224,7 @@ func TestPingPong(t *testing.T) {
 }
 
 func TestInvalidMessagesKeepConnectionOpen(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conn := dial(t, f.url)
 
@@ -248,6 +255,7 @@ func TestInvalidMessagesKeepConnectionOpen(t *testing.T) {
 }
 
 func TestGlobalEventsReachAllClients(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conns := []*websocket.Conn{dial(t, f.url), dial(t, f.url)}
 
@@ -291,6 +299,7 @@ func untilMarker(t *testing.T, conn *websocket.Conn) string {
 }
 
 func TestTopicFiltering(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conn := dial(t, f.url)
 
@@ -331,6 +340,7 @@ func TestTopicFiltering(t *testing.T) {
 }
 
 func TestUnknownTopicStillAppliesKnownOnes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conn := dial(t, f.url)
 	send(t, conn, `{"type":"subscribe","serverId":"a","topics":["bogus","logs"]}`)
@@ -342,6 +352,7 @@ func TestUnknownTopicStillAppliesKnownOnes(t *testing.T) {
 }
 
 func TestSubscriptionsArePerClient(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	subscribed, other := dial(t, f.url), dial(t, f.url)
 	send(t, subscribed, `{"type":"subscribe","serverId":"a","topics":["logs"]}`)
@@ -357,6 +368,7 @@ func TestSubscriptionsArePerClient(t *testing.T) {
 }
 
 func TestSubscriptionLimit(t *testing.T) {
+	t.Parallel()
 	c := &client{subs: make(map[subscription]struct{})}
 	for i := range maxSubscriptions {
 		if !c.subscribe(strconv.Itoa(i), []string{TopicLogs}) {
@@ -369,6 +381,7 @@ func TestSubscriptionLimit(t *testing.T) {
 }
 
 func TestSlowClientIsStopped(t *testing.T) {
+	t.Parallel()
 	c := &client{send: make(chan []byte, 1), quit: make(chan struct{})}
 	c.enqueue(nil)
 	c.enqueue(nil)
@@ -384,6 +397,7 @@ func TestSlowClientIsStopped(t *testing.T) {
 }
 
 func TestKeepAlive(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{PingInterval: 10 * time.Millisecond, PongTimeout: testTimeout})
 	var pings atomic.Int32
 	conn, _, err := websocket.Dial(testContext(t), f.url, &websocket.DialOptions{
@@ -406,12 +420,14 @@ func TestKeepAlive(t *testing.T) {
 }
 
 func TestUnresponsiveClientIsDropped(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{PingInterval: 10 * time.Millisecond, PongTimeout: 50 * time.Millisecond})
 	dial(t, f.url) // never reads again, so pings go unanswered
 	waitFor(t, "client removal", func() bool { return f.hub.ClientCount() == 0 })
 }
 
 func TestCleanDisconnect(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conn := dial(t, f.url)
 	waitFor(t, "registration", func() bool { return f.hub.ClientCount() == 1 })
@@ -424,6 +440,7 @@ func TestCleanDisconnect(t *testing.T) {
 }
 
 func TestShutdown(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conn := dial(t, f.url)
 
@@ -452,6 +469,7 @@ func TestShutdown(t *testing.T) {
 }
 
 func TestCrossOriginRejected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	conn, resp, err := websocket.Dial(testContext(t), f.url, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Origin": {"http://evil.example"}},
@@ -472,6 +490,7 @@ func (f commandFunc) ExecuteConsoleCommand(ctx context.Context, serverID, comman
 }
 
 func TestConsoleCommandSuccess(t *testing.T) {
+	t.Parallel()
 	calls := make(chan string, 1)
 	f := newFixture(t, Options{Commands: commandFunc(func(ctx context.Context, serverID, command string) ([]RconLine, error) {
 		if _, ok := ctx.Deadline(); !ok {
@@ -505,6 +524,7 @@ func TestConsoleCommandSuccess(t *testing.T) {
 }
 
 func TestConsoleCommandError(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
 		return nil, errors.New("server is not running")
 	})})
@@ -523,6 +543,7 @@ func TestConsoleCommandError(t *testing.T) {
 }
 
 func TestConsoleCommandInvalid(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	f := newFixture(t, Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
 		calls.Add(1)
@@ -553,6 +574,7 @@ func TestConsoleCommandInvalid(t *testing.T) {
 }
 
 func TestConsoleCommandConcurrencyLimit(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{}, 2*maxInFlightCommands)
 	release := make(chan struct{})
 	f := newFixture(t, Options{Commands: commandFunc(func(ctx context.Context, _, _ string) ([]RconLine, error) {
@@ -608,6 +630,7 @@ func TestConsoleCommandConcurrencyLimit(t *testing.T) {
 }
 
 func TestConsoleCommandTimeout(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{
 		CommandTimeout: 20 * time.Millisecond,
 		Commands: commandFunc(func(ctx context.Context, _, _ string) ([]RconLine, error) {
@@ -624,6 +647,7 @@ func TestConsoleCommandTimeout(t *testing.T) {
 
 // A disconnect and a hub shutdown both cancel running commands.
 func TestConsoleCommandCancelled(t *testing.T) {
+	t.Parallel()
 	for name, end := range map[string]func(*testing.T, fixture, *websocket.Conn){
 		"disconnect": func(_ *testing.T, _ fixture, conn *websocket.Conn) { _ = conn.CloseNow() },
 		"shutdown": func(t *testing.T, f fixture, conn *websocket.Conn) {
@@ -660,6 +684,7 @@ func TestConsoleCommandCancelled(t *testing.T) {
 }
 
 func TestConsoleCommandPanic(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
 		panic("secret detail")
 	})})
@@ -673,6 +698,7 @@ func TestConsoleCommandPanic(t *testing.T) {
 
 // Creation and deletion concern every client, whatever it subscribed to.
 func TestServerCreatedAndDeletedReachAllClients(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	subscribed, plain := dial(t, f.url), dial(t, f.url)
 	send(t, subscribed, `{"type":"subscribe","serverId":"other","topics":["logs"]}`)
@@ -734,6 +760,7 @@ func expectCancelled(t *testing.T, cancelled <-chan error) {
 }
 
 func TestDisconnectSession(t *testing.T) {
+	t.Parallel()
 	handler, started, cancelled := blockingCommands()
 	f := newFixture(t, Options{SessionExtractor: sessionFromQuery, Commands: handler, CommandTimeout: time.Hour})
 	first, second := dial(t, f.url+"?session=gone&ttl=1000000h"), dial(t, f.url+"?session=gone")
@@ -761,6 +788,7 @@ func TestDisconnectSession(t *testing.T) {
 }
 
 func TestIdleConnectionClosesAtSessionExpiry(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{SessionExtractor: sessionFromQuery})
 	lasting := dial(t, f.url+"?session=b&ttl=1h")
 	start := time.Now()
@@ -774,6 +802,7 @@ func TestIdleConnectionClosesAtSessionExpiry(t *testing.T) {
 }
 
 func TestSessionExpiryCancelsCommands(t *testing.T) {
+	t.Parallel()
 	handler, _, cancelled := blockingCommands()
 	f := newFixture(t, Options{SessionExtractor: sessionFromQuery, Commands: handler, CommandTimeout: time.Hour})
 	conn := dial(t, f.url+"?session=a&ttl=500ms")
@@ -783,6 +812,7 @@ func TestSessionExpiryCancelsCommands(t *testing.T) {
 }
 
 func TestExpiredSessionIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{SessionExtractor: sessionFromQuery})
 	expectClosed(t, dialRaw(t, f.url+"?session=a&ttl=-1s"), reasonSessionExpired)
 }
@@ -790,6 +820,7 @@ func TestExpiredSessionIsRefused(t *testing.T) {
 // The expiry is checked before every message, whether or not the timer, which
 // may lag behind the wall clock, has fired.
 func TestExpiredClientCannotRunCommands(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	hub := &Hub{opts: Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
 		calls.Add(1)
@@ -820,6 +851,7 @@ func TestExpiredClientCannotRunCommands(t *testing.T) {
 }
 
 func TestNoSnapshotAfterDisconnect(t *testing.T) {
+	t.Parallel()
 	var hub *Hub
 	ready := make(chan struct{})
 	f := newFixture(t, Options{
@@ -838,6 +870,7 @@ func TestNoSnapshotAfterDisconnect(t *testing.T) {
 }
 
 func TestRevocationsAreBounded(t *testing.T) {
+	t.Parallel()
 	h := &Hub{revoked: make(map[string]time.Time)}
 	start := time.Now()
 	for i := range maxRevocations + 10 {
@@ -855,6 +888,7 @@ func TestRevocationsAreBounded(t *testing.T) {
 // Chat, companies, bans and activity concern every client without it having to
 // subscribe, whatever else it subscribed to.
 func TestCommunityEventsReachAllClients(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, Options{})
 	subscribed, plain := dial(t, f.url), dial(t, f.url)
 	send(t, subscribed, `{"type":"subscribe","serverId":"other","topics":["logs"]}`)
@@ -892,6 +926,7 @@ func actorFromQuery(r *http.Request) string { return r.URL.Query().Get("user") }
 const chatMessage = `{"type":"chat.send","serverId":"a","data":{"message":"hi"}}`
 
 func TestChatSendSuccess(t *testing.T) {
+	t.Parallel()
 	type call struct {
 		serverID, actor string
 		req             ChatRequest
@@ -942,6 +977,7 @@ func TestChatSendSuccess(t *testing.T) {
 }
 
 func TestChatSendWithoutActorExtractor(t *testing.T) {
+	t.Parallel()
 	actors := make(chan string, 1)
 	f := newFixture(t, Options{Chat: chatFunc(func(_ context.Context, _, actor string, _ ChatRequest) error {
 		actors <- actor
@@ -954,6 +990,7 @@ func TestChatSendWithoutActorExtractor(t *testing.T) {
 }
 
 func TestChatSendUnsupported(t *testing.T) {
+	t.Parallel()
 	// Console commands do not bring chat with them.
 	f := newFixture(t, Options{Commands: commandFunc(func(context.Context, string, string) ([]RconLine, error) {
 		return nil, nil
@@ -968,6 +1005,7 @@ func TestChatSendUnsupported(t *testing.T) {
 }
 
 func TestChatSendInvalid(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	f := newFixture(t, Options{Chat: chatFunc(func(context.Context, string, string, ChatRequest) error {
 		calls.Add(1)
@@ -999,6 +1037,7 @@ func TestChatSendInvalid(t *testing.T) {
 }
 
 func TestChatSendFailure(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		handler chatFunc
 		message string
@@ -1030,6 +1069,7 @@ func TestChatSendFailure(t *testing.T) {
 }
 
 func TestChatSendConcurrencyLimit(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{}, 2*maxInFlightCommands)
 	release := make(chan struct{})
 	f := newFixture(t, Options{
@@ -1088,6 +1128,7 @@ func TestChatSendConcurrencyLimit(t *testing.T) {
 // A disconnect, the end of the session and a hub shutdown all cancel chat
 // messages under way.
 func TestChatSendCancelled(t *testing.T) {
+	t.Parallel()
 	for name, end := range map[string]func(*testing.T, fixture, *websocket.Conn){
 		"disconnect": func(_ *testing.T, _ fixture, conn *websocket.Conn) { _ = conn.CloseNow() },
 		"logout": func(t *testing.T, f fixture, conn *websocket.Conn) {

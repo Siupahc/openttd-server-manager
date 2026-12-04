@@ -89,8 +89,9 @@ const (
 // openttdProbe detects the OpenTTD binary and its version. The version is
 // cached until the binary changes, so requests do not each spawn a process.
 type openttdProbe struct {
-	bin    string
-	logger *slog.Logger
+	bin     string
+	logger  *slog.Logger
+	timeout time.Duration // defaults to probeTimeout
 
 	mu      sync.Mutex
 	key     binaryID
@@ -125,7 +126,11 @@ func (p *openttdProbe) check(ctx context.Context) (available bool, version strin
 		return true, p.version
 	}
 	// A client that goes away must not leave a truncated result in the cache.
-	version, err = readVersion(context.WithoutCancel(ctx), path)
+	timeout := p.timeout
+	if timeout <= 0 {
+		timeout = probeTimeout
+	}
+	version, err = readVersionWithTimeout(context.WithoutCancel(ctx), path, timeout)
 	if err != nil {
 		p.logger.Warn("read openttd version", "path", path, "error", err)
 	}
@@ -150,7 +155,11 @@ func ProbeOpenTTDVersion(ctx context.Context, bin string) (string, error) {
 // readVersion runs "<path> -h" and extracts the version line. The output is
 // used even when the command fails, as long as it contains that line.
 func readVersion(ctx context.Context, path string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	return readVersionWithTimeout(ctx, path, probeTimeout)
+}
+
+func readVersionWithTimeout(ctx context.Context, path string, timeout time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	out := &limitedBuffer{limit: probeMaxOutput}
