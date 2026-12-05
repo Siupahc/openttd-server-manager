@@ -8,20 +8,33 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/argon2"
 )
 
-// Argon2id parameters used for new password hashes.
+// Argon2id parameters used for new password hashes (19 MiB, 3 passes, 1 thread —
+// meets OWASP's 19 MiB / t=2 recommendation with an extra pass while keeping
+// peak RAM low on small hosts such as a Raspberry Pi).
 const (
-	argonMemory  uint32 = 64 * 1024 // KiB
+	argonMemory  uint32 = 19 * 1024 // KiB
 	argonTime    uint32 = 3
 	argonThreads uint8  = 1
 	argonKeyLen  uint32 = 32
 	argonSaltLen        = 16
+
+	// freeMemoryThreshold is the minimum Argon2id memory cost (KiB) that
+	// triggers debug.FreeOSMemory after hashing, so real hashes return their
+	// multi-megabyte work buffer to the OS while tiny test hashes stay fast.
+	freeMemoryThreshold uint32 = 1024
 )
+
+// argonMu serialises Argon2id derivations so concurrent logins cannot stack
+// multiple multi-megabyte work buffers in memory at the same time.
+var argonMu sync.Mutex
 
 // Limits accepted when parsing a stored hash. They keep a corrupted or hostile
 // value from panicking argon2 or exhausting memory and CPU.
@@ -49,7 +62,7 @@ type argonHash struct {
 }
 
 // ArgonParams configures Argon2id cost parameters. Production code should leave
-// Options.HashParams nil to use the secure defaults (64 MiB, 3 passes, 1 thread).
+// Options.HashParams nil to use the secure defaults (19 MiB, 3 passes, 1 thread).
 type ArgonParams struct {
 	Memory  uint32 // KiB
 	Time    uint32 // passes
@@ -80,7 +93,7 @@ func hashPasswordWith(password string, p ArgonParams) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate salt: %w", err)
 	}
-	key := argon2.IDKey([]byte(password), salt, p.Time, p.Memory, p.Threads, argonKeyLen)
+	key := deriveKey(password, salt, p.Time, p.Memory, p.Threads, argonKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
 		argon2.Version, p.Memory, p.Time, p.Threads,
 		phcBase64.EncodeToString(salt), phcBase64.EncodeToString(key)), nil
@@ -94,8 +107,19 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	key := argon2.IDKey([]byte(password), h.salt, h.time, h.memory, h.threads, uint32(len(h.key)))
+	key := deriveKey(password, h.salt, h.time, h.memory, h.threads, uint32(len(h.key)))
 	return subtle.ConstantTimeCompare(key, h.key) == 1, nil
+}
+
+func deriveKey(password string, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) []byte {
+	argonMu.Lock()
+	defer argonMu.Unlock()
+
+	key := argon2.IDKey([]byte(password), salt, passes, memory, threads, keyLen)
+	if memory >= freeMemoryThreshold {
+		debug.FreeOSMemory()
+	}
+	return key
 }
 
 func parseHash(encoded string) (argonHash, error) {

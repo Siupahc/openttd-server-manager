@@ -96,7 +96,7 @@ func TestPasswordHashing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
-	if !strings.HasPrefix(hash, "$argon2id$v=19$m=65536,t=3,p=1$") {
+	if !strings.HasPrefix(hash, "$argon2id$v=19$m=19456,t=3,p=1$") {
 		t.Errorf("unexpected PHC prefix: %s", hash)
 	}
 	other, err := HashPassword(testPassword)
