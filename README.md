@@ -12,8 +12,8 @@
   <a href="https://github.com/Siupahc/openttd-server-manager/actions/workflows/ci.yml">
     <img src="https://github.com/Siupahc/openttd-server-manager/actions/workflows/ci.yml/badge.svg" alt="CI">
   </a>
-  <a href="https://github.com/Siupahc/openttd-server-manager/actions/workflows/release.yml">
-    <img src="https://github.com/Siupahc/openttd-server-manager/actions/workflows/release.yml/badge.svg" alt="Release">
+  <a href="https://github.com/Siupahc/openttd-server-manager/releases/latest">
+    <img src="https://img.shields.io/github/v/release/Siupahc/openttd-server-manager" alt="Latest Release">
   </a>
 </p>
 
@@ -21,23 +21,23 @@
 
 ## What is OpenTTD Server Manager?
 
-A self-hosted control panel built in **Go** and **Svelte** — designed to be fast, lightweight, and easy to deploy anywhere, from a VPS to a Raspberry Pi. Everything ships in one small container with a single `/data` volume.
+A self-hosted control panel built in **Go** and **Svelte**, designed to be fast, lightweight, and easy to deploy anywhere, from a VPS to a Raspberry Pi. Everything ships in one small container with a single `/data` volume.
 
-- **Multi-server management** — auto-assigned ports, auto-start on boot, auto-restart on crash, auto-save on stop/shutdown.
-- **Live dashboard** — real-time console, chat, players & IP moderation, companies & economy charts.
-- **Map & config editor** — full solo-style world generation options, guided OpenTTD settings, and raw INI editor.
-- **Content & versions** — savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher.
-- **Ops-ready** — scheduled backups with 1-click restore, Discord/Slack/HTTP webhooks, activity log, and release update alerts.
+- **Multi-server management:** auto-assigned ports, auto-start on boot, auto-restart on crash, auto-save on stop/shutdown.
+- **Live dashboard:** real-time console, chat, players & IP moderation, companies & economy charts.
+- **Map & config editor:** full solo-style world generation options, guided OpenTTD settings, and raw INI editor.
+- **Content & versions:** savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher.
+- **Ops-ready:** scheduled backups with 1-click restore, Discord/Slack/HTTP webhooks, activity log, and release update alerts.
 
 ### Themes
 
 The UI ships with two themes. Switch between them in **System → Appearance** or with the palette button at the bottom of the sidebar. The choice is saved per browser.
 
-**Signal** (default) — graphite panels, signal lamps and split-flap figures.
+**Signal** (default): graphite panels, signal lamps and split-flap figures.
 
 ![Dashboard in the Signal theme](assets/screenshots/dashboard-signal.png)
 
-**Pixel** — warm bevelled panels and pixel type, inspired by the classic game look.
+**Pixel**: warm bevelled panels and pixel type, inspired by the classic game look.
 
 ![Dashboard in the Pixel theme](assets/screenshots/dashboard-pixel.png)
 
@@ -154,7 +154,13 @@ make build         # Single binary with embedded SPA in bin/
 
 ---
 
+## AI Usage
+
+AI tools were used to help write the codebase and generate the current logo. If you're an artist and would like to design a proper logo for the project, feel free to open an issue or reach out, I'd be very happy to replace it.
+
+---
+
 ## License
 
-Licensed under **AGPLv3** — see [LICENSE](LICENSE).  
+Licensed under **AGPLv3** (see [LICENSE](LICENSE)).  
 The Docker image bundles [OpenTTD](https://www.openttd.org/) and [OpenGFX](https://github.com/OpenTTD/OpenGFX), both licensed under GPLv2.
