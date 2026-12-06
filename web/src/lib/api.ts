@@ -857,8 +857,18 @@ export function getEconomy(id: string): Promise<EconomyResponse> {
   return apiFetch<EconomyResponse>(serverPath(id, '/economy'));
 }
 
-export function resetCompany(id: string, companyId: number): Promise<void> {
+/** With `force`, the players of the company are moved to the spectators first. */
+export function resetCompany(id: string, companyId: number, force = false): Promise<void> {
   return apiFetch<void>(serverPath(id, `/companies/${companyId}/reset`), {
+    method: 'POST',
+    ...(force ? { json: { force: true } } : {}),
+    timeoutMs: MODERATION_TIMEOUT_MS,
+  });
+}
+
+/** Moves every player of a company to the spectators; `moved` is how many. */
+export function evictCompanyPlayers(id: string, companyId: number): Promise<{ moved: number }> {
+  return apiFetch<{ moved: number }>(serverPath(id, `/companies/${companyId}/evict`), {
     method: 'POST',
     timeoutMs: MODERATION_TIMEOUT_MS,
   });

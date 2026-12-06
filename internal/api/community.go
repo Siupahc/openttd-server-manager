@@ -27,6 +27,18 @@ type MovePlayerRequest struct {
 	CompanyID *int `json:"companyId"` // required, zero based or 255 for spectators
 }
 
+// ResetCompanyRequest is the optional body of
+// POST /api/v1/servers/{id}/companies/{companyId}/reset.
+type ResetCompanyRequest struct {
+	Force bool `json:"force"` // move the players of the company to the spectators first
+}
+
+// EvictCompanyResponse answers
+// POST /api/v1/servers/{id}/companies/{companyId}/evict.
+type EvictCompanyResponse struct {
+	Moved int `json:"moved"` // players moved to the spectators
+}
+
 // BanIPRequest is the body of POST /api/v1/servers/{id}/bans.
 type BanIPRequest struct {
 	IP     string `json:"ip"` // address or CIDR range
@@ -199,11 +211,28 @@ func (s *Server) handleResetCompany(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.servers.ResetCompany(r.Context(), r.PathValue("id"), uint8(companyID)); err != nil {
+	var req ResetCompanyRequest
+	if !decodeOptionalJSON(w, r, &req) {
+		return
+	}
+	if err := s.servers.ResetCompany(r.Context(), r.PathValue("id"), uint8(companyID), req.Force); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	writeNoContent(w)
+}
+
+func (s *Server) handleEvictCompanyPlayers(w http.ResponseWriter, r *http.Request) {
+	companyID, ok := pathUint(w, r, "companyId", 8)
+	if !ok {
+		return
+	}
+	moved, err := s.servers.EvictCompanyPlayers(r.Context(), r.PathValue("id"), uint8(companyID))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, EvictCompanyResponse{Moved: moved})
 }
 
 func (s *Server) handleChatHistory(w http.ResponseWriter, r *http.Request) {

@@ -46,6 +46,7 @@ type fakeServers struct {
 
 	bans     []string // returned by the ban list operations
 	bannedIP string
+	evicted  int // returned by EvictCompanyPlayers
 	economy  server.EconomyResponse
 	chat     []server.ChatMessage
 	sent     server.SendChatRequest // of the last SendChat
@@ -238,9 +239,18 @@ func (f *fakeServers) MovePlayer(ctx context.Context, id string, clientID uint32
 	return f.record("move %s %d %d", id, clientID, companyID)
 }
 
-func (f *fakeServers) ResetCompany(ctx context.Context, id string, companyID uint8) error {
+func (f *fakeServers) ResetCompany(ctx context.Context, id string, companyID uint8, force bool) error {
 	f.observe(ctx)
+	if force {
+		return f.record("reset %s %d force", id, companyID)
+	}
 	return f.record("reset %s %d", id, companyID)
+}
+
+func (f *fakeServers) EvictCompanyPlayers(ctx context.Context, id string, companyID uint8) (int, error) {
+	f.observe(ctx)
+	err := f.record("evict %s %d", id, companyID)
+	return f.evicted, err
 }
 
 func (f *fakeServers) GetEconomy(id string) (server.EconomyResponse, error) {
@@ -398,6 +408,7 @@ func TestServerErrorMapping(t *testing.T) {
 		{http.MethodDelete, "/api/v1/servers/a/bans?ip=192.0.2.1", ""},
 		{http.MethodGet, "/api/v1/servers/a/economy", ""},
 		{http.MethodPost, "/api/v1/servers/a/companies/0/reset", ""},
+		{http.MethodPost, "/api/v1/servers/a/companies/0/evict", ""},
 		{http.MethodGet, "/api/v1/servers/a/chat", ""},
 		{http.MethodPost, "/api/v1/servers/a/chat", `{"message":"hi"}`},
 		{http.MethodGet, "/api/v1/activity", ""},

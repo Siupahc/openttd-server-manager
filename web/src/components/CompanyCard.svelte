@@ -1,22 +1,38 @@
 <script lang="ts">
   import Bot from '@lucide/svelte/icons/bot';
   import Eraser from '@lucide/svelte/icons/eraser';
+  import Eye from '@lucide/svelte/icons/eye';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import LogOut from '@lucide/svelte/icons/log-out';
+  import MessageSquare from '@lucide/svelte/icons/message-square';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Users from '@lucide/svelte/icons/users';
-  import type { Company } from '../lib/api';
-  import { companyName, companyNumber, totalCount, VEHICLE_KINDS } from '../lib/companies';
+  import { evictCompanyPlayers, movePlayer, type Company, type Player } from '../lib/api';
+  import { companyName, companyNumber, SPECTATOR_ID, totalCount, VEHICLE_KINDS } from '../lib/companies';
+  import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatCurrency, formatNumber } from '../lib/format';
   import { companyColour } from '../lib/openttd-colors';
+  import { toasts } from '../lib/toasts.svelte';
   import CompanySwatch from './CompanySwatch.svelte';
 
   interface Props {
+    serverId: string;
     company: Company;
+    /** The players connected to this company. */
+    players: Player[];
+    /** Why nothing can be asked of the running game right now. */
+    blocker: string | null;
     /** Why the company cannot be reset right now. */
     resetBlocker: string | null;
     onreset: () => void;
+    onmessage: () => void;
   }
 
-  let { company, resetBlocker, onreset }: Props = $props();
+  let { serverId, company, players, blocker, resetBlocker, onreset, onmessage }: Props = $props();
+
+  /** Client IDs being moved to the spectators. */
+  let moving = $state<number[]>([]);
+  let evicting = $state(false);
 
   const colour = $derived(companyColour(company.colour));
   const name = $derived(companyName(company, company.id));
@@ -32,6 +48,46 @@
     },
     { label: 'Company value', value: formatCurrency(company.companyValue), classes: 'text-fg-strong' },
   ]);
+
+  const canMessage = $derived(!company.isAI && blocker === null);
+  const canEvict = $derived(!company.isAI && company.playerCount > 0 && blocker === null);
+  const footerNote = $derived(
+    resetBlocker ??
+      (company.playerCount > 0
+        ? `${company.playerCount} player${company.playerCount === 1 ? ' is' : 's are'} online.`
+        : 'This company is idle.'),
+  );
+
+  async function toSpectators(player: Player): Promise<void> {
+    if (blocker || moving.includes(player.clientId)) return;
+    const { clientId, name: playerName } = player;
+    moving = [...moving, clientId];
+    try {
+      await movePlayer(serverId, clientId, SPECTATOR_ID);
+      toasts.success('Player moved', `${playerName} → the spectators`);
+    } catch (error) {
+      if (!isUnauthorized(error)) toasts.error(`Could not move ${playerName}`, errorMessage(error));
+    } finally {
+      moving = moving.filter((id) => id !== clientId);
+    }
+  }
+
+  async function evictAll(): Promise<void> {
+    if (!canEvict || evicting) return;
+    const label = `${companyNumber(company.id)} ${name}`;
+    evicting = true;
+    try {
+      const { moved } = await evictCompanyPlayers(serverId, company.id);
+      toasts.success(
+        moved === 0 ? 'Nobody to move' : 'Players moved',
+        moved === 0 ? `Nobody was left in ${label}` : `${moved} player${moved === 1 ? '' : 's'} of ${label} → the spectators`,
+      );
+    } catch (error) {
+      if (!isUnauthorized(error)) toasts.error(`Could not evict the players of ${label}`, errorMessage(error));
+    } finally {
+      evicting = false;
+    }
+  }
 </script>
 
 <article class="flex min-w-0 flex-col overflow-hidden surface">
@@ -128,19 +184,80 @@
         </tbody>
       </table>
     </div>
+
+    {#if players.length > 0}
+      <section class="overflow-hidden rounded-lg border border-line" aria-label="Players online in {name}">
+        <h4 class="flex items-center gap-1.5 border-b border-line px-2.5 py-1.5 text-xs font-medium text-subtle">
+          <Users class="size-3" />
+          Online players
+        </h4>
+        <ul class="divide-y divide-line/70">
+          {#each players as player (player.clientId)}
+            <li class="flex items-center gap-2 px-2.5 py-1.5 text-sm">
+              <span class="min-w-0 flex-1 truncate font-medium text-fg-strong" title={player.name}>{player.name}</span>
+              <span class="font-mono text-xs text-faint tabular-nums">#{player.clientId}</span>
+              <button
+                type="button"
+                class="btn btn-secondary !p-1.5"
+                title={blocker ?? `Move ${player.name} to the spectators`}
+                aria-label="Move {player.name} to the spectators"
+                disabled={blocker !== null || moving.includes(player.clientId)}
+                onclick={() => toSpectators(player)}
+              >
+                {#if moving.includes(player.clientId)}
+                  <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
+                {:else}
+                  <Eye class="size-3.5" />
+                {/if}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
   </div>
 
-  <footer class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3">
-    <p class="min-w-0 flex-1 text-xs text-subtle">{resetBlocker ?? 'This company is idle.'}</p>
-    <button
-      type="button"
-      class="btn btn-secondary !px-2.5 !py-1 text-xs !text-danger-fg"
-      title={resetBlocker ?? 'Permanently remove this company'}
-      disabled={resetBlocker !== null}
-      onclick={onreset}
-    >
-      <Eraser class="size-3.5" />
-      Reset company
-    </button>
+  <footer class="space-y-2 border-t border-line px-4 py-3">
+    <p class="text-xs text-subtle">{footerNote}</p>
+    <div class="flex flex-wrap items-center gap-2">
+      {#if !company.isAI}
+        <button
+          type="button"
+          class="btn btn-secondary !px-2.5 !py-1 text-xs"
+          title={blocker ?? 'Send a message to the players of this company'}
+          disabled={!canMessage}
+          onclick={onmessage}
+        >
+          <MessageSquare class="size-3.5" />
+          Message
+        </button>
+      {/if}
+      {#if canEvict}
+        <button
+          type="button"
+          class="btn btn-secondary !px-2.5 !py-1 text-xs"
+          title="Move every online player of this company to the spectators"
+          disabled={evicting}
+          onclick={evictAll}
+        >
+          {#if evicting}
+            <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
+          {:else}
+            <LogOut class="size-3.5" />
+          {/if}
+          Evict all
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="btn btn-secondary ml-auto !px-2.5 !py-1 text-xs !text-danger-fg"
+        title={resetBlocker ?? 'Permanently remove this company'}
+        disabled={resetBlocker !== null}
+        onclick={onreset}
+      >
+        <Eraser class="size-3.5" />
+        Reset company
+      </button>
+    </div>
   </footer>
 </article>

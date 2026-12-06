@@ -309,11 +309,11 @@ func TestIntegrationPlayersAndCompanies(t *testing.T) {
 	}
 
 	// Console company IDs count from one, spectators stay 255.
-	refused(h.m.ResetCompany(ctx, id, company), ErrConflict)
+	refused(h.m.ResetCompany(ctx, id, company, false), ErrConflict)
 	refused(h.m.MovePlayer(ctx, id, p.ClientID, company), ErrConflict)
 	refused(h.m.MovePlayer(ctx, id, p.ClientID, 9), ErrNotFound)
 	refused(h.m.MovePlayer(ctx, id, 999, 0), ErrNotFound)
-	refused(h.m.ResetCompany(ctx, id, 9), ErrNotFound)
+	refused(h.m.ResetCompany(ctx, id, 9, false), ErrNotFound)
 	refused(h.m.KickPlayer(ctx, id, 999, ""), ErrNotFound)
 	_, err := h.m.BanPlayer(ctx, id, 999, "")
 	refused(err, ErrNotFound)
@@ -331,7 +331,7 @@ func TestIntegrationPlayersAndCompanies(t *testing.T) {
 		t.Fatalf("to spectators again: %v", err)
 	}
 	playerIn(admin.CompanySpectator)
-	if err := h.m.ResetCompany(ctx, id, company); err != nil {
+	if err := h.m.ResetCompany(ctx, id, company, false); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 	h.await(t, id, "company removed", func(r RuntimeState) bool { return len(r.Companies) == 0 })
@@ -378,7 +378,9 @@ func TestIntegrationPlayersAndCompanies(t *testing.T) {
 		return slices.ContainsFunc(r.Companies, func(c Company) bool { return c.IsAI })
 	})
 	ai := r.Companies[slices.IndexFunc(r.Companies, func(c Company) bool { return c.IsAI })]
-	refused(h.m.ResetCompany(ctx, id, ai.ID), ErrConflict)
+	refused(h.m.ResetCompany(ctx, id, ai.ID, false), ErrConflict)
+	_, err = h.m.EvictCompanyPlayers(ctx, id, ai.ID)
+	refused(err, ErrConflict)
 	before := len(h.economy(t, id).History)
 	deadline := time.Now().Add(150 * time.Second)
 	for len(h.economy(t, id).History) < before+2 {

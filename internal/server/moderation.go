@@ -81,6 +81,15 @@ func (e *notBannedError) Error() string { return fmt.Sprintf("not found: %q is n
 
 func (e *notBannedError) Unwrap() error { return ErrNotFound }
 
+// unknownCompanyError is a request for a company the running game does not have.
+type unknownCompanyError struct{ id uint8 }
+
+func (e *unknownCompanyError) Error() string {
+	return fmt.Sprintf("not found: company %d does not exist", e.id)
+}
+
+func (e *unknownCompanyError) Unwrap() error { return ErrNotFound }
+
 // coversManager reports whether banning an address or range would shut out the
 // manager: OpenTTD applies its ban list to the admin port too. A range of zero
 // bits is a single host to OpenTTD.
@@ -565,15 +574,97 @@ func (m *Manager) MovePlayer(ctx context.Context, id string, clientID uint32, co
 	return nil
 }
 
+// companyPlayers snapshots the clients connected to a company, sorted by client
+// ID and without the server. known tells whether the game has the company at
+// all, isAI whether it belongs to an AI.
+func (i *instance) companyPlayers(companyID uint8) (clients []uint32, known, isAI bool) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	c, known := i.live.companies[companyID]
+	if !known {
+		return nil, false, false
+	}
+	for clientID, p := range i.live.players {
+		if p.CompanyID == companyID && clientID != 0 && clientID != admin.ServerClientID {
+			clients = append(clients, clientID)
+		}
+	}
+	slices.Sort(clients)
+	return clients, true, c.IsAI
+}
+
+// vanishedPlayer reports whether OpenTTD turned a move down because the client
+// has left, or is already where it was to go, in the meantime.
+func vanishedPlayer(err error) bool {
+	var refused *openttdError
+	if !errors.As(err, &refused) {
+		return false
+	}
+	return strings.HasPrefix(refused.line, "Invalid client-id") ||
+		strings.HasPrefix(refused.line, "Client not found") ||
+		strings.HasPrefix(refused.line, "You cannot move someone")
+}
+
+// moveToSpectators moves clients to the spectators, one after the other. Those
+// that disconnected on the way are skipped. It returns how many were moved.
+func (m *Manager) moveToSpectators(ctx context.Context, i *instance, client AdminClient, clients []uint32) (int, error) {
+	moved := 0
+	for _, clientID := range clients {
+		label := i.playerLabel(clientID)
+		_, err := m.moderate(ctx, i, client, fmt.Sprintf("move %d %d", clientID, admin.CompanySpectator))
+		if vanishedPlayer(err) {
+			continue
+		}
+		if err != nil {
+			return moved, fmt.Errorf("move client %d of server %s: %w", clientID, i.id, err)
+		}
+		moved++
+		m.record(ctx, i.id, noteFrom(ctx, activity.ActionPlayerMoved, "Moved "+label+" to the spectators"))
+	}
+	return moved, nil
+}
+
+// EvictCompanyPlayers moves every player of a company, given by its zero based
+// ID, to the spectators. It returns how many were moved. AI companies have no
+// players to move, and are refused.
+func (m *Manager) EvictCompanyPlayers(ctx context.Context, id string, companyID uint8) (int, error) {
+	if companyID >= maxCompanies {
+		return 0, fmt.Errorf("%w: company id must be below %d", ErrInvalidInput, maxCompanies)
+	}
+	i, client, err := m.playerSession(id)
+	if err != nil {
+		return 0, err
+	}
+	clients, known, isAI := i.companyPlayers(companyID)
+	switch {
+	case !known:
+		return 0, &unknownCompanyError{companyID}
+	case isAI:
+		return 0, fmt.Errorf("%w: company %d is owned by an AI", ErrConflict, companyID)
+	case len(clients) == 0:
+		return 0, nil
+	}
+	return m.moveToSpectators(ctx, i, client, clients)
+}
+
 // ResetCompany removes a company, given by its zero based ID. OpenTTD refuses
-// while players are in it, and for AI companies.
-func (m *Manager) ResetCompany(ctx context.Context, id string, companyID uint8) error {
+// while players are in it, and for AI companies. With force the players of the
+// company are moved to the spectators first.
+func (m *Manager) ResetCompany(ctx context.Context, id string, companyID uint8, force bool) error {
 	if companyID >= maxCompanies {
 		return fmt.Errorf("%w: company id must be below %d", ErrInvalidInput, maxCompanies)
 	}
 	i, client, err := m.playerSession(id)
 	if err != nil {
 		return err
+	}
+	if force {
+		// An unknown or AI company is left to OpenTTD to refuse.
+		if clients, known, isAI := i.companyPlayers(companyID); known && !isAI && len(clients) > 0 {
+			if _, err := m.moveToSpectators(ctx, i, client, clients); err != nil {
+				return fmt.Errorf("reset company %d of server %s: %w", companyID, id, err)
+			}
+		}
 	}
 	i.mu.Lock()
 	label := companyLabel(companyID, i.companyNameLocked(companyID))

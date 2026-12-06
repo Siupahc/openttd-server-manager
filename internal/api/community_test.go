@@ -30,6 +30,7 @@ var communityRoutes = []struct{ method, path string }{
 	{http.MethodDelete, "/api/v1/servers/a/bans?ip=192.0.2.1"},
 	{http.MethodGet, "/api/v1/servers/a/economy"},
 	{http.MethodPost, "/api/v1/servers/a/companies/0/reset"},
+	{http.MethodPost, "/api/v1/servers/a/companies/0/evict"},
 	{http.MethodGet, "/api/v1/servers/a/chat"},
 	{http.MethodPost, "/api/v1/servers/a/chat"},
 	{http.MethodGet, "/api/v1/activity"},
@@ -59,6 +60,7 @@ func TestCommunityMethodNotAllowed(t *testing.T) {
 		"/api/v1/servers/a/bans":              "GET, HEAD, POST, DELETE",
 		"/api/v1/servers/a/economy":           "GET, HEAD",
 		"/api/v1/servers/a/companies/0/reset": "POST",
+		"/api/v1/servers/a/companies/0/evict": "POST",
 		"/api/v1/servers/a/chat":              "GET, HEAD, POST",
 		"/api/v1/activity":                    "GET, HEAD",
 		"/api/v1/servers/a/activity":          "GET, HEAD",
@@ -179,12 +181,38 @@ func TestCompanyAndChatRoutes(t *testing.T) {
 
 	call(http.MethodPost, base+"/companies/0/reset", "", 204, "reset a 0")
 	call(http.MethodPost, base+"/companies/255/reset", "", 204, "reset a 255")
+	// The body is optional, and force defaults to false.
+	for _, payload := range []string{" \r\n\t", "{}", `{"force":false}`} {
+		call(http.MethodPost, base+"/companies/3/reset", payload, 204, "reset a 3")
+	}
+	call(http.MethodPost, base+"/companies/3/reset", `{"force":true}`, 204, "reset a 3 force")
+	call(http.MethodPost, base+"/companies/3/reset", ` {"force":true} `, 204, "reset a 3 force")
+	for _, payload := range []string{"x", "null", "[]", "true", "{", `{"force":"yes"}`, `{"force":1}`, `{} {}`} {
+		body := call(http.MethodPost, base+"/companies/3/reset", payload, 400)
+		if got := errorOf(t, body).Code; got != CodeInvalidInput {
+			t.Errorf("reset %q: code = %s", payload, got)
+		}
+	}
 	for _, id := range []string{"x", "-1", "256"} {
 		body := call(http.MethodPost, base+"/companies/"+id+"/reset", "", 400)
 		if got := errorOf(t, body); got.Code != CodeInvalidInput || !strings.Contains(got.Message, "companyId") {
 			t.Errorf("%s: error = %+v", id, got)
 		}
+		body = call(http.MethodPost, base+"/companies/"+id+"/evict", "", 400)
+		if got := errorOf(t, body); got.Code != CodeInvalidInput || !strings.Contains(got.Message, "companyId") {
+			t.Errorf("evict %s: error = %+v", id, got)
+		}
 	}
+
+	// Evicting answers with the number of players moved, even none.
+	if got := call(http.MethodPost, base+"/companies/2/evict", "", 200, "evict a 2"); got != `{"moved":0}` {
+		t.Errorf("evict = %s", got)
+	}
+	env.servers.evicted = 3
+	if got := call(http.MethodPost, base+"/companies/14/evict", "", 200, "evict a 14"); got != `{"moved":3}` {
+		t.Errorf("evict = %s", got)
+	}
+	env.servers.evicted = 0
 
 	if got := call(http.MethodGet, base+"/chat", "", 200, "chat-history a"); got != `{"messages":[]}` {
 		t.Errorf("chat = %s", got)
@@ -410,6 +438,8 @@ func TestCommunityWithServerManager(t *testing.T) {
 
 	// While stopped, only the ban list can change.
 	call(http.MethodPost, base+"/players/5/kick", "", 409)
+	call(http.MethodPost, base+"/companies/0/evict", "", 409)
+	call(http.MethodPost, base+"/companies/0/reset", `{"force":true}`, 409)
 	call(http.MethodPost, base+"/chat", `{"message":"hi"}`, 409)
 	if body := call(http.MethodGet, base+"/economy", "", 200); strings.TrimSpace(body) != `{"companies":[],"history":[]}` {
 		t.Errorf("economy = %s", body)
@@ -444,6 +474,12 @@ func TestCommunityWithServerManager(t *testing.T) {
 	call(http.MethodPost, base+"/players/5/kick", `{"reason":"rude"}`, 204)
 	call(http.MethodPost, base+"/players/5/move", `{"companyId":255}`, 204)
 	call(http.MethodPost, base+"/companies/0/reset", "", 204)
+	call(http.MethodPost, base+"/companies/0/reset", `{"force":true}`, 204)
+	notFound(http.MethodPost, base+"/companies/8/evict", "", "company 8 does not exist")
+	call(http.MethodPost, base+"/companies/200/evict", "", 400)
+	if got := call(http.MethodPost, base+"/companies/0/evict", "", 200); strings.TrimSpace(got) != `{"moved":1}` {
+		t.Errorf("evict = %s", got)
+	}
 	body = call(http.MethodPost, base+"/chat", `{"message":"welcome"}`, 201)
 	if got := decode[server.ChatMessage](t, body); got.SenderName != testUser || got.Message != "welcome" {
 		t.Errorf("sent = %s", body)

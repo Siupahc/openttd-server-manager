@@ -402,7 +402,9 @@ func TestBansNeedTheAdminPortOfALiveProcess(t *testing.T) {
 		errOf(h.m.BanPlayer(ctx, v.ID, 5, "")),
 		h.m.KickPlayer(ctx, v.ID, 5, ""),
 		h.m.MovePlayer(ctx, v.ID, 5, 0),
-		h.m.ResetCompany(ctx, v.ID, 0),
+		h.m.ResetCompany(ctx, v.ID, 0, false),
+		h.m.ResetCompany(ctx, v.ID, 0, true),
+		errOf(h.m.EvictCompanyPlayers(ctx, v.ID, 0)),
 	} {
 		if !errors.Is(err, ErrAdminUnavailable) && !errors.Is(err, ErrNotRunning) {
 			t.Errorf("while starting = %v", err)
@@ -410,6 +412,183 @@ func TestBansNeedTheAdminPortOfALiveProcess(t *testing.T) {
 	}
 	if _, err := h.m.ListBans(ctx, v.ID); err != nil {
 		t.Errorf("list while starting = %v", err)
+	}
+}
+
+// companyGame starts a server with a company of two players (amy #5 and zed
+// #9), one of cat #6, an empty one, an AI one, and bob #7 as a spectator.
+func companyGame(t *testing.T) (h *harness, ctx context.Context, id string, f *fakeModeration) {
+	t.Helper()
+	h = newHarness(t, withActivity(t))
+	ctx = WithActor(context.Background(), "root")
+	id, session := h.startConnected(t)
+	f = useModeration(session)
+	session.send(
+		admin.CompanyInfoEvent{CompanyID: 0, Name: "Acme"},
+		admin.CompanyInfoEvent{CompanyID: 1, Name: "Beta"},
+		admin.CompanyInfoEvent{CompanyID: 2, Name: "Robots", IsAI: true},
+		admin.CompanyInfoEvent{CompanyID: 3, Name: "Empty"},
+		admin.ClientInfoEvent{ClientID: admin.ServerClientID, Name: "Server", CompanyID: admin.CompanySpectator},
+		admin.ClientInfoEvent{ClientID: 9, Name: "zed", CompanyID: 0},
+		admin.ClientInfoEvent{ClientID: 5, Name: "amy", CompanyID: 0},
+		admin.ClientInfoEvent{ClientID: 6, Name: "cat", CompanyID: 1},
+		admin.ClientInfoEvent{ClientID: 7, Name: "bob", CompanyID: admin.CompanySpectator},
+	)
+	h.await(t, id, "players and companies", func(r RuntimeState) bool {
+		return len(r.Companies) == 4 && slices.ContainsFunc(r.Players, func(p Player) bool { return p.Name == "bob" }) &&
+			slices.ContainsFunc(r.Players, func(p Player) bool { return p.Name == "zed" })
+	})
+	return h, ctx, id, f
+}
+
+func TestEvictCompanyPlayers(t *testing.T) {
+	t.Parallel()
+	h, ctx, id, f := companyGame(t)
+	commands := func(want ...string) {
+		t.Helper()
+		if got := f.take(); !slices.Equal(got, want) {
+			t.Errorf("commands = %q, want %q", got, want)
+		}
+	}
+
+	// Everybody of the company goes, by client ID, and nobody else.
+	if moved, err := h.m.EvictCompanyPlayers(ctx, id, 0); err != nil || moved != 2 {
+		t.Fatalf("evict = %d, %v", moved, err)
+	}
+	commands("move 5 255", "move 9 255")
+	h.awaitActivity(t, id,
+		"root player.moved Moved amy (client #5) to the spectators",
+		"root player.moved Moved zed (client #9) to the spectators",
+	)
+
+	// Other companies are left alone.
+	if moved, err := h.m.EvictCompanyPlayers(ctx, id, 1); err != nil || moved != 1 {
+		t.Errorf("evict other = %d, %v", moved, err)
+	}
+	commands("move 6 255")
+
+	// Nothing to do: no command at all.
+	if moved, err := h.m.EvictCompanyPlayers(ctx, id, 3); err != nil || moved != 0 {
+		t.Errorf("evict empty = %d, %v", moved, err)
+	}
+	commands()
+
+	// An AI company is refused, an unknown or invalid one too.
+	for company, want := range map[uint8]error{
+		2: ErrConflict, 8: ErrNotFound, 14: ErrNotFound, 15: ErrInvalidInput, admin.CompanySpectator: ErrInvalidInput,
+	} {
+		if moved, err := h.m.EvictCompanyPlayers(ctx, id, company); !errors.Is(err, want) || moved != 0 {
+			t.Errorf("evict %d = %d, %v, want %v", company, moved, err, want)
+		}
+	}
+	commands()
+
+	// Somebody who disconnected on the way does not stop the others.
+	f.set(func(f *fakeModeration) {
+		f.answers = map[string][]string{"move 5 ": {"Invalid client-id, check the command 'clients' for valid client-id's."}}
+	})
+	if moved, err := h.m.EvictCompanyPlayers(ctx, id, 0); err != nil || moved != 1 {
+		t.Errorf("evict with a client gone = %d, %v", moved, err)
+	}
+	commands("move 5 255", "move 9 255")
+	f.set(func(f *fakeModeration) {
+		f.answers = map[string][]string{"move 5 ": {"Client not found."}}
+	})
+	if moved, err := h.m.EvictCompanyPlayers(ctx, id, 0); err != nil || moved != 1 {
+		t.Errorf("evict with a client not found = %d, %v", moved, err)
+	}
+	f.set(func(f *fakeModeration) {
+		f.answers = map[string][]string{"move 5 ": {"You cannot move someone to where they already are!"}}
+	})
+	if moved, err := h.m.EvictCompanyPlayers(ctx, id, 0); err != nil || moved != 1 {
+		t.Errorf("evict with a client already moved = %d, %v", moved, err)
+	}
+	f.take()
+
+	// Any other refusal stops it, telling how far it got.
+	f.set(func(f *fakeModeration) {
+		f.answers = map[string][]string{"move 9 ": {"You cannot move clients to AI companies."}}
+	})
+	if moved, err := h.m.EvictCompanyPlayers(ctx, id, 0); !errors.Is(err, ErrConflict) || moved != 1 {
+		t.Errorf("evict refused = %d, %v", moved, err)
+	}
+	f.set(func(f *fakeModeration) { f.answers = nil; f.fail["move 5 "] = admin.ErrClosed })
+	if moved, err := h.m.EvictCompanyPlayers(ctx, id, 0); !errors.Is(err, ErrAdminUnavailable) || moved != 0 {
+		t.Errorf("evict without a session = %d, %v", moved, err)
+	}
+	f.take()
+
+	// Only the moves that happened are in the log: amy, zed and cat at first, then
+	// zed (amy had gone), zed (amy not found), zed (amy already moved) and amy
+	// (zed refused).
+	eventually(t, "7 moves in the log", func() bool {
+		var moves int
+		for _, line := range h.activity(t, id) {
+			if strings.Contains(line, "player.moved") {
+				moves++
+			}
+		}
+		return moves == 7
+	})
+}
+
+func TestResetCompanyForce(t *testing.T) {
+	t.Parallel()
+	h, ctx, id, f := companyGame(t)
+	reset := func(company uint8, force bool, want ...string) {
+		t.Helper()
+		f.take()
+		if err := h.m.ResetCompany(ctx, id, company, force); err != nil {
+			t.Fatalf("reset %d force=%v: %v", company, force, err)
+		}
+		if got := f.take(); !slices.Equal(got, want) {
+			t.Errorf("reset %d force=%v sent %q, want %q", company, force, got, want)
+		}
+	}
+
+	// Without force, nothing changes: OpenTTD gets only the reset.
+	reset(0, false, "reset_company 1")
+	// With force the players leave first.
+	reset(0, true, "move 5 255", "move 9 255", "reset_company 1")
+	reset(1, true, "move 6 255", "reset_company 2")
+	// Nobody to move, an AI company or an unknown one: the reset alone.
+	reset(3, true, "reset_company 4")
+	reset(2, true, "reset_company 3")
+	reset(9, true, "reset_company 10")
+	h.awaitActivity(t, id,
+		"root player.moved Moved amy (client #5) to the spectators",
+		"root player.moved Moved zed (client #9) to the spectators",
+		"root player.moved Moved cat (client #6) to the spectators",
+		"root company.reset Reset Company #1 (Acme)",
+		"root company.reset Reset Company #2 (Beta)",
+	)
+
+	// A player who left meanwhile does not stop the reset.
+	f.set(func(f *fakeModeration) {
+		f.answers = map[string][]string{"move 5 ": {"Invalid client-id, check the command 'clients' for valid client-id's."}}
+	})
+	reset(0, true, "move 5 255", "move 9 255", "reset_company 1")
+
+	// But a move that fails does: the company is left alone.
+	f.set(func(f *fakeModeration) {
+		f.answers = map[string][]string{"move 5 ": {"You cannot move clients to AI companies."}}
+	})
+	f.take()
+	if err := h.m.ResetCompany(ctx, id, 0, true); !errors.Is(err, ErrConflict) {
+		t.Errorf("reset with a refused move = %v", err)
+	}
+	if got := f.take(); !slices.Equal(got, []string{"move 5 255"}) {
+		t.Errorf("commands = %q", got)
+	}
+
+	// OpenTTD still has the last word without force, and with it.
+	f.set(func(f *fakeModeration) {
+		f.answers = map[string][]string{"reset_company": {"Cannot remove company: a client is connected to that company."}}
+	})
+	for _, force := range []bool{false, true} {
+		if err := h.m.ResetCompany(ctx, id, 1, force); !errors.Is(err, ErrConflict) {
+			t.Errorf("reset force=%v = %v", force, err)
+		}
 	}
 }
 
@@ -452,7 +631,7 @@ func TestKickMoveAndReset(t *testing.T) {
 	}
 	for company, want := range map[uint8]string{0: "reset_company 1", 14: "reset_company 15"} {
 		f.take()
-		if err := h.m.ResetCompany(ctx, id, company); err != nil {
+		if err := h.m.ResetCompany(ctx, id, company, false); err != nil {
 			t.Fatalf("reset %d: %v", company, err)
 		}
 		if got := f.take(); !slices.Equal(got, []string{want}) {
@@ -469,8 +648,11 @@ func TestKickMoveAndReset(t *testing.T) {
 		h.m.MovePlayer(ctx, id, admin.ServerClientID, 0),
 		h.m.MovePlayer(ctx, id, 5, 15),
 		h.m.MovePlayer(ctx, id, 5, admin.CompanyJoining),
-		h.m.ResetCompany(ctx, id, 15),
-		h.m.ResetCompany(ctx, id, admin.CompanySpectator),
+		h.m.ResetCompany(ctx, id, 15, false),
+		h.m.ResetCompany(ctx, id, 15, true),
+		h.m.ResetCompany(ctx, id, admin.CompanySpectator, false),
+		errOf(h.m.EvictCompanyPlayers(ctx, id, 15)),
+		errOf(h.m.EvictCompanyPlayers(ctx, id, admin.CompanySpectator)),
 	} {
 		if !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("err = %v, want ErrInvalidInput", err)
@@ -490,9 +672,10 @@ func TestKickMoveAndReset(t *testing.T) {
 		{"move", "Company does not exist. Company-id must be between 1 and 15.", ErrNotFound, func() error { return h.m.MovePlayer(ctx, id, 5, 3) }},
 		{"move", "You cannot move someone to where they already are!", ErrConflict, func() error { return h.m.MovePlayer(ctx, id, 5, 0) }},
 		{"move", "You cannot move clients to AI companies.", ErrConflict, func() error { return h.m.MovePlayer(ctx, id, 5, 0) }},
-		{"reset_company", "Cannot remove company: a client is connected to that company.", ErrConflict, func() error { return h.m.ResetCompany(ctx, id, 0) }},
-		{"reset_company", "Company is owned by an AI.", ErrConflict, func() error { return h.m.ResetCompany(ctx, id, 0) }},
-		{"reset_company", "Company does not exist. company-id must be between 1 and 15.", ErrNotFound, func() error { return h.m.ResetCompany(ctx, id, 9) }},
+		{"reset_company", "Cannot remove company: a client is connected to that company.", ErrConflict, func() error { return h.m.ResetCompany(ctx, id, 0, false) }},
+		{"reset_company", "Company is owned by an AI.", ErrConflict, func() error { return h.m.ResetCompany(ctx, id, 0, false) }},
+		{"reset_company", "Company does not exist. company-id must be between 1 and 15.", ErrNotFound, func() error { return h.m.ResetCompany(ctx, id, 9, false) }},
+		{"reset_company", "Company does not exist. company-id must be between 1 and 15.", ErrNotFound, func() error { return h.m.ResetCompany(ctx, id, 9, true) }},
 	} {
 		f.set(func(f *fakeModeration) { f.answers = map[string][]string{refusal.command: {refusal.output}} })
 		if err := refusal.run(); !errors.Is(err, refusal.want) || !strings.Contains(err.Error(), refusal.output) {

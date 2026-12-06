@@ -2,7 +2,7 @@
   import Building2 from '@lucide/svelte/icons/building-2';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { onMount, untrack } from 'svelte';
-  import { resetCompany, type Company, type ServerView } from '../lib/api';
+  import { resetCompany, sendChat, type Company, type Player, type ServerView } from '../lib/api';
   import { companyName, companyNumber } from '../lib/companies';
   import { EconomySession } from '../lib/economy.svelte';
   import { errorMessage, isUnauthorized } from '../lib/errors';
@@ -11,6 +11,7 @@
   import Alert from './Alert.svelte';
   import Card from './Card.svelte';
   import CompanyCard from './CompanyCard.svelte';
+  import CompanyMessageModal from './CompanyMessageModal.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
   import EconomyChart from './EconomyChart.svelte';
 
@@ -21,6 +22,11 @@
 
   let confirming = $state.raw<Company | null>(null);
   let busy = $state(false);
+  /** Whether the players of the company being reset go to the spectators first. */
+  let moveFirst = $state(false);
+  /** The zero based ID of the company being written to. */
+  let messagingId = $state<number | null>(null);
+  let sending = $state(false);
 
   const companies = $derived(server.runtime.companies);
   const blocker = $derived(gameBlocker(server));
@@ -33,28 +39,55 @@
     );
   });
   const targetBlocker = $derived(target ? resetBlocker(target) : 'This company no longer exists.');
+  const targetPlayers = $derived(target?.playerCount ?? 0);
+  /** The company being written to, unless it is gone. */
+  const messageTarget = $derived(
+    messagingId === null ? undefined : companies.find((company) => company.id === messagingId),
+  );
 
   onMount(() => session.start());
 
   function resetBlocker(company: Company): string | null {
     if (blocker) return blocker;
-    if (company.isAI) return 'AI companies cannot be reset.';
-    return company.playerCount > 0 ? 'Move its players out before resetting it.' : null;
+    return company.isAI ? 'AI companies cannot be reset.' : null;
+  }
+
+  function playersOf(company: Company): Player[] {
+    return server.runtime.players.filter((player) => player.companyId === company.id);
   }
 
   async function confirm(): Promise<void> {
     if (!target || targetBlocker || busy) return;
+    // Players may have come or gone since the dialog opened.
+    const force = target.playerCount > 0;
+    if (force && !moveFirst) return;
     const label = `${companyNumber(target.id)} ${companyName(target, target.id)}`;
     const companyId = target.id;
     busy = true;
     try {
-      await resetCompany(server.id, companyId);
+      await resetCompany(server.id, companyId, force);
       toasts.success('Company reset', label);
     } catch (error) {
       if (!isUnauthorized(error)) toasts.error(`Could not reset ${label}`, errorMessage(error));
     } finally {
       busy = false;
       confirming = null;
+    }
+  }
+
+  async function sendMessage(message: string): Promise<void> {
+    const company = messageTarget;
+    if (!company || blocker || sending) return;
+    const label = `${companyNumber(company.id)} ${companyName(company, company.id)}`;
+    sending = true;
+    try {
+      await sendChat(server.id, { scope: 'company', targetId: company.id, message });
+      toasts.success('Message sent', label);
+      messagingId = null;
+    } catch (error) {
+      if (!isUnauthorized(error)) toasts.error(`Could not message ${label}`, errorMessage(error));
+    } finally {
+      sending = false;
     }
   }
 </script>
@@ -97,7 +130,18 @@
     {:else}
       <div class="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {#each companies as company (company.id)}
-          <CompanyCard {company} resetBlocker={resetBlocker(company)} onreset={() => (confirming = company)} />
+          <CompanyCard
+            serverId={server.id}
+            {company}
+            players={playersOf(company)}
+            {blocker}
+            resetBlocker={resetBlocker(company)}
+            onreset={() => {
+              moveFirst = false;
+              confirming = company;
+            }}
+            onmessage={() => (messagingId = company.id)}
+          />
         {/each}
       </div>
     {/if}
@@ -109,18 +153,42 @@
     title="Reset company {companyNumber(confirming.id)} “{companyName(confirming, confirming.id)}”?"
     confirmLabel="Reset company"
     {busy}
-    confirmDisabled={targetBlocker !== null}
+    confirmDisabled={targetBlocker !== null || (targetPlayers > 0 && !moveFirst)}
     onconfirm={confirm}
     oncancel={() => {
       if (!busy) confirming = null;
     }}
   >
     <p>
-      This <strong class="text-fg">permanently removes the idle company</strong> from the game,
-      with its vehicles and property. It cannot be undone.
+      This <strong class="text-fg">permanently removes the company</strong> from the game, with its
+      vehicles and property. It cannot be undone.
     </p>
+    {#if targetPlayers > 0}
+      <div class="space-y-2 rounded-lg border border-warn/30 bg-warn/10 p-3 text-warn-fg">
+        <p>
+          {targetPlayers} player{targetPlayers === 1 ? ' is' : 's are'} still in this company. OpenTTD
+          only removes a company nobody is in.
+        </p>
+        <label class="flex cursor-pointer items-start gap-3">
+          <input type="checkbox" class="checkbox mt-0.5" disabled={busy} bind:checked={moveFirst} />
+          <span>Move the {targetPlayers} online player{targetPlayers === 1 ? '' : 's'} to spectators first</span>
+        </label>
+      </div>
+    {/if}
     {#if !busy && targetBlocker}
       <p class="text-danger-fg" role="alert">{targetBlocker}</p>
     {/if}
   </ConfirmModal>
+{/if}
+
+{#if messageTarget}
+  <CompanyMessageModal
+    title="Message company {companyNumber(messageTarget.id)} “{companyName(messageTarget, messageTarget.id)}”"
+    online={messageTarget.playerCount}
+    busy={sending}
+    onsend={sendMessage}
+    oncancel={() => {
+      if (!sending) messagingId = null;
+    }}
+  />
 {/if}

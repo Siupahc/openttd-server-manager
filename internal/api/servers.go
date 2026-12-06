@@ -54,7 +54,8 @@ type ServerService interface {
 	Unban(ctx context.Context, id, ip string) ([]string, error)
 	ListBans(ctx context.Context, id string) ([]string, error)
 	MovePlayer(ctx context.Context, id string, clientID uint32, companyID uint8) error
-	ResetCompany(ctx context.Context, id string, companyID uint8) error
+	ResetCompany(ctx context.Context, id string, companyID uint8, force bool) error
+	EvictCompanyPlayers(ctx context.Context, id string, companyID uint8) (int, error)
 	GetEconomy(id string) (server.EconomyResponse, error)
 	ChatHistory(id string) ([]server.ChatMessage, error)
 	SendChat(ctx context.Context, id string, req server.SendChatRequest) (server.ChatMessage, error)
