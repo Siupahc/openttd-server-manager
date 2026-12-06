@@ -27,6 +27,7 @@
   import PlayersPanel from '../components/PlayersPanel.svelte';
   import PortBadge from '../components/PortBadge.svelte';
   import SavegamesPanel from '../components/SavegamesPanel.svelte';
+  import PausedBadge from '../components/PausedBadge.svelte';
   import ServerStatePill from '../components/ServerStatePill.svelte';
   import SettingsPanel from '../components/SettingsPanel.svelte';
   import TabBar from '../components/TabBar.svelte';
@@ -180,6 +181,7 @@
           <h2 class="text-2xl title font-semibold break-words text-fg-strong">{server.name}</h2>
           <div class="flex flex-wrap items-center gap-2">
             <ServerStatePill state={server.runtime.state} />
+            <PausedBadge runtime={server.runtime} />
             <PortBadge port={server.gamePort} />
             {#if active && server.runtime.openttdVersion}
               <span class="badge font-mono">

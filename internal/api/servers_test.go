@@ -112,6 +112,16 @@ func (f *fakeServers) Restart(ctx context.Context, id string) error {
 	return f.record("restart %s", id)
 }
 
+func (f *fakeServers) Pause(ctx context.Context, id string) error {
+	f.observe(ctx)
+	return f.record("pause %s", id)
+}
+
+func (f *fakeServers) Unpause(ctx context.Context, id string) error {
+	f.observe(ctx)
+	return f.record("unpause %s", id)
+}
+
 func (f *fakeServers) Logs(id string) ([]process.LogEntry, error) {
 	err := f.record("logs %s", id)
 	return f.entries, err
@@ -316,6 +326,13 @@ func TestServerRoutes(t *testing.T) {
 			t.Errorf("%s = %+v", op, got)
 		}
 	}
+	// Pausing has nothing to say beyond its status, as the state follows on the
+	// WebSocket.
+	for _, op := range []string{"pause", "unpause"} {
+		if got := call(http.MethodPost, "/api/v1/servers/a/"+op, "", 204, op+" a"); got != "" {
+			t.Errorf("%s = %q", op, got)
+		}
+	}
 }
 
 // missing is a server.ErrNotFound about something else than a server.
@@ -358,6 +375,8 @@ func TestServerErrorMapping(t *testing.T) {
 		{http.MethodPost, "/api/v1/servers/a/start", ""},
 		{http.MethodPost, "/api/v1/servers/a/stop", ""},
 		{http.MethodPost, "/api/v1/servers/a/restart", ""},
+		{http.MethodPost, "/api/v1/servers/a/pause", ""},
+		{http.MethodPost, "/api/v1/servers/a/unpause", ""},
 		{http.MethodGet, "/api/v1/servers/a/logs", ""},
 		{http.MethodPost, "/api/v1/servers/a/command", `{"command":"x"}`},
 		{http.MethodPatch, "/api/v1/servers/a", `{}`},
@@ -416,6 +435,8 @@ func TestMethodNotAllowedListsMethods(t *testing.T) {
 		"/api/v1/servers/a/start":   "POST",
 		"/api/v1/servers/a/stop":    "POST",
 		"/api/v1/servers/a/restart": "POST",
+		"/api/v1/servers/a/pause":   "POST",
+		"/api/v1/servers/a/unpause": "POST",
 		"/api/v1/servers/a/logs":    "GET, HEAD",
 		"/api/v1/servers/a/command": "POST",
 

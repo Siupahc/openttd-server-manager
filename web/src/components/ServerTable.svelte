@@ -8,6 +8,7 @@
   import DeleteServerButton from './DeleteServerButton.svelte';
   import LifecycleControls from './LifecycleControls.svelte';
   import PortBadge from './PortBadge.svelte';
+  import PausedBadge from './PausedBadge.svelte';
   import ServerStatePill from './ServerStatePill.svelte';
   import StatusLamp from './StatusLamp.svelte';
 
@@ -70,7 +71,12 @@
           <td class="px-3 py-3 font-mono text-xs whitespace-nowrap text-fg-soft tabular-nums">
             {server.runtime.gameDate || '—'}
           </td>
-          <td class="px-3 py-3"><ServerStatePill state={server.runtime.state} /></td>
+          <td class="px-3 py-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <ServerStatePill state={server.runtime.state} />
+              <PausedBadge runtime={server.runtime} />
+            </div>
+          </td>
           <td class="px-3 py-3">
             <div class="flex items-center justify-end gap-2">
               <LifecycleControls {server} />

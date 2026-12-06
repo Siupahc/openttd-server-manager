@@ -29,6 +29,8 @@ type ServerService interface {
 	Start(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	Restart(ctx context.Context, id string) error
+	Pause(ctx context.Context, id string) error
+	Unpause(ctx context.Context, id string) error
 	Logs(id string) ([]process.LogEntry, error)
 	RunCommand(ctx context.Context, id, command string) ([]admin.RconLine, error)
 
@@ -248,6 +250,22 @@ func (s *Server) handleRestartServer(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), restartTimeout)
 	defer cancel()
 	s.lifecycle(ctx, w, r, s.servers.Restart)
+}
+
+func (s *Server) handlePauseServer(w http.ResponseWriter, r *http.Request) {
+	if err := s.servers.Pause(r.Context(), r.PathValue("id")); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeNoContent(w)
+}
+
+func (s *Server) handleUnpauseServer(w http.ResponseWriter, r *http.Request) {
+	if err := s.servers.Unpause(r.Context(), r.PathValue("id")); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeNoContent(w)
 }
 
 func (s *Server) handleServerLogs(w http.ResponseWriter, r *http.Request) {

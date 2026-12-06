@@ -190,6 +190,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	protected(http.MethodPost, "/api/v1/servers/{id}/start", f(s.handleStartServer))
 	protected(http.MethodPost, "/api/v1/servers/{id}/stop", f(s.handleStopServer))
 	protected(http.MethodPost, "/api/v1/servers/{id}/restart", f(s.handleRestartServer))
+	protected(http.MethodPost, "/api/v1/servers/{id}/pause", f(s.handlePauseServer))
+	protected(http.MethodPost, "/api/v1/servers/{id}/unpause", f(s.handleUnpauseServer))
 	protected(http.MethodGet, "/api/v1/servers/{id}/logs", f(s.handleServerLogs))
 	protected(http.MethodPost, "/api/v1/servers/{id}/command", f(s.handleServerCommand))
 	protected(http.MethodPatch, "/api/v1/servers/{id}", f(s.handleUpdateServer))

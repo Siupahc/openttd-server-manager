@@ -24,6 +24,8 @@ const (
 	ActionServerStopped    = "server.stopped"
 	ActionServerRestarted  = "server.restarted"
 	ActionServerCrashed    = "server.crashed"
+	ActionServerPaused     = "server.paused"
+	ActionServerUnpaused   = "server.unpaused"
 	ActionConfigUpdated    = "config.updated"
 	ActionSaveCreated      = "save.created"
 	ActionSaveUploaded     = "save.uploaded"

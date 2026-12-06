@@ -75,6 +75,7 @@ type liveState struct {
 	startedAt      *time.Time
 	pid            int
 	adminConnected bool
+	paused         bool // the game clock is stopped, whatever the reason
 	gameDate       string
 	version        string
 	mapWidth       uint16
@@ -224,6 +225,7 @@ func (i *instance) runtimeLocked() RuntimeState {
 	r := RuntimeState{
 		State:          i.state,
 		AdminConnected: i.live.adminConnected,
+		Paused:         i.live.paused,
 		PID:            i.live.pid,
 		LastError:      i.lastError,
 		GameDate:       i.live.gameDate,

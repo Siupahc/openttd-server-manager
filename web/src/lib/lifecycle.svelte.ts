@@ -7,16 +7,18 @@ import { SvelteMap } from 'svelte/reactivity';
 import {
   ApiError,
   deleteServer,
+  pauseServer,
   restartServer,
   startServer,
   stopServer,
+  unpauseServer,
   type ServerView,
 } from './api';
 import { servers } from './servers.svelte';
 import { toasts } from './toasts.svelte';
 
 export type LifecycleAction = 'start' | 'stop' | 'restart';
-export type ServerAction = LifecycleAction | 'delete';
+export type ServerAction = LifecycleAction | 'delete' | 'pause' | 'unpause';
 
 const REQUESTS: Record<LifecycleAction, (id: string) => Promise<ServerView>> = {
   start: startServer,
@@ -40,6 +42,16 @@ class LifecycleStore {
     return this.#track(server, action, async () => {
       const since = servers.mark();
       servers.upsert(await REQUESTS[action](server.id), since);
+    });
+  }
+
+  /**
+   * Stops or resumes the game clock. The new state arrives on the WebSocket, so
+   * there is nothing to merge here.
+   */
+  setPaused(server: ServerView, paused: boolean): Promise<boolean> {
+    return this.#track(server, paused ? 'pause' : 'unpause', async () => {
+      await (paused ? pauseServer : unpauseServer)(server.id);
     });
   }
 

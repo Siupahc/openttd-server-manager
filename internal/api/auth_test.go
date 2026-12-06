@@ -71,6 +71,8 @@ var protectedRoutes = []struct{ method, path string }{
 	{http.MethodPost, "/api/v1/servers/a/start"},
 	{http.MethodPost, "/api/v1/servers/a/stop"},
 	{http.MethodPost, "/api/v1/servers/a/restart"},
+	{http.MethodPost, "/api/v1/servers/a/pause"},
+	{http.MethodPost, "/api/v1/servers/a/unpause"},
 	{http.MethodGet, "/api/v1/servers/a/logs"},
 	{http.MethodPost, "/api/v1/servers/a/command"},
 }

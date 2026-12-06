@@ -248,6 +248,8 @@ func TestRequestsAreAttributedToTheUser(t *testing.T) {
 		{http.MethodPost, "/api/v1/servers/a/start", ""},
 		{http.MethodPost, "/api/v1/servers/a/stop", ""},
 		{http.MethodPost, "/api/v1/servers/a/restart", ""},
+		{http.MethodPost, "/api/v1/servers/a/pause", ""},
+		{http.MethodPost, "/api/v1/servers/a/unpause", ""},
 		{http.MethodDelete, "/api/v1/servers/a", ""},
 		{http.MethodPost, "/api/v1/servers/a/players/2/kick", ""},
 		{http.MethodPost, "/api/v1/servers/a/chat", `{"message":"hi"}`},

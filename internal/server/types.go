@@ -102,7 +102,10 @@ type ConfigSummary struct {
 type RuntimeState struct {
 	State          State           `json:"state"`
 	AdminConnected bool            `json:"adminConnected"`
-	PID            int             `json:"pid"`
+	// Paused is set while the game clock is stopped: by an administrator, or by
+	// OpenTTD itself (min_active_clients, pause_on_join).
+	Paused         bool            `json:"paused"`
+	PID           int             `json:"pid"`
 	StartedAt      *time.Time      `json:"startedAt"`
 	ExitCode       *int            `json:"exitCode"` // of the last exit; -1: killed by a signal
 	LastError      string          `json:"lastError"`

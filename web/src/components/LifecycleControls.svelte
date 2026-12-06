@@ -1,5 +1,6 @@
 <script lang="ts">
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import Square from '@lucide/svelte/icons/square';
@@ -17,6 +18,9 @@
       : pending === 'start' || state === 'stopped' || state === 'crashed',
   );
   const locked = $derived(pending !== undefined || state === 'stopping');
+  // Pausing goes through the admin port, which a starting server does not have yet.
+  const canPause = $derived(state === 'running' && server.runtime.adminConnected);
+  const paused = $derived(server.runtime.paused);
 </script>
 
 {#if showStart}
@@ -35,6 +39,41 @@
     {/if}
   </button>
 {:else}
+  {#if canPause}
+    {#if paused}
+      <button
+        type="button"
+        class="btn btn-primary"
+        disabled={locked}
+        title="Resume the game clock"
+        onclick={() => lifecycle.setPaused(server, false)}
+      >
+        {#if pending === 'unpause'}
+          <LoaderCircle class="size-4 animate-spin" />
+          Resuming…
+        {:else}
+          <Play class="size-4" />
+          Resume
+        {/if}
+      </button>
+    {:else}
+      <button
+        type="button"
+        class="btn btn-secondary"
+        disabled={locked}
+        title="Stop the game clock"
+        onclick={() => lifecycle.setPaused(server, true)}
+      >
+        {#if pending === 'pause'}
+          <LoaderCircle class="size-4 animate-spin" />
+          Pausing…
+        {:else}
+          <Pause class="size-4" />
+          Pause
+        {/if}
+      </button>
+    {/if}
+  {/if}
   <button
     type="button"
     class="btn btn-secondary"

@@ -11,6 +11,7 @@ import Eraser from '@lucide/svelte/icons/eraser';
 import FolderOpen from '@lucide/svelte/icons/folder-open';
 import LogIn from '@lucide/svelte/icons/log-in';
 import LogOut from '@lucide/svelte/icons/log-out';
+import Pause from '@lucide/svelte/icons/pause';
 import Play from '@lucide/svelte/icons/play';
 import Plus from '@lucide/svelte/icons/plus';
 import RotateCw from '@lucide/svelte/icons/rotate-cw';
@@ -45,6 +46,8 @@ const VIEWS: Record<string, [IconComponent, string]> = {
   'server.stopped': [Square, ZINC],
   'server.restarted': [RotateCw, SKY],
   'server.crashed': [TriangleAlert, ROSE],
+  'server.paused': [Pause, AMBER],
+  'server.unpaused': [Play, EMERALD],
   'config.updated': [SlidersHorizontal, AMBER],
   'save.created': [Save, VIOLET],
   'save.uploaded': [Upload, VIOLET],

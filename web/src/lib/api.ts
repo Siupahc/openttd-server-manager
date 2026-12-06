@@ -342,6 +342,8 @@ export interface ConfigSummary {
 export interface RuntimeState {
   state: ServerState;
   adminConnected: boolean;
+  /** The game clock is stopped, by an administrator or by OpenTTD (min active clients). */
+  paused: boolean;
   pid: number;
   startedAt: string | null;
   exitCode: number | null;
@@ -495,6 +497,16 @@ export function restartServer(id: string): Promise<ServerView> {
     method: 'POST',
     timeoutMs: RESTART_TIMEOUT_MS,
   });
+}
+
+/** Stops the game clock. Needs a running server with a connected admin port. */
+export function pauseServer(id: string): Promise<void> {
+  return apiFetch<void>(serverPath(id, '/pause'), { method: 'POST', timeoutMs: COMMAND_TIMEOUT_MS });
+}
+
+/** Resumes the game; refused (409) while OpenTTD itself holds it, e.g. for lack of players. */
+export function unpauseServer(id: string): Promise<void> {
+  return apiFetch<void>(serverPath(id, '/unpause'), { method: 'POST', timeoutMs: COMMAND_TIMEOUT_MS });
 }
 
 export function getServerLogs(id: string): Promise<{ entries: LogEntry[] }> {

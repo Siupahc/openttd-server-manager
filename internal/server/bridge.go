@@ -208,6 +208,9 @@ func (i *instance) applyWelcomeLocked(w admin.WelcomeInfo) {
 	i.live.mapWidth, i.live.mapHeight = w.MapWidth, w.MapHeight
 	i.live.landscape = w.Landscape.String()
 	i.live.gameDate = admin.FormatDate(w.StartDate)
+	// Pausing is announced as it happens; a game that starts paused says so on
+	// the console right after its welcome.
+	i.live.paused = false
 	i.live.players = map[uint32]Player{}
 	// The companies are polled again. Their history survives a reconnect, but
 	// not another game.
@@ -238,6 +241,9 @@ func (m *Manager) onAdminEvent(i *instance, x *execution, client AdminClient, ev
 		line := strings.TrimLeft(e.Message, directionMarks)
 		m.appendLog(i, events.TypeServerConsole, SourceConsole, e.Origin, line)
 		m.reportSaved(i, line)
+		if paused, ok := pauseNotice(line); ok {
+			m.setPaused(i, x, paused)
+		}
 		return
 	}
 	for _, note := range m.applyAdminEvent(i, x, event) {
@@ -267,6 +273,12 @@ func (m *Manager) applyAdminEvent(i *instance, x *execution, event admin.Event) 
 		if date := e.String(); date != i.live.gameDate {
 			i.live.gameDate = date
 			m.publish(i, events.TypeServerDateChanged, DateData{GameDate: date})
+			// Time is ticking, so whatever paused the game has let go of it. This
+			// keeps the state right when a notice was missed.
+			if i.live.paused {
+				i.live.paused = false
+				m.publishStateLocked(i)
+			}
 		}
 	case admin.ClientInfoEvent:
 		m.setPlayerLocked(i, Player{

@@ -9,6 +9,7 @@
   import CapacityCells from './CapacityCells.svelte';
   import DeleteServerButton from './DeleteServerButton.svelte';
   import LifecycleControls from './LifecycleControls.svelte';
+  import PausedBadge from './PausedBadge.svelte';
   import PortBadge from './PortBadge.svelte';
   import ServerStatePill from './ServerStatePill.svelte';
 
@@ -43,6 +44,7 @@
 
     <div class="flex flex-wrap items-center gap-1.5">
       <PortBadge port={server.gamePort} />
+      <PausedBadge runtime={server.runtime} />
       {#if server.config.hasServerPassword}
         <span class="badge" title="A password is required to join">
           <Lock class="size-3" />
