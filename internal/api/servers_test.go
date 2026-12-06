@@ -52,6 +52,8 @@ type fakeServers struct {
 	sent     server.SendChatRequest // of the last SendChat
 	activity []activity.Entry
 	filter   activity.ListFilter // of the last ListActivity
+	// public is what GetPublicStatus serves; absent servers are not found.
+	public map[string]server.PublicServerStatus
 }
 
 func (f *fakeServers) record(format string, args ...any) error {
@@ -85,6 +87,17 @@ func (f *fakeServers) List() []server.ServerView { return f.views }
 func (f *fakeServers) Get(id string) (server.ServerView, error) {
 	err := f.record("get %s", id)
 	return server.ServerView{ID: id}, err
+}
+
+func (f *fakeServers) GetPublicStatus(id string) (server.PublicServerStatus, error) {
+	if err := f.record("public-status %s", id); err != nil {
+		return server.PublicServerStatus{}, err
+	}
+	status, ok := f.public[id]
+	if !ok {
+		return server.PublicServerStatus{}, fmt.Errorf("%w: %q", server.ErrNotFound, id)
+	}
+	return status, nil
 }
 
 func (f *fakeServers) Create(_ context.Context, req server.CreateRequest) (server.ServerView, error) {

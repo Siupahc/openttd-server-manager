@@ -47,7 +47,10 @@ export interface Affiliation {
 }
 
 /** Where a player is: a company, the spectators, or still joining. */
-export function affiliation(companyId: number, companies: readonly Company[]): Affiliation {
+export function affiliation(
+  companyId: number,
+  companies: readonly Pick<Company, 'id' | 'name' | 'colour'>[],
+): Affiliation {
   if (companyId === SPECTATOR_ID) return { label: 'Spectator', colour: null };
   if (companyId === JOINING_ID) return { label: 'Joining', colour: null };
   const company = companies.find((candidate) => candidate.id === companyId);

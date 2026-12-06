@@ -261,6 +261,8 @@ func (i *instance) viewLocked() ServerView {
 		StartupSave:        i.rec.StartupSave,
 		LoadLatestAutosave: i.rec.LoadLatestAutosave,
 		OpenTTDVersion:     i.rec.OpenTTDVersion,
+		PublicStatus:       i.rec.PublicStatus,
+		PublicHost:         i.rec.PublicHost,
 		CreatedAt:          i.rec.CreatedAt,
 		UpdatedAt:          i.rec.UpdatedAt,
 		Config:             i.config,

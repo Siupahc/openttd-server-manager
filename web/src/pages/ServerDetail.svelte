@@ -19,6 +19,7 @@
   import CompaniesPanel from '../components/CompaniesPanel.svelte';
   import ConfigCard from '../components/ConfigCard.svelte';
   import ConsoleTerminal from '../components/ConsoleTerminal.svelte';
+  import CopyInviteButton from '../components/CopyInviteButton.svelte';
   import DeleteServerButton from '../components/DeleteServerButton.svelte';
   import LifecycleControls from '../components/LifecycleControls.svelte';
   import NewGRFsPanel from '../components/NewGRFsPanel.svelte';
@@ -194,6 +195,7 @@
           {/if}
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <CopyInviteButton {server} />
           <LifecycleControls {server} />
           <DeleteServerButton {server} ondeleted={leaveDeleted} />
         </div>

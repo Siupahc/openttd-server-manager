@@ -36,6 +36,11 @@ type UpdateServerRequest struct {
 	// OpenTTDVersion pins an installed release; empty selects the default
 	// binary. An active server only changes when restarted.
 	OpenTTDVersion *string `json:"openttdVersion,omitempty"`
+	// PublicStatus enables the read-only status page that needs no login.
+	PublicStatus *bool `json:"publicStatus,omitempty"`
+	// PublicHost is a hostname or IP without scheme, port or path; see
+	// validatePublicHost. Empty clears it.
+	PublicHost *string `json:"publicHost,omitempty"`
 }
 
 // fields names what the request changes.
@@ -52,6 +57,8 @@ func (r UpdateServerRequest) fields() []string {
 		{"startup save", r.StartupSave != nil},
 		{"load latest autosave", r.LoadLatestAutosave != nil},
 		{"OpenTTD version", r.OpenTTDVersion != nil},
+		{"public status", r.PublicStatus != nil},
+		{"public host", r.PublicHost != nil},
 	} {
 		if f.set {
 			names = append(names, f.name)
@@ -325,6 +332,16 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 				return ServerView{}, mapSavesErr(err)
 			}
 		}
+	}
+	if req.PublicStatus != nil {
+		rec.PublicStatus = *req.PublicStatus
+	}
+	if req.PublicHost != nil {
+		host, err := validatePublicHost(*req.PublicHost)
+		if err != nil {
+			return ServerView{}, err
+		}
+		rec.PublicHost = host
 	}
 	// An unchanged pin is not checked again: a version that went missing must
 	// not block other changes.

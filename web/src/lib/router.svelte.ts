@@ -4,6 +4,7 @@ export type Route =
   | { name: 'dashboard'; title: string }
   | { name: 'server-create'; title: string }
   | { name: 'server-detail'; title: string; params: { id: string } }
+  | { name: 'public-status'; title: string; params: { id: string } }
   | { name: 'newgrfs'; title: string }
   | { name: 'webhooks'; title: string }
   | { name: 'system'; title: string }
@@ -22,6 +23,7 @@ const STATIC_ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
 const NOT_FOUND: Route = { name: 'not-found', title: 'Page not found' };
 
 const SERVER_PATH = /^\/servers\/([^/]+)$/;
+const PUBLIC_STATUS_PATH = /^\/status\/([^/]+)$/;
 
 function decodeSegment(segment: string): string | null {
   try {
@@ -34,6 +36,11 @@ function decodeSegment(segment: string): string | null {
 function matchRoute(path: string): Route {
   const fixed = STATIC_ROUTES.get(path);
   if (fixed) return fixed;
+  const publicSegment = PUBLIC_STATUS_PATH.exec(path)?.[1];
+  if (publicSegment !== undefined) {
+    const id = decodeSegment(publicSegment);
+    return id === null ? NOT_FOUND : { name: 'public-status', title: 'Server status', params: { id } };
+  }
   const segment = SERVER_PATH.exec(path)?.[1];
   const id = segment === undefined ? null : decodeSegment(segment);
   return id === null ? NOT_FOUND : { name: 'server-detail', title: 'Server', params: { id } };
@@ -41,6 +48,11 @@ function matchRoute(path: string): Route {
 
 export function serverHref(id: string): string {
   return `/servers/${encodeURIComponent(id)}`;
+}
+
+/** The public, login-free status page of a server. */
+export function publicStatusHref(id: string): string {
+  return `/status/${encodeURIComponent(id)}`;
 }
 
 function normalizePath(pathname: string): string {

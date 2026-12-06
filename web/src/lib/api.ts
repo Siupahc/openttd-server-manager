@@ -375,6 +375,10 @@ export interface ServerView {
   loadLatestAutosave: boolean;
   /** Pinned OpenTTD version; empty runs the default system binary. */
   openttdVersion: string;
+  /** Whether the read-only status page at `/status/<id>` needs no login. */
+  publicStatus: boolean;
+  /** Hostname or IP, without port, shown in invites; empty uses the panel's host. */
+  publicHost: string;
   createdAt: string;
   updatedAt: string;
   config: ConfigSummary;
@@ -532,6 +536,9 @@ export interface UpdateServerRequest {
   loadLatestAutosave?: boolean;
   /** Empty goes back to the default system binary. */
   openttdVersion?: string;
+  publicStatus?: boolean;
+  /** A bare hostname or IP: no scheme, port or path. Empty clears it. */
+  publicHost?: string;
 }
 
 /** Renaming may be applied live over the admin port. */
@@ -542,6 +549,65 @@ export function updateServer(id: string, request: UpdateServerRequest): Promise<
     method: 'PATCH',
     json: request,
     timeoutMs: UPDATE_TIMEOUT_MS,
+  });
+}
+
+// --- Public status ----------------------------------------------------------
+
+/** A connected player on the public status page: no address, no client ID. */
+export interface PublicPlayer {
+  name: string;
+  /** Zero based; 254 joining, 255 spectator. */
+  companyId: number;
+}
+
+export interface PublicCompany {
+  id: number;
+  name: string;
+  managerName: string;
+  /** OpenTTD palette index (0..15). */
+  colour: number;
+  inauguratedYear: number;
+  isAI: boolean;
+  companyValue: number;
+  /** 0..1000. */
+  performance: number;
+  vehiclesTotal: number;
+  stationsTotal: number;
+  playerCount: number;
+}
+
+/** What `GET /api/v1/public/servers/{id}` returns; needs no login. */
+export interface PublicServerStatus {
+  id: string;
+  name: string;
+  description: string;
+  gamePort: number;
+  publicHost: string;
+  state: ServerState;
+  paused: boolean;
+  /** What the running game reports, else the pinned release; may be empty. */
+  openttdVersion: string;
+  gameDate: string;
+  mapWidth: number;
+  mapHeight: number;
+  landscape: string;
+  playerCount: number;
+  maxClients: number;
+  hasServerPassword: boolean;
+  players: PublicPlayer[];
+  companies: PublicCompany[];
+  serverTime: string;
+}
+
+/**
+ * Reads the public status of a server. A disabled page and an unknown server
+ * both answer 404 ({@link ApiError} with `status` 404). Never signs anyone out:
+ * the route answers no 401.
+ */
+export function getPublicServerStatus(id: string): Promise<PublicServerStatus> {
+  return apiFetch<PublicServerStatus>(`/api/v1/public/servers/${encodeURIComponent(id)}`, {
+    cache: 'no-store',
   });
 }
 

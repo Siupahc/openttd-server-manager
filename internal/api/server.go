@@ -178,6 +178,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	public(http.MethodPost, "/api/v1/auth/setup", f(s.handleSetup))
 	public(http.MethodPost, "/api/v1/auth/login", f(s.handleLogin))
 	public(http.MethodPost, "/api/v1/auth/logout", f(s.handleLogout))
+	// Read-only and opt-in per server; see server.PublicServerStatus.
+	public(http.MethodGet, "/api/v1/public/servers/{id}", f(s.handlePublicServerStatus))
 
 	protected(http.MethodGet, "/api/v1/auth/me", f(s.handleMe))
 	protected(http.MethodGet, "/api/v1/system/info", f(s.handleSystemInfo))

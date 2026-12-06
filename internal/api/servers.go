@@ -24,6 +24,9 @@ import (
 type ServerService interface {
 	List() []server.ServerView
 	Get(id string) (server.ServerView, error)
+	// GetPublicStatus answers ErrNotFound for unknown servers and for those that
+	// did not enable their public status page, alike.
+	GetPublicStatus(id string) (server.PublicServerStatus, error)
 	Create(ctx context.Context, req server.CreateRequest) (server.ServerView, error)
 	Delete(ctx context.Context, id string, force bool) error
 	Start(ctx context.Context, id string) error
@@ -213,6 +216,18 @@ func (s *Server) writeServer(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 	WriteJSON(w, http.StatusOK, view)
+}
+
+// handlePublicServerStatus serves the sanitized status of a server without a
+// login. Unknown and not public servers get the same 404.
+func (s *Server) handlePublicServerStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := s.servers.GetPublicStatus(r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, http.StatusOK, status)
 }
 
 func (s *Server) handleDeleteServer(w http.ResponseWriter, r *http.Request) {

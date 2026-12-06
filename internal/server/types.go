@@ -100,12 +100,12 @@ type ConfigSummary struct {
 // ExitCode, LastError, Players, Companies and PendingRestart are zero or empty
 // while no process is running.
 type RuntimeState struct {
-	State          State           `json:"state"`
-	AdminConnected bool            `json:"adminConnected"`
+	State          State `json:"state"`
+	AdminConnected bool  `json:"adminConnected"`
 	// Paused is set while the game clock is stopped: by an administrator, or by
 	// OpenTTD itself (min_active_clients, pause_on_join).
 	Paused         bool            `json:"paused"`
-	PID           int             `json:"pid"`
+	PID            int             `json:"pid"`
 	StartedAt      *time.Time      `json:"startedAt"`
 	ExitCode       *int            `json:"exitCode"` // of the last exit; -1: killed by a signal
 	LastError      string          `json:"lastError"`
@@ -141,11 +141,15 @@ type ServerView struct {
 	// OpenTTDVersion is the downloaded release the server runs; empty selects
 	// the default binary of the manager. RuntimeState.OpenTTDVersion is what the
 	// running process reports.
-	OpenTTDVersion string        `json:"openttdVersion"`
-	CreatedAt      time.Time     `json:"createdAt"`
-	UpdatedAt      time.Time     `json:"updatedAt"`
-	Config         ConfigSummary `json:"config"`
-	Runtime        RuntimeState  `json:"runtime"`
+	OpenTTDVersion string `json:"openttdVersion"`
+	// PublicStatus tells whether GET /api/v1/public/servers/{id} answers without
+	// a login; PublicHost is the hostname or IP shown in invites (may be empty).
+	PublicStatus bool          `json:"publicStatus"`
+	PublicHost   string        `json:"publicHost"`
+	CreatedAt    time.Time     `json:"createdAt"`
+	UpdatedAt    time.Time     `json:"updatedAt"`
+	Config       ConfigSummary `json:"config"`
+	Runtime      RuntimeState  `json:"runtime"`
 }
 
 // CreateRequest describes a new server. Zero values of optional fields select
@@ -180,8 +184,8 @@ type CreateRequest struct {
 	SeaLevel             *int   `json:"seaLevel"`
 	CustomSeaLevel       *int   `json:"customSeaLevel"`
 	WaterBorders         *int   `json:"waterBorders"`
-	Autosave       string         `json:"autosave"`
-	OpenTTDVersion string         `json:"openttdVersion"` // empty: the default binary
+	Autosave             string `json:"autosave"`
+	OpenTTDVersion       string `json:"openttdVersion"` // empty: the default binary
 	// Settings holds optional initial values for any editable catalog setting,
 	// applied on top of the generated configs before the server is written.
 	Settings map[string]any `json:"settings,omitempty"`

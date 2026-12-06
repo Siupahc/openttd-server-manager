@@ -13,9 +13,16 @@
   import { toasts } from './lib/toasts.svelte';
   import { ws } from './lib/ws.svelte';
   import Login from './pages/Login.svelte';
+  import PublicStatus from './pages/PublicStatus.svelte';
   import Setup from './pages/Setup.svelte';
 
+  // The public status page needs no session: it neither waits for the auth
+  // check nor opens the live connection. Its title is its own.
+  const publicRoute = $derived(router.route.name === 'public-status' ? router.route : null);
+  let publicTitle = $state('Server status');
+
   const title = $derived.by(() => {
+    if (publicRoute) return publicTitle;
     switch (auth.phase) {
       case 'loading':
         return 'Loading';
@@ -36,6 +43,15 @@
     if (auth.phase === 'authenticated' && ws.reconnectAttempt > 0) void auth.verify();
   });
 
+  // Asks where the session stands, once, as soon as a page needs it. That opens
+  // the live connection only if a session turns out to be valid.
+  let sessionChecked = false;
+  $effect(() => {
+    if (publicRoute || sessionChecked) return;
+    sessionChecked = true;
+    void auth.check();
+  });
+
   onMount(() => {
     const cleanups = [
       router.start(),
@@ -50,8 +66,6 @@
         toasts.error('Server error', message);
       }),
     ];
-    // Opens the live connection only if a session turns out to be valid.
-    void auth.check();
     return () => {
       ws.disconnect();
       for (const cleanup of cleanups) cleanup();
@@ -63,7 +77,9 @@
   <title>{title} · OpenTTD Server Manager</title>
 </svelte:head>
 
-{#if auth.phase === 'authenticated'}
+{#if publicRoute}
+  <PublicStatus id={publicRoute.params.id} ontitle={(next) => (publicTitle = next)} />
+{:else if auth.phase === 'authenticated'}
   <AppShell {title} />
 {:else if auth.phase === 'setup'}
   <Setup />
