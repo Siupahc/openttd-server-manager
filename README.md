@@ -26,8 +26,14 @@ A self-hosted control panel built in **Go** and **Svelte**, designed to be fast,
 - **Multi-server management:** auto-assigned ports, auto-start on boot, auto-restart on crash, auto-save on stop/shutdown.
 - **Live dashboard:** real-time console, chat, players & IP moderation, companies & economy charts.
 - **Map & config editor:** full solo-style world generation options, guided OpenTTD settings, and raw INI editor.
-- **Content & versions:** savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher.
+- **Content & versions:** savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher for vanilla OpenTTD and [JGR's Patch Pack](#jgrs-patch-pack-jgrpp).
 - **Ops-ready:** scheduled backups with 1-click restore, Discord/Slack/HTTP webhooks, activity log, and release update alerts.
+
+### JGR's Patch Pack (JGRPP)
+
+Besides vanilla OpenTTD, a server can run **[JGR's Patch Pack](https://github.com/JGRennison/OpenTTD-patches) 0.74.0**: bigger maps, wallclock timekeeping, more vehicles and many extra settings. Pick it in the OpenTTD versions list: the manager downloads the `linux/amd64` dedicated build from the project's GitHub Releases and verifies its SHA-256 digest. Servers keep the version they are pinned to, and each flavor gets its own settings: 212 for vanilla, 338 for JGRPP (including time & clocks, new difficulty, economy and vehicle options). JGRPP savegames (including zstd-compressed ones) are recognised in the savegame manager.
+
+> JGRPP downloads and the update check use the GitHub API, which limits anonymous clients to 60 requests per hour. Set the optional [`GITHUB_TOKEN`](#environment-variables) if you hit that limit.
 
 ### Themes
 
@@ -128,6 +134,7 @@ Running servers automatically save before stopping and resume from their latest 
 | `ADMIN_PASSWORD` | *(empty)* | Optional bootstrap admin password |
 | `TRUSTED_PROXIES` | *(empty)* | Reverse proxy IPs/CIDRs trusted for `X-Forwarded-For` (e.g. behind Nginx/Traefik) |
 | `DISABLE_UPDATE_CHECK` | `false` | Set to `true` to disable GitHub release checks |
+| `GITHUB_TOKEN` | *(empty)* | Optional GitHub token for JGRPP release lookups and update checks. Raises the API rate limit from 60 to 5000 requests/hour; no scopes needed for public repositories |
 | `OPENTTD_BIN` | `/usr/local/bin/openttd` | Path to the default OpenTTD binary |
 
 ---
