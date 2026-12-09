@@ -851,3 +851,202 @@ func TestSaveFileJSON(t *testing.T) {
 		t.Errorf("JSON = %s, %v", data, err)
 	}
 }
+
+// header builds a savegame starting with magic and the given savegame version.
+func header(magic string, version uint16, body string) string {
+	return magic + string([]byte{byte(version >> 8), byte(version)}) + "\x00\x00" + body
+}
+
+func TestDefaultMaxUploadBytes(t *testing.T) {
+	if DefaultMaxUploadBytes != 256<<20 {
+		t.Errorf("DefaultMaxUploadBytes = %d", DefaultMaxUploadBytes)
+	}
+}
+
+func TestDetectHeaderFlavor(t *testing.T) {
+	cases := []struct {
+		name   string
+		header string
+		want   string
+	}{
+		{"zstd", "OTTS\x00\x01\x00\x00", FlavorJGRPP},
+		{"zstd without version", "OTTS\x00\x00", FlavorJGRPP},
+		{"zstd vanilla looking version", header("OTTS", 0x0001, ""), FlavorJGRPP},
+		{"empty", "", ""},
+		{"too short", "OTTX\x80", ""},
+		{"too short zstd", "OTT", ""},
+		{"unknown magic", "ABCD\x80\x00\x00\x00", ""},
+		{"lowercase magic", "ottx\x80\x00\x00\x00", ""},
+	}
+	for _, magic := range []string{"OTTZ", "OTTX", "OTTD", "OTTN"} {
+		cases = append(cases, []struct {
+			name   string
+			header string
+			want   string
+		}{
+			{magic + " vanilla", header(magic, 0x0123, ""), FlavorVanilla},
+			{magic + " vanilla max", header(magic, 0x7FFF, ""), FlavorVanilla},
+			{magic + " vanilla zero", header(magic, 0, ""), FlavorVanilla},
+			{magic + " jgrpp", header(magic, 0x8000|0x0123, ""), FlavorJGRPP},
+			{magic + " jgrpp min", header(magic, 0x8000, ""), FlavorJGRPP},
+			{magic + " jgrpp max", header(magic, 0xFFFF, ""), FlavorJGRPP},
+			{magic + " six bytes", header(magic, 0x8001, "")[:6], FlavorJGRPP},
+		}...)
+	}
+	for _, c := range cases {
+		if got := DetectHeaderFlavor([]byte(c.header)); got != c.want {
+			t.Errorf("%s: DetectHeaderFlavor(% x) = %q, want %q", c.name, c.header, got, c.want)
+		}
+	}
+}
+
+func TestUploadFlavor(t *testing.T) {
+	cases := []struct {
+		name, content, want string
+	}{
+		{"OTTS", header("OTTS", 0x0001, "zstd"), FlavorJGRPP},
+		{"OTTS jgrpp version", header("OTTS", 0x8001, "zstd"), FlavorJGRPP},
+	}
+	for _, magic := range []string{"OTTZ", "OTTX", "OTTD", "OTTN"} {
+		cases = append(cases,
+			struct{ name, content, want string }{magic + " jgrpp", header(magic, 0x8000|300, "x"), FlavorJGRPP},
+			struct{ name, content, want string }{magic + " vanilla", header(magic, 300, "x"), FlavorVanilla},
+		)
+	}
+	for _, c := range cases {
+		t.Run(c.name+" "+c.want, func(t *testing.T) {
+			s, dir := newStore(t, 0)
+			for _, upload := range []struct{ in, path, rel string }{
+				{"g.sav", "g.sav", "save/g.sav"},
+				{"m.scn", "scenario/m.scn", "scenario/m.scn"},
+			} {
+				got, err := s.Upload(upload.in, strings.NewReader(c.content), false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Flavor != c.want {
+					t.Errorf("Upload(%s).Flavor = %q, want %q", upload.in, got.Flavor, c.want)
+				}
+				if readFile(t, filepath.Join(dir, filepath.FromSlash(upload.rel))) != c.content {
+					t.Error("content differs")
+				}
+				if stat, err := s.Stat(upload.path); err != nil || stat.Flavor != c.want {
+					t.Errorf("Stat(%s) = %+v, %v", upload.path, stat, err)
+				}
+			}
+		})
+	}
+}
+
+func TestFlavorInQueries(t *testing.T) {
+	linkModes(t, func(t *testing.T, newStore func() (*Store, string)) {
+		s, dir := newStore()
+		base := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+		writeFile(t, dir, "save/van.sav", header("OTTX", 0x0102, "v"), base)
+		writeFile(t, dir, "save/jg.sav", header("OTTX", 0x8102, "j"), base.Add(time.Hour))
+		writeFile(t, dir, "save/zstd.sav", header("OTTS", 0, "z"), base.Add(2*time.Hour))
+		writeFile(t, dir, "save/autosave/autosave0.sav", header("OTTZ", 0x8100, "a"), base.Add(3*time.Hour))
+		writeFile(t, dir, "scenario/map.scn", header("OTTN", 0x0100, "s"), base)
+		writeFile(t, dir, "save/tiny.sav", "OTT", base)
+		writeFile(t, dir, "save/empty.sav", "", base)
+		writeFile(t, dir, "save/junk.sav", "this is not a savegame at all", base)
+
+		want := map[string]string{
+			"van.sav": FlavorVanilla, "jg.sav": FlavorJGRPP, "zstd.sav": FlavorJGRPP,
+			"autosave/autosave0.sav": FlavorJGRPP, "scenario/map.scn": FlavorVanilla,
+			"tiny.sav": "", "empty.sav": "", "junk.sav": "",
+		}
+
+		files, err := s.List() // must not fail on the corrupt files
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) != len(want) {
+			t.Fatalf("List = %v", paths(files))
+		}
+		for _, f := range files {
+			if f.Flavor != want[f.Path] {
+				t.Errorf("List %s flavor = %q, want %q", f.Path, f.Flavor, want[f.Path])
+			}
+		}
+
+		for path, flavor := range want {
+			stat, err := s.Stat(path)
+			if err != nil || stat.Flavor != flavor {
+				t.Errorf("Stat(%s) = %+v, %v; want flavor %q", path, stat, err, flavor)
+			}
+			f, meta, err := s.Open(path)
+			if err != nil {
+				t.Errorf("Open(%s): %v", path, err)
+				continue
+			}
+			if meta.Flavor != flavor {
+				t.Errorf("Open(%s).Flavor = %q, want %q", path, meta.Flavor, flavor)
+			}
+			// Detecting the flavor must not move the read offset.
+			if data, err := io.ReadAll(f); err != nil || len(data) != int(meta.SizeBytes) {
+				t.Errorf("Open(%s) read %d bytes, %v; want %d", path, len(data), err, meta.SizeBytes)
+			}
+			f.Close()
+		}
+
+		latest, ok, err := s.LatestAutosave()
+		if err != nil || !ok || latest.Flavor != FlavorJGRPP {
+			t.Errorf("LatestAutosave = %+v, %v, %v", latest, ok, err)
+		}
+
+		// Rename keeps and reports the flavor, also for a no-op rename.
+		for _, c := range []struct{ from, to, path, flavor string }{
+			{"jg.sav", "jg2", "jg2.sav", FlavorJGRPP},
+			{"van.sav", "van2", "van2.sav", FlavorVanilla},
+			{"tiny.sav", "tiny2", "tiny2.sav", ""},
+			{"zstd.sav", "zstd", "zstd.sav", FlavorJGRPP},
+			{"scenario/map.scn", "world", "scenario/world.scn", FlavorVanilla},
+		} {
+			got, err := s.Rename(c.from, c.to)
+			if err != nil || got.Path != c.path || got.Flavor != c.flavor {
+				t.Errorf("Rename(%s, %s) = %+v, %v; want flavor %q", c.from, c.to, got, err, c.flavor)
+			}
+		}
+	})
+}
+
+func TestLatestAutosaveSkipsDesyncDumps(t *testing.T) {
+	s, dir := newStore(t, 0)
+	base := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+
+	// Only dumps: there is no autosave to load.
+	writeFile(t, dir, "save/autosave/dmp_cmds_123_20260501.sav", header("OTTS", 0, "d"), base)
+	if f, ok, err := s.LatestAutosave(); ok || err != nil {
+		t.Fatalf("only dump = %+v, %v, %v", f, ok, err)
+	}
+
+	writeFile(t, dir, "save/autosave/autosave0.sav", header("OTTS", 0, "a"), base.Add(-time.Hour))
+	writeFile(t, dir, "save/autosave/dmp_cmds_456_20260502.sav", header("OTTS", 0, "d"), base.Add(time.Hour))
+	writeFile(t, dir, "save/autosave/DMP_CMDS_789_20260502.sav", header("OTTS", 0, "d"), base.Add(2*time.Hour))
+	f, ok, err := s.LatestAutosave()
+	if err != nil || !ok || f.Path != "autosave/autosave0.sav" || f.Flavor != FlavorJGRPP {
+		t.Fatalf("LatestAutosave = %+v, %v, %v", f, ok, err)
+	}
+
+	// A name that merely contains the prefix is a regular autosave.
+	writeFile(t, dir, "save/autosave/my_dmp_cmds_1.sav", header("OTTX", 0, "m"), base.Add(3*time.Hour))
+	if f, ok, err := s.LatestAutosave(); err != nil || !ok || f.Name != "my_dmp_cmds_1.sav" {
+		t.Errorf("LatestAutosave = %+v, %v, %v", f, ok, err)
+	}
+
+	// Dumps stay listed so they can be downloaded and deleted.
+	files, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := paths(files)
+	for _, name := range []string{"dmp_cmds_123_20260501.sav", "dmp_cmds_456_20260502.sav", "DMP_CMDS_789_20260502.sav"} {
+		if !slices.Contains(got, "autosave/"+name) {
+			t.Errorf("List = %v lacks %s", got, name)
+		}
+	}
+	if _, err := s.Stat("autosave/dmp_cmds_456_20260502.sav"); err != nil {
+		t.Errorf("Stat(dump) = %v", err)
+	}
+}

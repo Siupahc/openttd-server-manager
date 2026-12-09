@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -37,15 +38,23 @@ const (
 )
 
 // DefaultMaxUploadBytes is the upload size limit used when none is configured.
-const DefaultMaxUploadBytes int64 = 64 << 20 // 64 MiB
+// It leaves room for the large maps of JGRPP, which stay big even compressed.
+const DefaultMaxUploadBytes int64 = 256 << 20 // 256 MiB
+
+// The savegame flavors, i.e. the OpenTTD variant that wrote a file.
+const (
+	FlavorVanilla = "vanilla"
+	FlavorJGRPP   = "jgrpp"
+)
 
 // SaveFile describes a savegame or scenario.
 type SaveFile struct {
-	Path       string    `json:"path"`       // canonical ID: "foo.sav", "autosave/auto1.sav", "scenario/europe.scn"
-	Name       string    `json:"name"`       // base filename: "foo.sav"
-	Kind       Kind      `json:"kind"`       // "manual" | "autosave" | "scenario"
-	SizeBytes  int64     `json:"sizeBytes"`  // file size
-	ModifiedAt time.Time `json:"modifiedAt"` // UTC
+	Path       string    `json:"path"`             // canonical ID: "foo.sav", "autosave/auto1.sav", "scenario/europe.scn"
+	Name       string    `json:"name"`             // base filename: "foo.sav"
+	Kind       Kind      `json:"kind"`             // "manual" | "autosave" | "scenario"
+	SizeBytes  int64     `json:"sizeBytes"`        // file size
+	ModifiedAt time.Time `json:"modifiedAt"`       // UTC
+	Flavor     string    `json:"flavor,omitempty"` // "vanilla" | "jgrpp", empty if the header is unreadable
 }
 
 // Errors returned by this package, to be matched with errors.Is.
@@ -67,8 +76,34 @@ const (
 )
 
 // magics are the compression tags a savegame or scenario starts with: zlib,
-// lzma, lzo and uncompressed.
-var magics = [][]byte{[]byte("OTTZ"), []byte("OTTX"), []byte("OTTD"), []byte("OTTN")}
+// lzma, lzo, uncompressed and zstd (JGRPP only).
+var magics = [][]byte{[]byte("OTTZ"), []byte("OTTX"), []byte("OTTD"), []byte("OTTN"), []byte("OTTS")}
+
+// zstdMagic is the compression tag only JGRPP writes.
+var zstdMagic = []byte("OTTS")
+
+// saveVersionExt is set in the savegame version of every JGRPP savegame
+// (SAVEGAME_VERSION_EXT in its saveload code).
+const saveVersionExt = 0x8000
+
+// DetectHeaderFlavor tells which OpenTTD variant wrote a savegame from its
+// first bytes: the compression magic followed by the big endian savegame
+// version. It returns "" if header is too short or no savegame header.
+func DetectHeaderFlavor(header []byte) string {
+	if len(header) < 6 {
+		return ""
+	}
+	if bytes.HasPrefix(header, zstdMagic) {
+		return FlavorJGRPP
+	}
+	if !slices.ContainsFunc(magics, func(m []byte) bool { return bytes.HasPrefix(header, m) }) {
+		return ""
+	}
+	if binary.BigEndian.Uint16(header[4:6])&saveVersionExt != 0 {
+		return FlavorJGRPP
+	}
+	return FlavorVanilla
+}
 
 // kinds lists every kind with its directory, relative to the server directory,
 // the prefix of its canonical paths and its file extension.
@@ -100,14 +135,38 @@ func (l location) path() string { return l.prefix + l.name }
 // rel is the file path relative to the server directory.
 func (l location) rel() string { return filepath.Join(filepath.FromSlash(l.dir), l.name) }
 
-func (l location) saveFile(info fs.FileInfo) SaveFile {
+func (l location) saveFile(info fs.FileInfo, flavor string) SaveFile {
 	return SaveFile{
 		Path:       l.path(),
 		Name:       l.name,
 		Kind:       l.kind,
 		SizeBytes:  info.Size(),
 		ModifiedAt: info.ModTime().UTC(),
+		Flavor:     flavor,
 	}
+}
+
+// fileFlavor detects the flavor of the file at loc from its header. It is best
+// effort: a file that is missing, unreadable or too short has no flavor, so
+// that a single corrupt file never breaks a listing. The file is closed again
+// before returning.
+func fileFlavor(root *os.Root, loc location) string {
+	f, err := root.Open(loc.rel())
+	if err != nil {
+		return ""
+	}
+	defer f.Close() // read only: a close error cannot lose data
+	return readFlavor(f)
+}
+
+// readFlavor detects the flavor from the header of f without moving its offset.
+func readFlavor(f *os.File) string {
+	header := make([]byte, headerLen)
+	n, err := f.ReadAt(header, 0)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return ""
+	}
+	return DetectHeaderFlavor(header[:n])
 }
 
 // parsePath accepts exactly the three canonical path shapes.
@@ -331,7 +390,7 @@ func scan(root *os.Root, l layout) ([]SaveFile, error) {
 			return nil, fmt.Errorf("inspect %s: %w", loc.path(), err)
 		}
 		if info.Mode().IsRegular() {
-			files = append(files, loc.saveFile(info))
+			files = append(files, loc.saveFile(info, fileFlavor(root, loc)))
 		}
 	}
 	return files, nil
@@ -344,12 +403,16 @@ func (s *Store) Stat(canonicalPath string) (SaveFile, error) {
 		return SaveFile{}, fmt.Errorf("stat savegame: %w", err)
 	}
 	defer root.Close() // read only: a close error cannot lose data
-	return loc.saveFile(info), nil
+	return loc.saveFile(info, fileFlavor(root, loc)), nil
 }
 
-// LatestAutosave returns the most recently modified autosave. Among autosaves
-// with the same time the highest name wins, comparing numbers by value. The
-// boolean is false if there is no autosave.
+// desyncDumpPrefix starts the names of the command dumps JGRPP writes into the
+// autosave directory when it detects a desync. They are not savegames to resume.
+const desyncDumpPrefix = "dmp_cmds_"
+
+// LatestAutosave returns the most recently modified autosave, ignoring JGRPP
+// desync dumps. Among autosaves with the same time the highest name wins,
+// comparing numbers by value. The boolean is false if there is no autosave.
 func (s *Store) LatestAutosave() (SaveFile, bool, error) {
 	root, err := os.OpenRoot(s.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -364,6 +427,9 @@ func (s *Store) LatestAutosave() (SaveFile, bool, error) {
 	if err != nil {
 		return SaveFile{}, false, fmt.Errorf("find latest autosave: %w", err)
 	}
+	files = slices.DeleteFunc(files, func(f SaveFile) bool {
+		return strings.HasPrefix(strings.ToLower(f.Name), desyncDumpPrefix)
+	})
 	if len(files) == 0 {
 		return SaveFile{}, false, nil
 	}
@@ -414,7 +480,7 @@ func (s *Store) Upload(filename string, r io.Reader, overwrite bool) (file SaveF
 		}
 	}()
 
-	info, err := s.receive(root, tmp, r)
+	info, flavor, err := s.receive(root, tmp, r)
 	if err != nil {
 		return SaveFile{}, fmt.Errorf("upload %s: %w", loc.path(), err)
 	}
@@ -434,7 +500,7 @@ func (s *Store) Upload(filename string, r io.Reader, overwrite bool) (file SaveF
 	if err := syncDir(root, loc.dir); err != nil {
 		return SaveFile{}, fmt.Errorf("upload %s: sync directory: %w", loc.path(), err)
 	}
-	return loc.saveFile(info), nil
+	return loc.saveFile(info, flavor), nil
 }
 
 // uploadLocation derives the destination of an upload from its filename.
@@ -475,29 +541,29 @@ func makeDir(root *os.Root, dir string) error {
 }
 
 // receive writes the upload read from r to the new file tmp, validates it and
-// syncs it to disk.
-func (s *Store) receive(root *os.Root, tmp string, r io.Reader) (info fs.FileInfo, err error) {
+// syncs it to disk. It also returns the flavor detected from the header.
+func (s *Store) receive(root *os.Root, tmp string, r io.Reader) (info fs.FileInfo, flavor string, err error) {
 	limited := io.LimitReader(r, s.maxUpload+1)
 
 	// Check the header before accepting the rest. ReadAll, unlike ReadFull,
 	// keeps a short upload apart from a failing reader.
 	header, err := io.ReadAll(io.LimitReader(limited, headerLen))
 	if err != nil {
-		return nil, fmt.Errorf("read upload: %w", err)
+		return nil, "", fmt.Errorf("read upload: %w", err)
 	}
 	if int64(len(header)) > s.maxUpload {
-		return nil, fmt.Errorf("%w: limit is %d bytes", ErrTooLarge, s.maxUpload)
+		return nil, "", fmt.Errorf("%w: limit is %d bytes", ErrTooLarge, s.maxUpload)
 	}
 	if len(header) < headerLen {
-		return nil, fmt.Errorf("%w: shorter than the %d byte header", ErrInvalidFile, headerLen)
+		return nil, "", fmt.Errorf("%w: shorter than the %d byte header", ErrInvalidFile, headerLen)
 	}
 	if !slices.ContainsFunc(magics, func(m []byte) bool { return bytes.HasPrefix(header, m) }) {
-		return nil, fmt.Errorf("%w: not an OpenTTD savegame or scenario", ErrInvalidFile)
+		return nil, "", fmt.Errorf("%w: not an OpenTTD savegame or scenario", ErrInvalidFile)
 	}
 
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("create temp file: %w", err)
+		return nil, "", fmt.Errorf("create temp file: %w", err)
 	}
 	defer func() {
 		if cerr := f.Close(); cerr != nil {
@@ -507,23 +573,23 @@ func (s *Store) receive(root *os.Root, tmp string, r io.Reader) (info fs.FileInf
 
 	written, err := io.Copy(f, io.MultiReader(bytes.NewReader(header), limited))
 	if err != nil {
-		return nil, fmt.Errorf("write upload: %w", err)
+		return nil, "", fmt.Errorf("write upload: %w", err)
 	}
 	if written > s.maxUpload {
-		return nil, fmt.Errorf("%w: limit is %d bytes", ErrTooLarge, s.maxUpload)
+		return nil, "", fmt.Errorf("%w: limit is %d bytes", ErrTooLarge, s.maxUpload)
 	}
 	// Set explicitly: the mode passed to OpenFile is subject to the umask.
 	if err := f.Chmod(filePerm); err != nil {
-		return nil, fmt.Errorf("set permissions: %w", err)
+		return nil, "", fmt.Errorf("set permissions: %w", err)
 	}
 	if err := f.Sync(); err != nil {
-		return nil, fmt.Errorf("sync temp file: %w", err)
+		return nil, "", fmt.Errorf("sync temp file: %w", err)
 	}
 	info, err = f.Stat()
 	if err != nil {
-		return nil, fmt.Errorf("stat temp file: %w", err)
+		return nil, "", fmt.Errorf("stat temp file: %w", err)
 	}
-	return info, nil
+	return info, DetectHeaderFlavor(header), nil
 }
 
 // replace atomically renames tmp over the destination. A link at the destination
@@ -639,7 +705,7 @@ func (s *Store) openOnce(canonicalPath string) (f *os.File, file SaveFile, repla
 		f.Close() // read only: a close error cannot lose data
 		return nil, SaveFile{}, replaced, err
 	}
-	return f, loc.saveFile(after), false, nil
+	return f, loc.saveFile(after, readFlavor(f)), false, nil
 }
 
 // Rename gives a savegame a new filename within the directory of its kind. The
@@ -664,7 +730,7 @@ func (s *Store) Rename(canonicalPath, newName string) (SaveFile, error) {
 	defer root.Close() // read only: a close error cannot lose data
 
 	if target.name == loc.name {
-		return loc.saveFile(info), nil
+		return loc.saveFile(info, fileFlavor(root, loc)), nil
 	}
 	caseOnly, err := isCaseAlias(root, loc, target, info)
 	if err != nil {
@@ -688,7 +754,7 @@ func (s *Store) Rename(canonicalPath, newName string) (SaveFile, error) {
 	if err != nil {
 		return SaveFile{}, fmt.Errorf("rename %s: %w", canonicalPath, err)
 	}
-	return target.saveFile(renamed), nil
+	return target.saveFile(renamed, fileFlavor(root, target)), nil
 }
 
 // renameTarget validates newName as a new filename for loc.
