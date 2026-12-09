@@ -121,6 +121,35 @@ func TestStatusUpdateAvailable(t *testing.T) {
 	}
 }
 
+func TestGitHubTokenSentAsBearer(t *testing.T) {
+	for _, tt := range []struct{ name, token, want string }{
+		{"set", "ghp_example", "Bearer ghp_example"},
+		{"trimmed", "  ghp_example\n", "Bearer ghp_example"},
+		{"empty", "", ""},
+		{"blank", "   ", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := defaultOptions()
+			opts.GitHubToken = tt.token
+			var got atomic.Value
+			c, _ := newTestChecker(t, opts, func(w http.ResponseWriter, r *http.Request) {
+				got.Store(r.Header.Values("Authorization"))
+				respond(http.StatusOK, releaseJSON)(w, r)
+			})
+			if st := c.Status(t.Context()); st.Error != "" || st.LatestVersion != "v1.2.0" {
+				t.Fatalf("Status() = %+v", st)
+			}
+			headers, _ := got.Load().([]string)
+			switch {
+			case tt.want == "" && len(headers) != 0:
+				t.Errorf("Authorization sent without a token: %v", headers)
+			case tt.want != "" && (len(headers) != 1 || headers[0] != tt.want):
+				t.Errorf("Authorization = %v, want %q", headers, tt.want)
+			}
+		})
+	}
+}
+
 func TestStatusUpToDate(t *testing.T) {
 	for _, current := range []string{"v1.2.0", "1.3.0"} {
 		opts := defaultOptions()

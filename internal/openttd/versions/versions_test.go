@@ -157,6 +157,11 @@ func newTestManager(t *testing.T, c *cdn, modify ...func(*Options)) *Manager {
 	for _, f := range modify {
 		f(&opts)
 	}
+	if opts.JGRPPBaseURL == "" {
+		// Never reach the real GitHub: by default it knows no release.
+		gh := newGitHub(t)
+		opts.JGRPPBaseURL, opts.AllowInsecureDownloadHosts = gh.apiURL(), true
+	}
 	m, err := NewManager(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +207,7 @@ func TestValidateVersion(t *testing.T) {
 		}
 	}
 	for _, v := range []string{"", "15", "v15.3", "15.3/", "../15.3", "15..3", "15.3-..", "15.3-a/b", `15.3-a\b`,
-		"15.3 ", "15.3\n", "15.3-", ".tmp-x", "15.3-" + strings.Repeat("a", 30)} {
+		"15.3 ", "15.3\n", "15.3-", ".tmp-x", "15.3-" + strings.Repeat("a", 36)} {
 		if err := ValidateVersion(v); !errors.Is(err, ErrInvalidVersion) {
 			t.Errorf("%q: error = %v, want ErrInvalidVersion", v, err)
 		}
@@ -701,8 +706,20 @@ func TestNewManager(t *testing.T) {
 		t.Errorf("after start: %v", names)
 	}
 	if !slices.Equal(m.basesetDirs, []string{defaultBasesetDir}) || m.baseURL != DefaultBaseURL ||
+		m.jgrppBaseURL != DefaultJGRPPBaseURL || m.githubToken != "" || m.insecureDownloads ||
 		m.goos != runtime.GOOS || m.goarch != runtime.GOARCH {
-		t.Errorf("defaults = %v %q %s/%s", m.basesetDirs, m.baseURL, m.goos, m.goarch)
+		t.Errorf("defaults = %v %q %q %s/%s", m.basesetDirs, m.baseURL, m.jgrppBaseURL, m.goos, m.goarch)
+	}
+	for _, host := range []string{"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"} {
+		if !m.downloadHosts[host] {
+			t.Errorf("download host %s not allowed by default", host)
+		}
+	}
+	if len(m.downloadHosts) != 3 {
+		t.Errorf("download hosts = %v", m.downloadHosts)
+	}
+	if _, err := NewManager(Options{Dir: t.TempDir(), JGRPPBaseURL: "not a url"}); err == nil {
+		t.Error("invalid JGRPP base URL accepted")
 	}
 }
 

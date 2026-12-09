@@ -84,10 +84,12 @@ LABEL org.opencontainers.image.title="OpenTTD Server Manager" \
 
 # amd64: libgomp1 and libglib2.0-0 are the only libraries the official binary
 # needs on top of the base image and the ones it bundles in /opt/openttd/lib.
+# libstdc++6 is what the JGRPP dedicated build downloaded at runtime links to
+# (besides libc, libm, libpthread, libdl and libgcc_s, all in the base image).
 # wget is used by the health check, ca-certificates for outgoing HTTPS.
 RUN set -eux; \
     case "${TARGETARCH}" in \
-        amd64) openttd_packages="libgomp1 libglib2.0-0" ;; \
+        amd64) openttd_packages="libgomp1 libglib2.0-0 libstdc++6" ;; \
         arm64) openttd_packages="openttd" ;; \
         *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
@@ -100,6 +102,13 @@ RUN set -eux; \
 
 COPY --from=openttd-assets /out/openttd/ /opt/openttd/
 COPY --from=openttd-assets /out/baseset/ /usr/share/games/openttd/baseset/
+
+# JGRPP compiles in /usr/local/share/games/openttd as its global data
+# directory: point its baseset directory at OpenGFX, so that a JGRPP binary
+# given through OPENTTD_BIN finds it too.
+RUN set -eux; \
+    mkdir -p /usr/local/share/games/openttd; \
+    ln -s /usr/share/games/openttd/baseset /usr/local/share/games/openttd/baseset
 
 # Make /usr/local/bin/openttd exist on every architecture, expose OpenGFX next
 # to the official binary as well, and fail the build if OpenTTD cannot use it.

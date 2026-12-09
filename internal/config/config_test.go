@@ -45,6 +45,7 @@ func TestLoadFromEnvironment(t *testing.T) {
 		"ADMIN_USER":       "root",
 		"ADMIN_PASSWORD":   " s3cret ",
 		"TRUSTED_PROXIES":  "127.0.0.1,10.0.0.0/8",
+		"GITHUB_TOKEN":     "  ghp_example  ",
 	}
 	for k, v := range values {
 		t.Setenv(k, v)
@@ -65,6 +66,7 @@ func TestLoadFromEnvironment(t *testing.T) {
 		TrustedProxies: []netip.Prefix{
 			netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("10.0.0.0/8"),
 		},
+		GitHubToken: "ghp_example",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -154,6 +156,21 @@ func TestLogValueRedactsPassword(t *testing.T) {
 	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", Config{AdminPassword: "hunter2"})
 	if out := buf.String(); strings.Contains(out, "hunter2") || !strings.Contains(out, "[redacted]") {
 		t.Fatalf("password not redacted: %s", out)
+	}
+}
+
+func TestLogValueRedactsGitHubToken(t *testing.T) {
+	var buf bytes.Buffer
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", Config{GitHubToken: "ghp_secret"})
+	out := buf.String()
+	if strings.Contains(out, "ghp_secret") || !strings.Contains(out, "githubToken=[redacted]") {
+		t.Fatalf("token not redacted: %s", out)
+	}
+
+	buf.Reset()
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", Config{})
+	if out := buf.String(); strings.Contains(out, "[redacted]") {
+		t.Fatalf("empty token reported as set: %s", out)
 	}
 }
 

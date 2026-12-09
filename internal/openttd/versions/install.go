@@ -9,18 +9,21 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 )
 
-// Install downloads a release, verifies it against its manifest and unpacks it
-// into the versions directory. Installing a version that is already present
-// returns it without downloading anything.
+// Install downloads a release, verifies it against its manifest (vanilla) or
+// the digest of its GitHub asset (JGRPP) and unpacks it into the versions
+// directory. Installing a version that is already present returns it without
+// downloading anything.
 //
 // The error matches ErrUnsupportedPlatform, ErrInvalidVersion,
-// ErrAlreadyInstalling, ErrNotFound (no such release) or ErrChecksumMismatch.
+// ErrAlreadyInstalling, ErrNotFound (no such release), ErrRateLimited (GitHub
+// refuses the lookup of a JGRPP release) or ErrChecksumMismatch.
 func (m *Manager) Install(ctx context.Context, version string) (InstalledVersion, error) {
 	if !m.supportedPlatform() {
 		return InstalledVersion{}, fmt.Errorf("%w: %s/%s", ErrUnsupportedPlatform, m.goos, m.goarch)
@@ -55,16 +58,17 @@ func (m *Manager) install(ctx context.Context, version string) (result Installed
 		return InstalledVersion{}, err
 	}
 
-	releaseURL := m.baseURL + "/" + url.PathEscape(version)
-	manifest, err := m.getMetadata(ctx, releaseURL+"/manifest.yaml")
-	if err != nil {
-		return InstalledVersion{}, fmt.Errorf("fetch manifest: %w", err)
+	var src source
+	switch FlavorOf(version) {
+	case FlavorJGRPP:
+		src, err = m.jgrppSource(ctx, version)
+	default:
+		src, err = m.vanillaSource(ctx, version)
 	}
-	file, err := findArchive(manifest, "openttd-"+version+"-linux-generic-amd64.tar.xz")
 	if err != nil {
 		return InstalledVersion{}, err
 	}
-	m.log.Info("downloading openttd", "version", version)
+	m.log.Info("downloading openttd", "version", version, "flavor", FlavorOf(version))
 
 	// Both work files are removed on every path; after a successful rename the
 	// staging directory is already gone.
@@ -78,7 +82,7 @@ func (m *Manager) install(ctx context.Context, version string) (result Installed
 		}
 	}()
 
-	if err := m.download(ctx, root, download, releaseURL+"/"+url.PathEscape(file.id), file.sha256); err != nil {
+	if err := m.download(ctx, src.client, root, download, src.url, src.sha256); err != nil {
 		return InstalledVersion{}, err
 	}
 	if err := m.unpack(ctx, root, download, staging); err != nil {
@@ -95,11 +99,35 @@ func (m *Manager) install(ctx context.Context, version string) (result Installed
 	return installed, nil
 }
 
-// download stores the file at fileURL as name, and checks its SHA-256.
-func (m *Manager) download(ctx context.Context, root *os.Root, name, fileURL, wantSum string) (err error) {
+// source is where to download a release from, and the SHA-256 its archive must
+// have.
+type source struct {
+	url    string
+	sha256 string // lowercase hex
+	client *http.Client
+}
+
+// vanillaSource finds the archive of an official release through the manifest
+// published next to it.
+func (m *Manager) vanillaSource(ctx context.Context, version string) (source, error) {
+	releaseURL := m.baseURL + "/" + url.PathEscape(version)
+	manifest, err := m.getMetadata(ctx, releaseURL+"/manifest.yaml")
+	if err != nil {
+		return source{}, fmt.Errorf("fetch manifest: %w", err)
+	}
+	file, err := findArchive(manifest, "openttd-"+version+"-linux-generic-amd64.tar.xz")
+	if err != nil {
+		return source{}, err
+	}
+	return source{url: releaseURL + "/" + url.PathEscape(file.id), sha256: file.sha256, client: m.client}, nil
+}
+
+// download stores the file at fileURL as name, and checks its SHA-256. The
+// request carries no credentials, whatever the client.
+func (m *Manager) download(ctx context.Context, client *http.Client, root *os.Root, name, fileURL, wantSum string) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
-	resp, err := m.get(ctx, fileURL)
+	resp, err := m.getVia(ctx, client, fileURL)
 	if err != nil {
 		return fmt.Errorf("download archive: %w", err)
 	}

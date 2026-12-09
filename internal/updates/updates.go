@@ -65,6 +65,9 @@ type Options struct {
 	APIBaseURL string
 	// CacheTTL is how long a result is reused. Defaults to 6 hours.
 	CacheTTL time.Duration
+	// GitHubToken is an optional token sent as "Authorization: Bearer" with
+	// every request to the GitHub API, for a higher rate limit.
+	GitHubToken string
 	// HTTPClient defaults to a client with a 10 second timeout.
 	HTTPClient *http.Client
 	// Logger defaults to slog.Default().
@@ -79,6 +82,7 @@ type Checker struct {
 	enabled    bool
 	configErr  string
 	apiBaseURL string
+	token      string
 	cacheTTL   time.Duration
 	client     *http.Client
 	logger     *slog.Logger
@@ -102,6 +106,7 @@ func NewChecker(opts Options) *Checker {
 		current:    opts.CurrentVersion,
 		repo:       strings.TrimSpace(opts.Repo),
 		apiBaseURL: strings.TrimRight(opts.APIBaseURL, "/"),
+		token:      strings.TrimSpace(opts.GitHubToken),
 		cacheTTL:   opts.CacheTTL,
 		client:     opts.HTTPClient,
 		logger:     opts.Logger,
@@ -248,6 +253,9 @@ func (c *Checker) fetchLatest(ctx context.Context) (*release, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", userAgent(c.current))
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
 
 	resp, err := c.client.Do(req)
 	if err != nil {

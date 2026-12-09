@@ -1,8 +1,10 @@
-// Package versions downloads, verifies and removes official OpenTTD releases,
-// so that servers can run a version other than the system one.
+// Package versions downloads, verifies and removes official OpenTTD releases
+// and JGR's Patch Pack (JGRPP) releases, so that servers can run a version
+// other than the system one.
 //
 // Each release lives in <Dir>/<version>/ with its binary at
-// <Dir>/<version>/openttd. All changes to Dir go through an os.Root.
+// <Dir>/<version>/openttd. Vanilla versions look like "15.3", JGRPP ones like
+// "jgrpp-0.74.0". All changes to Dir go through an os.Root.
 package versions
 
 import (
@@ -13,6 +15,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -30,10 +33,23 @@ var (
 	ErrUnsupportedPlatform = errors.New("openttd downloads are not supported on this platform")
 	ErrAlreadyInstalling   = errors.New("openttd version is already being installed")
 	ErrChecksumMismatch    = errors.New("openttd download checksum mismatch")
+	ErrRateLimited         = errors.New("release server rate limit exceeded")
 )
 
-// DefaultBaseURL is where official releases are published.
-const DefaultBaseURL = "https://cdn.openttd.org/openttd-releases"
+const (
+	// DefaultBaseURL is where official releases are published.
+	DefaultBaseURL = "https://cdn.openttd.org/openttd-releases"
+	// DefaultJGRPPBaseURL is the GitHub API of the JGRPP repository.
+	DefaultJGRPPBaseURL = "https://api.github.com/repos/JGRennison/OpenTTD-patches"
+)
+
+// defaultDownloadHosts are the hosts JGRPP archives may be downloaded from:
+// GitHub, and the storage it redirects release assets to.
+var defaultDownloadHosts = []string{
+	"github.com",
+	"objects.githubusercontent.com",
+	"release-assets.githubusercontent.com",
+}
 
 const (
 	defaultBasesetDir = "/usr/share/games/openttd/baseset"
@@ -42,7 +58,7 @@ const (
 	basesetDir = "baseset"
 
 	// Work directories inside Dir. The leading dot keeps them apart from
-	// versions, which always start with a digit.
+	// versions, which start with a digit or "jgrpp-".
 	tmpPrefix   = ".tmp-"
 	trashPrefix = ".del-"
 
@@ -61,6 +77,7 @@ const (
 // InstalledVersion is a release present on disk.
 type InstalledVersion struct {
 	Version     string `json:"version"`
+	Flavor      Flavor `json:"flavor"`
 	BinaryPath  string `json:"-"` // absolute host path, not for API clients
 	SizeBytes   int64  `json:"sizeBytes"`
 	InstalledAt string `json:"installedAt"` // RFC 3339 UTC
@@ -77,6 +94,18 @@ type Options struct {
 	DefaultVersion string
 	// BaseURL of the release server. Defaults to DefaultBaseURL.
 	BaseURL string
+	// JGRPPBaseURL is the GitHub API URL of the JGRPP repository, without a
+	// trailing "/releases". Defaults to DefaultJGRPPBaseURL.
+	JGRPPBaseURL string
+	// GitHubToken, if set, is sent as a Bearer token to the GitHub API (never
+	// to the download hosts), which raises the rate limit of 60 requests per
+	// hour for anonymous callers.
+	GitHubToken string
+	// AllowInsecureDownloadHosts lets JGRPP archives be downloaded over plain
+	// http. It is meant for tests with a local server. JGRPP archives may
+	// otherwise only come from https URLs of GitHub and its asset storage, plus
+	// the host of a custom JGRPPBaseURL.
+	AllowInsecureDownloadHosts bool
 	// HTTPClient used for all requests. Whatever the client, metadata requests
 	// are limited to 15 seconds and downloads to 5 minutes.
 	HTTPClient *http.Client
@@ -92,9 +121,16 @@ type Manager struct {
 	basesetDirs    []string
 	defaultVersion string
 	baseURL        string
+	jgrppBaseURL   string
+	githubToken    string
 	client         *http.Client
 	goos, goarch   string
 	log            *slog.Logger
+
+	// downloadHosts are the hosts (with port, if any) that JGRPP archives may
+	// be downloaded from; insecureDownloads also permits plain http for them.
+	downloadHosts     map[string]bool
+	insecureDownloads bool
 
 	mu         sync.Mutex // guards installing and serialises deletion
 	installing map[string]bool
@@ -103,6 +139,11 @@ type Manager struct {
 	// for it can be cancelled.
 	fetch chan struct{}
 	cache releaseCache
+
+	// jgrppFetch likewise guards jgrppCache. It is separate from fetch, so
+	// that a failing or rate limited GitHub never delays the official releases.
+	jgrppFetch chan struct{}
+	jgrppCache jgrppCache
 
 	// Limits and clock, replaced by tests.
 	maxDownload int64
@@ -142,20 +183,36 @@ func NewManager(opts Options) (*Manager, error) {
 	}
 
 	m := &Manager{
-		dir:            dir,
-		basesetDirs:    absBasesets,
-		defaultVersion: opts.DefaultVersion,
-		baseURL:        strings.TrimRight(cmp.Or(opts.BaseURL, DefaultBaseURL), "/"),
-		client:         cmp.Or(opts.HTTPClient, &http.Client{}),
-		goos:           cmp.Or(opts.GOOS, runtime.GOOS),
-		goarch:         cmp.Or(opts.GOARCH, runtime.GOARCH),
-		log:            cmp.Or(opts.Logger, slog.Default()),
-		installing:     map[string]bool{},
-		fetch:          make(chan struct{}, 1),
-		maxDownload:    maxDownloadBytes,
-		maxExtract:     maxExtractBytes,
-		maxEntries:     maxEntries,
-		now:            time.Now,
+		dir:               dir,
+		basesetDirs:       absBasesets,
+		defaultVersion:    opts.DefaultVersion,
+		baseURL:           strings.TrimRight(cmp.Or(opts.BaseURL, DefaultBaseURL), "/"),
+		jgrppBaseURL:      strings.TrimRight(cmp.Or(opts.JGRPPBaseURL, DefaultJGRPPBaseURL), "/"),
+		githubToken:       strings.TrimSpace(opts.GitHubToken),
+		client:            cmp.Or(opts.HTTPClient, &http.Client{}),
+		goos:              cmp.Or(opts.GOOS, runtime.GOOS),
+		goarch:            cmp.Or(opts.GOARCH, runtime.GOARCH),
+		log:               cmp.Or(opts.Logger, slog.Default()),
+		downloadHosts:     map[string]bool{},
+		insecureDownloads: opts.AllowInsecureDownloadHosts,
+		installing:        map[string]bool{},
+		fetch:             make(chan struct{}, 1),
+		jgrppFetch:        make(chan struct{}, 1),
+		maxDownload:       maxDownloadBytes,
+		maxExtract:        maxExtractBytes,
+		maxEntries:        maxEntries,
+		now:               time.Now,
+	}
+	for _, host := range defaultDownloadHosts {
+		m.downloadHosts[host] = true
+	}
+	if m.jgrppBaseURL != DefaultJGRPPBaseURL {
+		// A custom API server, such as a test one, serves its own downloads.
+		u, err := url.Parse(m.jgrppBaseURL)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("new version manager: invalid JGRPP base URL %q", m.jgrppBaseURL)
+		}
+		m.downloadHosts[strings.ToLower(u.Host)] = true
 	}
 	if err := m.removeLeftovers(); err != nil {
 		return nil, fmt.Errorf("new version manager: %w", err)
@@ -283,6 +340,7 @@ func (m *Manager) inspect(root *os.Root, version string) (InstalledVersion, erro
 	}
 	return InstalledVersion{
 		Version:     version,
+		Flavor:      FlavorOf(version),
 		BinaryPath:  filepath.Join(m.dir, version, binaryName),
 		SizeBytes:   size,
 		InstalledAt: dir.ModTime().UTC().Format(time.RFC3339),

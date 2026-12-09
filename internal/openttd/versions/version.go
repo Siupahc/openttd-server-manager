@@ -7,32 +7,71 @@ import (
 	"strings"
 )
 
+// Flavor is the OpenTTD distribution a version belongs to.
+type Flavor string
+
+const (
+	// FlavorVanilla is the official OpenTTD, versions like "15.3".
+	FlavorVanilla Flavor = "vanilla"
+	// FlavorJGRPP is JGR's Patch Pack, versions like "jgrpp-0.74.0": the name
+	// of its GitHub release tag, which also names its installation directory.
+	FlavorJGRPP Flavor = "jgrpp"
+)
+
 const (
 	// maxVersionLen is the longest accepted version string.
-	maxVersionLen = 32
+	maxVersionLen = 40
 	// minMajor is the oldest major release offered by the catalog: older ones
 	// lack AdminJoinSecure and ini_version 7, which the manager relies on.
 	minMajor = "14"
+	// minJGRPP is the oldest JGRPP release offered by the catalog. 0.65.4 is
+	// the first one with sha256 digests on its GitHub assets, a dedicated linux
+	// build, AdminJoinSecure and ini_version 7.
+	minJGRPP = jgrppPrefix + "0.65.4"
+
+	jgrppPrefix = "jgrpp-"
 
 	channelStable  = "stable"
 	channelTesting = "testing"
 )
 
-var versionPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9.]+)?$`)
+var (
+	versionPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9.]+)?$`)
+	jgrppPattern   = regexp.MustCompile(`^jgrpp-[0-9]+(\.[0-9]+)+(-[A-Za-z0-9.]+)?$`)
+)
+
+// FlavorOf returns the flavor of a version. Anything that is not a JGRPP
+// version is vanilla, including the empty string. A leading "OpenTTD ", as
+// printed by "openttd -h", is ignored.
+func FlavorOf(version string) Flavor {
+	v := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(version), "OpenTTD "))
+	if strings.HasPrefix(v, jgrppPrefix) {
+		return FlavorJGRPP
+	}
+	return FlavorVanilla
+}
+
+// StripFlavor removes the "jgrpp-" prefix of a JGRPP version, leaving the plain
+// number that both flavors have in common.
+func StripFlavor(version string) string {
+	return strings.TrimPrefix(version, jgrppPrefix)
+}
 
 // ValidateVersion reports whether v is a well formed release version, such as
-// "15.3" or "16.0-RC2". A valid version is also safe to use as a single path
-// element and URL segment. The error matches ErrInvalidVersion.
+// "15.3", "16.0-RC2" or "jgrpp-0.74.0". A valid version is also safe to use as
+// a single path element and URL segment. The error matches ErrInvalidVersion.
 func ValidateVersion(v string) error {
-	if len(v) > maxVersionLen || strings.Contains(v, "..") || !versionPattern.MatchString(v) {
+	if len(v) > maxVersionLen || strings.Contains(v, "..") ||
+		!(versionPattern.MatchString(v) || jgrppPattern.MatchString(v)) {
 		return fmt.Errorf("%w: %q", ErrInvalidVersion, v)
 	}
 	return nil
 }
 
-// channelOf returns the release channel of a valid version.
+// channelOf returns the release channel of a valid version. The flavor prefix
+// is not a pre-release marker, so it is removed before looking for the dash.
 func channelOf(v string) string {
-	if strings.Contains(v, "-") {
+	if strings.Contains(StripFlavor(v), "-") {
 		return channelTesting
 	}
 	return channelStable
@@ -41,13 +80,29 @@ func channelOf(v string) string {
 // supportedRelease reports whether a valid version is recent enough to be
 // managed.
 func supportedRelease(v string) bool {
+	if FlavorOf(v) == FlavorJGRPP {
+		return compareVersions(v, minJGRPP) >= 0
+	}
 	major, _, _ := strings.Cut(v, ".")
 	return compareDigits(major, minMajor) >= 0
 }
 
 // compareVersions orders two valid versions, older first. A final release is
 // newer than its release candidates, which are newer than its betas.
+//
+// Versions of different flavors have no natural order, as their numbers are
+// unrelated. To keep sorting deterministic, every vanilla version is older than
+// every JGRPP version.
 func compareVersions(a, b string) int {
+	aFlavor, bFlavor := FlavorOf(a), FlavorOf(b)
+	if aFlavor != bFlavor {
+		if aFlavor == FlavorVanilla {
+			return -1
+		}
+		return 1
+	}
+	a, b = StripFlavor(a), StripFlavor(b)
+
 	aCore, aSuffix, aPre := strings.Cut(a, "-")
 	bCore, bSuffix, bPre := strings.Cut(b, "-")
 

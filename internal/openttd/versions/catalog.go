@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,7 @@ const (
 // ReleaseInfo is a release offered by the release server.
 type ReleaseInfo struct {
 	Version     string `json:"version"`
+	Flavor      Flavor `json:"flavor"`
 	Channel     string `json:"channel"` // "stable" or "testing"
 	Installed   bool   `json:"installed"`
 	Installing  bool   `json:"installing"`
@@ -36,16 +38,31 @@ type ReleaseInfo struct {
 }
 
 // Catalog describes the installed and available releases.
+//
+// The fields without a JGRPP in their name only concern vanilla OpenTTD and
+// are unaffected by the JGRPP provider: whatever happens to GitHub, they are
+// filled and FetchError is set as if JGRPP did not exist.
 type Catalog struct {
-	LatestStable      string             `json:"latestStable"`
-	LatestTesting     string             `json:"latestTesting"`
-	DefaultVersion    string             `json:"defaultVersion"`
-	SupportedPlatform bool               `json:"supportedPlatform"`
-	Platform          string             `json:"platform"`
-	Installed         []InstalledVersion `json:"installed"`           // never nil
-	Available         []ReleaseInfo      `json:"available"`           // never nil, newest first
-	CheckedAt         string             `json:"checkedAt,omitempty"` // last complete check, RFC 3339 UTC
-	FetchError        string             `json:"fetchError,omitempty"`
+	LatestStable      string `json:"latestStable"`
+	LatestTesting     string `json:"latestTesting"`
+	DefaultVersion    string `json:"defaultVersion"`
+	DefaultFlavor     Flavor `json:"defaultFlavor"`
+	SupportedPlatform bool   `json:"supportedPlatform"`
+	Platform          string `json:"platform"`
+	// LatestJGRPPStable is the newest stable JGRPP release. LatestJGRPPTesting
+	// is the newest testing one, empty unless it is newer than the stable one.
+	LatestJGRPPStable  string             `json:"latestJgrppStable"`
+	LatestJGRPPTesting string             `json:"latestJgrppTesting"`
+	Installed          []InstalledVersion `json:"installed"` // never nil
+	// Available lists the vanilla releases, newest first, followed by the JGRPP
+	// ones, newest first. It is never nil.
+	Available []ReleaseInfo `json:"available"`
+	CheckedAt string        `json:"checkedAt,omitempty"` // last complete vanilla check, RFC 3339 UTC
+	// FetchError is why the vanilla release server could not be queried.
+	FetchError string `json:"fetchError,omitempty"`
+	// JGRPPCheckedAt and JGRPPFetchError are the same for GitHub.
+	JGRPPCheckedAt  string `json:"jgrppCheckedAt,omitempty"`
+	JGRPPFetchError string `json:"jgrppFetchError,omitempty"`
 }
 
 // releaseCache is what is known about the release server.
@@ -68,13 +85,31 @@ func (c releaseCache) fresh(now time.Time) bool {
 	return now.Sub(c.attempted) < cacheTTL
 }
 
-// Catalog lists the installed releases and those of the release server, which
-// is queried at most every 30 minutes unless forceRefresh is set. Failing to
-// reach it is not an error: FetchError says why, and what is installed or was
-// fetched earlier is still returned.
+// Catalog lists the installed releases and those of the release servers: the
+// official one and GitHub, for JGRPP. Each is queried at most every 30 or 60
+// minutes unless forceRefresh is set, and both in parallel. Failing to reach
+// one is not an error and does not affect the other: FetchError or
+// JGRPPFetchError says why, and what is installed or was fetched earlier is
+// still returned.
 func (m *Manager) Catalog(ctx context.Context, forceRefresh bool) (Catalog, error) {
-	releases, err := m.releases(ctx, forceRefresh)
-	if err != nil {
+	var (
+		wg         sync.WaitGroup
+		releases   releaseCache
+		jgrpp      jgrppCache
+		vanillaErr error
+		jgrppErr   error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		releases, vanillaErr = m.releases(ctx, forceRefresh)
+	}()
+	go func() {
+		defer wg.Done()
+		jgrpp, jgrppErr = m.jgrppReleases(ctx, forceRefresh)
+	}()
+	wg.Wait()
+	if err := errors.Join(vanillaErr, jgrppErr); err != nil {
 		return Catalog{}, fmt.Errorf("version catalog: %w", err)
 	}
 	// Read the disk after the fetch, which may take a while.
@@ -84,38 +119,56 @@ func (m *Manager) Catalog(ctx context.Context, forceRefresh bool) (Catalog, erro
 	}
 
 	catalog := Catalog{
-		LatestStable:      releases.latestStable,
-		LatestTesting:     releases.latestTesting,
-		DefaultVersion:    m.defaultVersion,
-		SupportedPlatform: m.supportedPlatform(),
-		Platform:          m.goos + "/" + m.goarch,
-		Installed:         installed,
-		Available:         []ReleaseInfo{},
-		FetchError:        releases.err,
+		LatestStable:       releases.latestStable,
+		LatestTesting:      releases.latestTesting,
+		DefaultVersion:     m.defaultVersion,
+		DefaultFlavor:      FlavorOf(m.defaultVersion),
+		SupportedPlatform:  m.supportedPlatform(),
+		Platform:           m.goos + "/" + m.goarch,
+		LatestJGRPPStable:  jgrpp.latestStable,
+		LatestJGRPPTesting: jgrpp.latestTesting,
+		Installed:          installed,
+		Available:          []ReleaseInfo{},
+		FetchError:         releases.err,
+		JGRPPFetchError:    jgrpp.err,
 	}
 	if !releases.checked.IsZero() {
 		catalog.CheckedAt = releases.checked.UTC().Format(time.RFC3339)
+	}
+	if !jgrpp.checked.IsZero() {
+		catalog.JGRPPCheckedAt = jgrpp.checked.UTC().Format(time.RFC3339)
 	}
 
 	onDisk := make(map[string]InstalledVersion, len(installed))
 	for _, v := range installed {
 		onDisk[v.Version] = v
 	}
-	all := append(slices.Clone(releases.index), releases.latestStable, releases.latestTesting)
-	slices.SortFunc(all, func(a, b string) int { return compareVersions(b, a) })
-	for _, version := range slices.Compact(all) {
-		if ValidateVersion(version) != nil || !supportedRelease(version) {
-			continue
-		}
+	release := func(version, channel string) ReleaseInfo {
 		local, ok := onDisk[version]
-		catalog.Available = append(catalog.Available, ReleaseInfo{
+		return ReleaseInfo{
 			Version:     version,
-			Channel:     channelOf(version),
+			Flavor:      FlavorOf(version),
+			Channel:     channel,
 			Installed:   ok,
 			Installing:  m.isInstalling(version),
 			SizeBytes:   local.SizeBytes,
 			InstalledAt: local.InstalledAt,
-		})
+		}
+	}
+
+	all := append(slices.Clone(releases.index), releases.latestStable, releases.latestTesting)
+	slices.SortFunc(all, func(a, b string) int { return compareVersions(b, a) })
+	for _, version := range slices.Compact(all) {
+		// The vanilla server only knows vanilla versions; do not let a JGRPP
+		// one slip into its list.
+		if ValidateVersion(version) != nil || FlavorOf(version) != FlavorVanilla || !supportedRelease(version) {
+			continue
+		}
+		catalog.Available = append(catalog.Available, release(version, channelOf(version)))
+	}
+	// jgrpp.releases is already sorted, newest first.
+	for _, r := range jgrpp.releases {
+		catalog.Available = append(catalog.Available, release(r.version, r.channel))
 	}
 	return catalog, nil
 }
@@ -161,12 +214,17 @@ func (m *Manager) releases(ctx context.Context, force bool) (releaseCache, error
 // get requests a file of the release server. A missing file is ErrNotFound.
 // The caller closes the body.
 func (m *Manager) get(ctx context.Context, url string) (*http.Response, error) {
+	return m.getVia(ctx, m.client, url)
+}
+
+// getVia is get with a given HTTP client. No credentials are ever sent.
+func (m *Manager) getVia(ctx context.Context, client *http.Client, url string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("User-Agent", userAgent)
-	resp, err := m.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}

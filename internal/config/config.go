@@ -46,6 +46,10 @@ type Config struct {
 	UpdateCheckRepo string
 	// DisableUpdateCheck turns off the manager update check when true.
 	DisableUpdateCheck bool
+	// GitHubToken is an optional token (GITHUB_TOKEN) sent as a Bearer token to
+	// the GitHub API, which raises its rate limit from 60 to 5000 requests per
+	// hour. It needs no scope for public repositories.
+	GitHubToken string
 }
 
 // Load reads the configuration from the process environment and validates it.
@@ -94,6 +98,7 @@ func load(getenv func(string) string) (Config, error) {
 		TrustedProxies:     trustedProxies,
 		UpdateCheckRepo:    str("UPDATE_CHECK_REPO", ""),
 		DisableUpdateCheck: strings.EqualFold(str("DISABLE_UPDATE_CHECK", ""), "true") || str("DISABLE_UPDATE_CHECK", "") == "1",
+		GitHubToken:        str("GITHUB_TOKEN", ""),
 	}
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("parse config: %w", errors.Join(errs...))
@@ -206,11 +211,15 @@ func parseLevel(s string) (slog.Level, error) {
 	}
 }
 
-// LogValue implements slog.LogValuer and redacts the admin password.
+// LogValue implements slog.LogValuer and redacts the admin password and the
+// GitHub token.
 func (c Config) LogValue() slog.Value {
-	password := ""
+	password, token := "", ""
 	if c.AdminPassword != "" {
 		password = "[redacted]"
+	}
+	if c.GitHubToken != "" {
+		token = "[redacted]"
 	}
 	return slog.GroupValue(
 		slog.String("listenAddr", c.ListenAddr),
@@ -222,6 +231,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("adminUser", c.AdminUser),
 		slog.String("adminPassword", password),
 		slog.Any("trustedProxies", c.TrustedProxies),
+		slog.String("githubToken", token),
 	)
 }
 
