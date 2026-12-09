@@ -6,7 +6,7 @@ OpenTTD Server Manager is a self-hosted web control panel (inspired by Crafty Co
 
 - **UI Language**: English.
 - **Target Deployment**: Single Docker container (`docker-compose.yml`) with one persistent `/data` volume, running the Go manager binary + embedded Svelte SPA + supervised OpenTTD server processes.
-- **Target Architectures**: `linux/amd64` initially, designed to keep `linux/arm64` (e.g., Raspberry Pi) easy to add.
+- **Target Architectures**: `linux/amd64` and `linux/arm64` (e.g., Raspberry Pi), both fully supported.
 - **OpenTTD Flavors**: each server runs either vanilla OpenTTD (`vanilla`) or JGR's Patch Pack (`jgrpp`, 0.74.0), chosen by its pinned version. See principle 5.
 
 ## Tech Stack
@@ -69,11 +69,12 @@ web/
    - Never expose `secrets.cfg` passwords or internal admin ports over unauthenticated routes or logs.
    - Use parameterized SQL queries exclusively.
 5. **OpenTTD Flavors (Vanilla & JGRPP)**:
-   - A server's flavor follows from its pinned version: plain versions (`15.3`, ...) are `vanilla`, versions named `jgrpp-<version>` (e.g. `jgrpp-0.74.0`) are `jgrpp`. `internal/openttd/versions` installs both: vanilla from `cdn.openttd.org`, JGRPP from the GitHub Releases of `JGRennison/OpenTTD-patches`. Only the `linux/amd64` dedicated build of JGRPP is supported, and its archive is verified against the SHA-256 digest GitHub publishes for the release asset.
+   - A server's flavor follows from its pinned version: plain versions (`15.3`, ...) are `vanilla`, versions named `jgrpp-<version>` (e.g. `jgrpp-0.74.0`) are `jgrpp`. `internal/openttd/versions` installs both: vanilla from `cdn.openttd.org`, JGRPP from the GitHub Releases of `JGRennison/OpenTTD-patches`. Only the `linux/amd64` and `linux/arm64` dedicated builds are supported, and every archive is verified against a SHA-256 digest (the one GitHub publishes for the release asset).
    - `internal/openttd/settings` keeps one catalog per flavor: `CatalogFor(FlavorVanilla)` has 212 settings and `CatalogFor(FlavorJGRPP)` has 338 (209 vanilla ones, with 33 given other limits, options, defaults or apply modes, 129 JGRPP-only ones flagged `jgrppOnly`, and a "Time & Clocks" category). The functions without a `For` suffix (`Catalog`, `Lookup`, `ApplyPatch`, ...) are vanilla; always pass the server's flavor for anything that can be a JGRPP server. Every value was checked against a real server by the integration tests.
    - JGRPP configs are generated with `ini.ServerConfigParams{Flavor: ini.FlavorJGRPP}` and carry `ini_version = 8`. Its `game_time.*` settings exist twice in `openttd.cfg` (`[gui]`, which a dedicated server takes new games from, and `[game_time]`, the running game's copy), so both are written. `misc.savegame_format` is only read from `openttd.cfg` at start (`ApplyRestart`), and is not a console setting.
    - JGRPP can write zstd-compressed savegames (`OTTS` magic) and marks every savegame version with the `0x8000` extension bit. `saves.DetectHeaderFlavor` tells JGRPP savegames from vanilla ones by either, and every listed save carries its `flavor`.
-   - GitHub API calls (JGRPP releases, manager update checks) are unauthenticated by default, which GitHub limits to 60 requests per hour and IP address. The optional `GITHUB_TOKEN` raises that to 5000; it needs no scopes for public repositories and is sent to the GitHub API only, never to download hosts.
+   - **`linux/arm64`**: neither OpenTTD nor JGRPP publishes Linux ARM64 tarballs. The Docker image compiles the bundled OpenTTD binary from source, and `internal/openttd/versions` downloads extra Vanilla and JGRPP `linux-dedicated-arm64.tar.xz` builds (SHA-256 verified) from the rolling `arm64-builds` prerelease of the manager's own repository (`ARM64_BUILDS_REPO`), produced by `.github/workflows/arm64-builds.yml` on native GitHub ARM64 runners (`debian:bookworm`). On `linux/amd64`, Vanilla comes from `cdn.openttd.org` and JGRPP from the `JGRennison/OpenTTD-patches` GitHub Releases.
+   - GitHub API calls (JGRPP releases, ARM64 release lookups, manager update checks) are unauthenticated by default, which GitHub limits to 60 requests per hour and IP address. The optional `GITHUB_TOKEN` raises that to 5000; it needs no scopes for public repositories and is sent to the GitHub API only, never to download hosts.
 
 ## API & WebSocket Contracts
 
@@ -155,4 +156,5 @@ Standard client message types: `subscribe`, `unsubscribe`, `ping`, `console.comm
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated IPs/CIDRs of reverse proxies whose `X-Forwarded-For` is trusted for login rate limiting; empty trusts none |
 | `UPDATE_CHECK_REPO` | *(empty)* | GitHub `owner/repo` checked for newer manager releases; empty falls back to the build-time repo (`UPDATE_REPO` Docker build arg) |
 | `DISABLE_UPDATE_CHECK` | *(empty)* | `true` or `1` turns the manager update check off |
-| `GITHUB_TOKEN` | *(empty)* | Optional GitHub token sent to the GitHub API for JGRPP release lookups and manager update checks; raises the rate limit from 60 to 5000 requests per hour. No scopes needed for public repositories |
+| `ARM64_BUILDS_REPO` | *(empty)* | Optional GitHub `owner/repo` hosting the `arm64-builds` release used for `linux/arm64` OpenTTD/JGRPP downloads; empty falls back to the build-time repo (`siupahc/openttd-server-manager`) |
+| `GITHUB_TOKEN` | *(empty)* | Optional GitHub token sent to the GitHub API for JGRPP release lookups, ARM64 release lookups and manager update checks; raises the rate limit from 60 to 5000 requests per hour. No scopes needed for public repositories |

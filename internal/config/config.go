@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -50,7 +51,14 @@ type Config struct {
 	// the GitHub API, which raises its rate limit from 60 to 5000 requests per
 	// hour. It needs no scope for public repositories.
 	GitHubToken string
+	// ARM64BuildsRepo is the GitHub "owner/repo" hosting the "arm64-builds"
+	// release that linux/arm64 OpenTTD and JGRPP downloads come from
+	// (ARM64_BUILDS_REPO). Empty falls back to the build-time repo.
+	ARM64BuildsRepo string
 }
+
+// repoPattern matches a GitHub "owner/repo" name.
+var repoPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$`)
 
 // Load reads the configuration from the process environment and validates it.
 func Load() (Config, error) {
@@ -99,6 +107,7 @@ func load(getenv func(string) string) (Config, error) {
 		UpdateCheckRepo:    str("UPDATE_CHECK_REPO", ""),
 		DisableUpdateCheck: strings.EqualFold(str("DISABLE_UPDATE_CHECK", ""), "true") || str("DISABLE_UPDATE_CHECK", "") == "1",
 		GitHubToken:        str("GITHUB_TOKEN", ""),
+		ARM64BuildsRepo:    str("ARM64_BUILDS_REPO", ""),
 	}
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("parse config: %w", errors.Join(errs...))
@@ -138,7 +147,20 @@ func (c Config) Validate() error {
 			errs = append(errs, errors.New("TRUSTED_PROXIES contains an invalid prefix"))
 		}
 	}
+	if c.ARM64BuildsRepo != "" && !validRepo(c.ARM64BuildsRepo) {
+		errs = append(errs, fmt.Errorf("ARM64_BUILDS_REPO %q must look like owner/repo", c.ARM64BuildsRepo))
+	}
 	return errors.Join(errs...)
+}
+
+// validRepo reports whether s is a GitHub "owner/repo" name. The repository
+// part may contain dots, but "." and ".." would escape the API path it is put in.
+func validRepo(s string) bool {
+	if !repoPattern.MatchString(s) {
+		return false
+	}
+	_, repo, _ := strings.Cut(s, "/")
+	return repo != "." && repo != ".."
 }
 
 // parseTrustedProxies parses a comma separated list of IP addresses and CIDR
@@ -232,6 +254,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("adminPassword", password),
 		slog.Any("trustedProxies", c.TrustedProxies),
 		slog.String("githubToken", token),
+		slog.String("arm64BuildsRepo", c.ARM64BuildsRepo),
 	)
 }
 

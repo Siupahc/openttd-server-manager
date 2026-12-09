@@ -91,7 +91,14 @@ func (c releaseCache) fresh(now time.Time) bool {
 // one is not an error and does not affect the other: FetchError or
 // JGRPPFetchError says why, and what is installed or was fetched earlier is
 // still returned.
+//
+// On linux/arm64 neither of them publishes builds: both flavors are listed from
+// the "arm64-builds" release of a GitHub repository instead, fetched with one
+// request, whose outcome is reported as both FetchError and JGRPPFetchError.
 func (m *Manager) Catalog(ctx context.Context, forceRefresh bool) (Catalog, error) {
+	if m.isARM64() {
+		return m.arm64Catalog(ctx, forceRefresh)
+	}
 	var (
 		wg         sync.WaitGroup
 		releases   releaseCache

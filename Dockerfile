@@ -3,8 +3,11 @@
 #   docker build -t openttd-manager .
 #
 # Requires BuildKit (the default builder), which provides BUILDPLATFORM and
-# TARGETARCH. amd64 uses the official OpenTTD binary. arm64 has no official
-# Linux build and uses Debian's (older) openttd package instead.
+# TARGETARCH. Both architectures run the exact OpenTTD ${OPENTTD_VERSION}:
+# amd64 uses the official Linux build, arm64 (which has no official build)
+# compiles the official source release natively, as a dedicated server. Build
+# arm64 on an arm64 machine (or accept a slow emulated build): the openttd-bin
+# stage deliberately runs on the target platform.
 
 ARG OPENTTD_VERSION=15.3
 ARG OPENGFX_VERSION=8.0
@@ -12,6 +15,10 @@ ARG OPENGFX_VERSION=8.0
 # cdn.openttd.org. Update them together with the versions above.
 ARG OPENTTD_SHA256=f49eb25d61b00f8f4d332fee02b530ad75552d1efb8f2bb01e7ca5e6540fe059
 ARG OPENGFX_SHA256=43a0c1dabf39cb865394f3a6cc36d4da5c10ecfaaf55652043104806810903be
+# SHA-256 of openttd-<version>-source.tar.xz (the arm64 build), same manifest.
+# The source release carries .ottdrev, so the build reports exactly
+# "OpenTTD <version>" without any git metadata.
+ARG OPENTTD_SRC_SHA256=5ea21eea7d59c78a42071924ac18c6bc0116088f2e96b14cfee9369175973be7
 
 # ---- frontend ---------------------------------------------------------------
 # The output is platform independent, so build it natively when cross-building.
@@ -39,38 +46,77 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION} -X main.defaultUpdateRepo=${UPDATE_REPO}" \
     -o /out/openttd-manager ./cmd/server
 
-# ---- openttd-assets ---------------------------------------------------------
-# Downloads and unpacks the release files, so that the download and archive
-# tools never reach the runtime image.
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS openttd-assets
-ARG TARGETARCH
-ARG OPENTTD_VERSION
+# ---- opengfx-assets ---------------------------------------------------------
+# Downloads and unpacks OpenGFX, so that the download and archive tools never
+# reach the runtime image. The files are platform independent: no emulation.
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS opengfx-assets
 ARG OPENGFX_VERSION
-ARG OPENTTD_SHA256
 ARG OPENGFX_SHA256
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl unzip xz-utils \
+    && apt-get install -y --no-install-recommends ca-certificates curl unzip \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /tmp/assets
-# OpenGFX: the release zip contains a single tar, which contains the
+# The release zip contains a single tar, which contains the
 # opengfx-<version>/ directory.
 RUN set -eux; \
     curl -fsSL --retry 3 -o opengfx.zip \
         "https://cdn.openttd.org/opengfx-releases/${OPENGFX_VERSION}/opengfx-${OPENGFX_VERSION}-all.zip"; \
     echo "${OPENGFX_SHA256}  opengfx.zip" | sha256sum -c -; \
     unzip -q opengfx.zip; \
-    mkdir -p /out/baseset /out/openttd; \
+    mkdir -p /out/baseset; \
     tar -xf "opengfx-${OPENGFX_VERSION}.tar" -C /out/baseset --no-same-owner; \
     test -f "/out/baseset/opengfx-${OPENGFX_VERSION}/opengfx.obg"
-# OpenTTD: only amd64 uses the official build; /out/openttd stays empty otherwise.
+
+# ---- openttd-bin ------------------------------------------------------------
+# No --platform here on purpose: this stage runs on the TARGET platform, so that
+# the arm64 image gets an arm64 binary even when BUILDPLATFORM is amd64 (and
+# links against the glibc of the debian:bookworm-slim runtime image).
+#   amd64: the official generic build.
+#   arm64: the official source release, built as a dedicated server.
+# /out/openttd holds the unpacked build, with the openttd binary at its root.
+FROM debian:bookworm-slim AS openttd-bin
+ARG TARGETARCH
+ARG OPENTTD_VERSION
+ARG OPENTTD_SHA256
+ARG OPENTTD_SRC_SHA256
 RUN set -eux; \
+    case "${TARGETARCH}" in \
+        amd64) build_packages="" ;; \
+        arm64) build_packages="build-essential cmake ninja-build pkg-config zlib1g-dev liblzma-dev liblzo2-dev libzstd-dev libcurl4-openssl-dev libpng-dev" ;; \
+        *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl xz-utils ${build_packages}; \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /tmp/openttd
+RUN set -eux; \
+    mkdir -p /out/openttd; \
     if [ "${TARGETARCH}" = "amd64" ]; then \
         curl -fsSL --retry 3 -o openttd.tar.xz \
             "https://cdn.openttd.org/openttd-releases/${OPENTTD_VERSION}/openttd-${OPENTTD_VERSION}-linux-generic-amd64.tar.xz"; \
         echo "${OPENTTD_SHA256}  openttd.tar.xz" | sha256sum -c -; \
         tar -xJf openttd.tar.xz -C /out/openttd --strip-components=1 --no-same-owner; \
-        test -x /out/openttd/openttd; \
-    fi
+    else \
+        curl -fsSL --retry 3 -o openttd-src.tar.xz \
+            "https://cdn.openttd.org/openttd-releases/${OPENTTD_VERSION}/openttd-${OPENTTD_VERSION}-source.tar.xz"; \
+        echo "${OPENTTD_SRC_SHA256}  openttd-src.tar.xz" | sha256sum -c -; \
+        mkdir src; \
+        tar -xJf openttd-src.tar.xz -C src --strip-components=1 --no-same-owner; \
+        test -f src/.ottdrev; \
+        cmake -S src -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DOPTION_DEDICATED=ON \
+            -DOPTION_INSTALL_FHS=OFF \
+            -DCPACK_GENERATOR=TXZ \
+            -DBUILD_TESTING=OFF; \
+        cmake --build build -j "$(nproc)"; \
+        (cd build && cpack -G TXZ); \
+        bundle="$(find build/bundles build -maxdepth 1 -type f -name '*.tar.xz' ! -name '*-source*' 2>/dev/null | head -n 1)"; \
+        test -n "${bundle}"; \
+        tar -xJf "${bundle}" -C /out/openttd --strip-components=1 --no-same-owner; \
+        rm -rf /tmp/openttd/src /tmp/openttd/build; \
+    fi; \
+    test -x /out/openttd/openttd
 
 # ---- runtime ----------------------------------------------------------------
 FROM debian:bookworm-slim AS runtime
@@ -84,13 +130,15 @@ LABEL org.opencontainers.image.title="OpenTTD Server Manager" \
 
 # amd64: libgomp1 and libglib2.0-0 are the only libraries the official binary
 # needs on top of the base image and the ones it bundles in /opt/openttd/lib.
-# libstdc++6 is what the JGRPP dedicated build downloaded at runtime links to
-# (besides libc, libm, libpthread, libdl and libgcc_s, all in the base image).
+# arm64: the dedicated build compiled in openttd-bin links against these
+# shared libraries (and libstdc++6), no compiler or -dev package is needed.
+# libstdc++6 is also what the JGRPP dedicated builds downloaded at runtime link
+# to (besides libc, libm, libpthread, libdl and libgcc_s, all in the base image).
 # wget is used by the health check, ca-certificates for outgoing HTTPS.
 RUN set -eux; \
     case "${TARGETARCH}" in \
         amd64) openttd_packages="libgomp1 libglib2.0-0 libstdc++6" ;; \
-        arm64) openttd_packages="openttd" ;; \
+        arm64) openttd_packages="zlib1g liblzma5 liblzo2-2 libzstd1 libcurl4 libpng16-16 libstdc++6" ;; \
         *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     apt-get update; \
@@ -100,8 +148,8 @@ RUN set -eux; \
     useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin openttd; \
     install -d -o openttd -g openttd /data
 
-COPY --from=openttd-assets /out/openttd/ /opt/openttd/
-COPY --from=openttd-assets /out/baseset/ /usr/share/games/openttd/baseset/
+COPY --from=openttd-bin /out/openttd/ /opt/openttd/
+COPY --from=opengfx-assets /out/baseset/ /usr/share/games/openttd/baseset/
 
 # JGRPP compiles in /usr/local/share/games/openttd as its global data
 # directory: point its baseset directory at OpenGFX, so that a JGRPP binary
@@ -110,18 +158,15 @@ RUN set -eux; \
     mkdir -p /usr/local/share/games/openttd; \
     ln -s /usr/share/games/openttd/baseset /usr/local/share/games/openttd/baseset
 
-# Make /usr/local/bin/openttd exist on every architecture, expose OpenGFX next
-# to the official binary as well, and fail the build if OpenTTD cannot use it.
+# Make /usr/local/bin/openttd exist, expose OpenGFX next to the binary as well,
+# and fail the build if OpenTTD cannot use it or is not exactly the pinned
+# version (on every architecture).
 #
 # This is a wrapper and not a symlink on purpose: OpenTTD looks for its baseset
-# and language files next to argv[0], so the official build finds nothing when
+# and language files next to argv[0], so the build finds nothing when
 # started through a symlink. "exec" keeps the PID, signals and stdio intact.
 RUN set -eux; \
-    if [ "${TARGETARCH}" = "amd64" ]; then \
-        openttd_bin=/opt/openttd/openttd; \
-    else \
-        openttd_bin=/usr/games/openttd; \
-    fi; \
+    openttd_bin=/opt/openttd/openttd; \
     printf '#!/bin/sh\nexec %s "$@"\n' "${openttd_bin}" > /usr/local/bin/openttd; \
     chmod 0755 /usr/local/bin/openttd; \
     mkdir -p /opt/openttd/baseset; \
@@ -130,7 +175,7 @@ RUN set -eux; \
     /usr/local/bin/openttd -h > /tmp/openttd-help.txt 2>&1 || true; \
     head -n 1 /tmp/openttd-help.txt; \
     grep "OpenGFX: " /tmp/openttd-help.txt; \
-    if [ "${TARGETARCH}" = "amd64" ]; then grep -qx "OpenTTD ${OPENTTD_VERSION}" /tmp/openttd-help.txt; fi; \
+    grep -qx "OpenTTD ${OPENTTD_VERSION}" /tmp/openttd-help.txt; \
     rm /tmp/openttd-help.txt
 
 COPY --from=backend /out/openttd-manager /usr/local/bin/openttd-manager

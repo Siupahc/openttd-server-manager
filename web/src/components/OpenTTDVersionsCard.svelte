@@ -221,7 +221,7 @@
 
       {#if !data.supportedPlatform}
         <Alert tone="warn" title="Downloads are not supported on this platform">
-          Automatic downloads, of both Vanilla OpenTTD and JGRPP, need <code class="font-mono">linux/amd64</code>;
+          Automatic downloads, of both Vanilla OpenTTD and JGRPP, need <code class="font-mono">linux/amd64</code> or <code class="font-mono">linux/arm64</code>;
           releases cannot be installed on <code class="font-mono">{data.platform || 'this system'}</code>.
           Servers run the default binary.
         </Alert>
@@ -247,7 +247,14 @@
       {/if}
 
       {#if fetchError}
-        <Alert tone="warn" title={jgrpp ? 'Could not reach the JGRPP releases on GitHub' : 'Could not reach the release server'}>
+        <Alert
+          tone="warn"
+          title={data.platform === 'linux/arm64'
+            ? 'Could not reach the ARM64 releases on GitHub'
+            : jgrpp
+              ? 'Could not reach the JGRPP releases on GitHub'
+              : 'Could not reach the release server'}
+        >
           {fetchError}
         </Alert>
       {/if}

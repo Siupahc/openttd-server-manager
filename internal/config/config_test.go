@@ -46,6 +46,8 @@ func TestLoadFromEnvironment(t *testing.T) {
 		"ADMIN_PASSWORD":   " s3cret ",
 		"TRUSTED_PROXIES":  "127.0.0.1,10.0.0.0/8",
 		"GITHUB_TOKEN":     "  ghp_example  ",
+
+		"ARM64_BUILDS_REPO": "  siupahc/openttd-server-manager  ",
 	}
 	for k, v := range values {
 		t.Setenv(k, v)
@@ -66,7 +68,8 @@ func TestLoadFromEnvironment(t *testing.T) {
 		TrustedProxies: []netip.Prefix{
 			netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("10.0.0.0/8"),
 		},
-		GitHubToken: "ghp_example",
+		GitHubToken:     "ghp_example",
+		ARM64BuildsRepo: "siupahc/openttd-server-manager",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -89,6 +92,15 @@ func TestLoadInvalid(t *testing.T) {
 		"proxy mapped net": {"TRUSTED_PROXIES": "::ffff:10.0.0.0/64"},
 		"one bad proxy":    {"TRUSTED_PROXIES": "127.0.0.1, bogus"},
 		"space separated":  {"TRUSTED_PROXIES": "127.0.0.1 ::1"},
+
+		"arm64 repo without owner":  {"ARM64_BUILDS_REPO": "openttd-server-manager"},
+		"arm64 repo empty name":     {"ARM64_BUILDS_REPO": "siupahc/"},
+		"arm64 repo empty owner":    {"ARM64_BUILDS_REPO": "/repo"},
+		"arm64 repo extra segment":  {"ARM64_BUILDS_REPO": "a/b/c"},
+		"arm64 repo url":            {"ARM64_BUILDS_REPO": "https://github.com/a/b"},
+		"arm64 repo space":          {"ARM64_BUILDS_REPO": "a/b c"},
+		"arm64 repo leading dash":   {"ARM64_BUILDS_REPO": "-a/b"},
+		"arm64 repo path traversal": {"ARM64_BUILDS_REPO": "a/.."},
 	}
 	for name, values := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -156,6 +168,24 @@ func TestLogValueRedactsPassword(t *testing.T) {
 	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", Config{AdminPassword: "hunter2"})
 	if out := buf.String(); strings.Contains(out, "hunter2") || !strings.Contains(out, "[redacted]") {
 		t.Fatalf("password not redacted: %s", out)
+	}
+}
+
+func TestARM64BuildsRepo(t *testing.T) {
+	for _, repo := range []string{"siupahc/openttd-server-manager", "a/b", "Owner-1/my.repo_x-2", "9a/.github"} {
+		cfg, err := load(env(map[string]string{"ARM64_BUILDS_REPO": repo}))
+		if err != nil || cfg.ARM64BuildsRepo != repo {
+			t.Errorf("%q: %+v, %v", repo, cfg, err)
+		}
+	}
+	if cfg, err := load(env(map[string]string{"ARM64_BUILDS_REPO": "  "})); err != nil || cfg.ARM64BuildsRepo != "" {
+		t.Errorf("blank value: %+v, %v", cfg, err)
+	}
+
+	var buf bytes.Buffer
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", Config{ARM64BuildsRepo: "a/b"})
+	if !strings.Contains(buf.String(), "arm64BuildsRepo=a/b") {
+		t.Errorf("repo not logged: %s", buf.String())
 	}
 }
 

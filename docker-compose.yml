@@ -46,8 +46,11 @@ services:
       # newer releases of the manager, or disable update checks completely.
       # UPDATE_CHECK_REPO: "Siupahc/openttd-server-manager"
       # DISABLE_UPDATE_CHECK: "false"
-      # Optional: a GitHub token for the API calls that list JGRPP releases and
-      # check for manager updates. It raises GitHub's rate limit from 60 to 5000
+      # Optional (linux/arm64): the GitHub repository ("owner/repo") whose
+      # "arm64-builds" release provides the OpenTTD and JGRPP downloads.
+      # ARM64_BUILDS_REPO: "siupahc/openttd-server-manager"
+      # Optional: a GitHub token for the API calls that list JGRPP and ARM64
+      # releases and check for manager updates. It raises GitHub's rate limit from 60 to 5000
       # requests per hour; no scopes are needed for public repositories.
       # GITHUB_TOKEN: "ghp_..."
 

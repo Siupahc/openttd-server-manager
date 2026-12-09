@@ -41,6 +41,16 @@ const (
 	DefaultBaseURL = "https://cdn.openttd.org/openttd-releases"
 	// DefaultJGRPPBaseURL is the GitHub API of the JGRPP repository.
 	DefaultJGRPPBaseURL = "https://api.github.com/repos/JGRennison/OpenTTD-patches"
+	// DefaultARM64BaseURL is the GitHub API of the repository whose
+	// "arm64-builds" release holds the linux/arm64 builds of OpenTTD and JGRPP,
+	// which neither project publishes.
+	DefaultARM64BaseURL = "https://api.github.com/repos/siupahc/openttd-server-manager"
+
+	// arm64ReleaseTag is the tag of the release holding the arm64 archives.
+	arm64ReleaseTag = "arm64-builds"
+	// arm64AssetSuffix ends the name of an arm64 archive, which starts with
+	// "openttd-" and the version, "jgrpp-" prefix included.
+	arm64AssetSuffix = "-linux-dedicated-arm64.tar.xz"
 )
 
 // defaultDownloadHosts are the hosts JGRPP archives may be downloaded from:
@@ -97,14 +107,18 @@ type Options struct {
 	// JGRPPBaseURL is the GitHub API URL of the JGRPP repository, without a
 	// trailing "/releases". Defaults to DefaultJGRPPBaseURL.
 	JGRPPBaseURL string
+	// ARM64BaseURL is the GitHub API URL of the repository holding the
+	// "arm64-builds" release, without a trailing "/releases". Only used on
+	// linux/arm64. Defaults to DefaultARM64BaseURL.
+	ARM64BaseURL string
 	// GitHubToken, if set, is sent as a Bearer token to the GitHub API (never
 	// to the download hosts), which raises the rate limit of 60 requests per
 	// hour for anonymous callers.
 	GitHubToken string
 	// AllowInsecureDownloadHosts lets JGRPP archives be downloaded over plain
-	// http. It is meant for tests with a local server. JGRPP archives may
-	// otherwise only come from https URLs of GitHub and its asset storage, plus
-	// the host of a custom JGRPPBaseURL.
+	// http. It is meant for tests with a local server. JGRPP and arm64 archives
+	// may otherwise only come from https URLs of GitHub and its asset storage,
+	// plus the host of a custom JGRPPBaseURL or ARM64BaseURL.
 	AllowInsecureDownloadHosts bool
 	// HTTPClient used for all requests. Whatever the client, metadata requests
 	// are limited to 15 seconds and downloads to 5 minutes.
@@ -122,6 +136,7 @@ type Manager struct {
 	defaultVersion string
 	baseURL        string
 	jgrppBaseURL   string
+	arm64BaseURL   string
 	githubToken    string
 	client         *http.Client
 	goos, goarch   string
@@ -144,6 +159,11 @@ type Manager struct {
 	// that a failing or rate limited GitHub never delays the official releases.
 	jgrppFetch chan struct{}
 	jgrppCache jgrppCache
+
+	// arm64Fetch likewise guards arm64Cache, which on linux/arm64 replaces both
+	// fetch and jgrppFetch: vanilla and JGRPP builds share one release.
+	arm64Fetch chan struct{}
+	arm64Cache arm64Cache
 
 	// Limits and clock, replaced by tests.
 	maxDownload int64
@@ -188,6 +208,7 @@ func NewManager(opts Options) (*Manager, error) {
 		defaultVersion:    opts.DefaultVersion,
 		baseURL:           strings.TrimRight(cmp.Or(opts.BaseURL, DefaultBaseURL), "/"),
 		jgrppBaseURL:      strings.TrimRight(cmp.Or(opts.JGRPPBaseURL, DefaultJGRPPBaseURL), "/"),
+		arm64BaseURL:      strings.TrimRight(cmp.Or(opts.ARM64BaseURL, DefaultARM64BaseURL), "/"),
 		githubToken:       strings.TrimSpace(opts.GitHubToken),
 		client:            cmp.Or(opts.HTTPClient, &http.Client{}),
 		goos:              cmp.Or(opts.GOOS, runtime.GOOS),
@@ -198,6 +219,7 @@ func NewManager(opts Options) (*Manager, error) {
 		installing:        map[string]bool{},
 		fetch:             make(chan struct{}, 1),
 		jgrppFetch:        make(chan struct{}, 1),
+		arm64Fetch:        make(chan struct{}, 1),
 		maxDownload:       maxDownloadBytes,
 		maxExtract:        maxExtractBytes,
 		maxEntries:        maxEntries,
@@ -214,6 +236,13 @@ func NewManager(opts Options) (*Manager, error) {
 		}
 		m.downloadHosts[strings.ToLower(u.Host)] = true
 	}
+	if m.arm64BaseURL != DefaultARM64BaseURL {
+		u, err := url.Parse(m.arm64BaseURL)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("new version manager: invalid arm64 base URL %q", m.arm64BaseURL)
+		}
+		m.downloadHosts[strings.ToLower(u.Host)] = true
+	}
 	if err := m.removeLeftovers(); err != nil {
 		return nil, fmt.Errorf("new version manager: %w", err)
 	}
@@ -224,7 +253,13 @@ func NewManager(opts Options) (*Manager, error) {
 func (m *Manager) ValidateVersion(v string) error { return ValidateVersion(v) }
 
 func (m *Manager) supportedPlatform() bool {
-	return m.goos == "linux" && m.goarch == "amd64"
+	return m.goos == "linux" && (m.goarch == "amd64" || m.goarch == "arm64")
+}
+
+// isARM64 reports whether releases come from the arm64-builds release instead
+// of the official release server and the JGRPP repository.
+func (m *Manager) isARM64() bool {
+	return m.goos == "linux" && m.goarch == "arm64"
 }
 
 func (m *Manager) openRoot() (*os.Root, error) {

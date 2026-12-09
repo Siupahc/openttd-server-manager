@@ -1,0 +1,274 @@
+name: ARM64 OpenTTD Builds
+
+# OpenTTD and JGRPP publish no Linux arm64 builds. This workflow compiles the
+# dedicated server natively on GitHub's arm64 runners and attaches the archives
+# to the "arm64-builds" prerelease, which the manager downloads them from on
+# arm64 hosts:
+#
+#   openttd-<version>-linux-dedicated-arm64.tar.xz
+#
+# The release is a PRERELEASE on purpose: /releases/latest, which the manager's
+# own update check reads, never returns a prerelease.
+#
+# Builds run in debian:bookworm so that the binaries link against the glibc
+# (2.36) and libstdc++ of the debian:bookworm-slim image the manager runs in;
+# ubuntu-24.04-arm itself has glibc 2.39.
+#
+# Run it by hand to build specific versions or to rebuild existing ones:
+#   gh workflow run arm64-builds.yml -f versions=15.3,jgrpp-0.74.0 -f force_rebuild=true
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: "Comma-separated versions to build (e.g. 15.3,jgrpp-0.74.0). Empty: discover them."
+        required: false
+        default: ""
+        type: string
+      force_rebuild:
+        description: "Rebuild versions that already have an arm64 archive"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: arm64-builds
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: arm64-builds
+
+jobs:
+  discover:
+    name: Discover versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+      has_builds: ${{ steps.pick.outputs.has_builds }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the versions to build
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_VERSIONS: ${{ inputs.versions }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+
+          re='^(jgrpp-)?[0-9]+(\.[0-9]+)+(-[A-Za-z0-9.]+)?$'
+
+          # a >= b, as dotted versions
+          ver_ge() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$2" ]; }
+
+          # ---- archives already on the release --------------------------------
+          existing="$RUNNER_TEMP/existing.txt"
+          if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > "$existing" 2> "$RUNNER_TEMP/view.err"; then
+            echo "Release $RELEASE_TAG has $(wc -l < "$existing") asset(s)."
+          elif grep -qi 'not found' "$RUNNER_TEMP/view.err"; then
+            echo "Release $RELEASE_TAG does not exist yet."
+            : > "$existing"
+          else
+            cat "$RUNNER_TEMP/view.err" >&2
+            echo "::error::could not read the $RELEASE_TAG release"
+            exit 1
+          fi
+
+          candidates=()
+          limit=6
+
+          if [ -n "${INPUT_VERSIONS//[[:space:]]/}" ]; then
+            # ---- manual run: the requested versions ---------------------------
+            limit=10
+            IFS=',' read -r -a requested <<< "$INPUT_VERSIONS"
+            for v in "${requested[@]}"; do
+              v="$(echo "$v" | xargs)"
+              [ -n "$v" ] || continue
+              if ! [[ "$v" =~ $re ]]; then
+                echo "::error::invalid version '$v' (expected e.g. 15.3 or jgrpp-0.74.0)"
+                exit 1
+              fi
+              candidates+=("$v")
+            done
+          else
+            # ---- automatic run: what the manager can install ------------------
+            # The version the Docker image bundles.
+            bundled="$(sed -n 's/^ARG OPENTTD_VERSION=//p' Dockerfile | head -n 1)"
+            [ -z "$bundled" ] || candidates+=("$bundled")
+
+            # Latest stable and testing OpenTTD, 14 and newer.
+            latest="$(curl -fsSL --retry 3 https://cdn.openttd.org/openttd-releases/latest.yaml)"
+            while read -r name v; do
+              case "$name" in stable | testing) ;; *) continue ;; esac
+              [[ "$v" =~ $re ]] || continue
+              [ "${v%%.*}" -ge 14 ] || continue
+              candidates+=("$v")
+            done < <(awk '/^- version:/ { v = $3 } /^  name:/ { print $2, v }' <<< "$latest")
+
+            # The 3 latest stable JGRPP releases, plus the latest testing
+            # prerelease when it is newer than the latest stable one; 0.65.4 and up.
+            releases="$(gh api 'repos/JGRennison/OpenTTD-patches/releases?per_page=10')"
+            stable="$(jq -r '[.[] | select(.draft | not) | select(.prerelease | not) | .tag_name][:3][]' <<< "$releases")"
+            # The list is newest first: the testing release counts when it comes
+            # before the first stable one.
+            testing="$(jq -r '
+              [.[] | select(.draft | not)]
+              | (map(.prerelease) | index(false)) as $first_stable
+              | .[0:($first_stable // length)]
+              | map(select(.prerelease))
+              | (.[0].tag_name // empty)' <<< "$releases")"
+            for v in $testing $stable; do
+              [[ "$v" =~ $re ]] || continue
+              ver_ge "${v#jgrpp-}" 0.65.4 || continue
+              candidates+=("$v")
+            done
+          fi
+
+          # ---- dedupe, drop what is already built, cap --------------------------
+          picked=()
+          for v in "${candidates[@]}"; do
+            skip=false
+            for p in "${picked[@]:-}"; do [ "$p" = "$v" ] && skip=true; done
+            $skip && continue
+            if [ "$FORCE_REBUILD" != "true" ] && grep -qxF "openttd-$v-linux-dedicated-arm64.tar.xz" "$existing"; then
+              echo "skip $v: already built"
+              continue
+            fi
+            picked+=("$v")
+          done
+
+          if [ "${#picked[@]}" -gt "$limit" ]; then
+            echo "Capping ${#picked[@]} builds at $limit; the rest follows on the next run."
+            picked=("${picked[@]:0:$limit}")
+          fi
+
+          if [ "${#picked[@]}" -eq 0 ]; then
+            matrix='[]'
+            has_builds=false
+          else
+            matrix="$(printf '%s\n' "${picked[@]}" | jq -R . | jq -cs .)"
+            has_builds=true
+          fi
+          echo "Building: $matrix"
+          {
+            echo "matrix=$matrix"
+            echo "has_builds=$has_builds"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.version }}
+    needs: discover
+    if: needs.discover.outputs.has_builds == 'true'
+    runs-on: ubuntu-24.04-arm
+    # Match the runtime image's glibc (see the header comment).
+    container: debian:bookworm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        version: ${{ fromJson(needs.discover.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config git ca-certificates curl xz-utils \
+            zlib1g-dev liblzma-dev liblzo2-dev libzstd-dev libcurl4-openssl-dev libpng-dev
+
+      - uses: actions/checkout@v4
+
+      - name: Build
+        env:
+          VERSION: ${{ matrix.version }}
+        run: bash scripts/build-arm64-openttd.sh "$VERSION" out
+
+      # The release computes the sha256 digest of each asset itself.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openttd-${{ matrix.version }}-linux-dedicated-arm64
+          path: out/openttd-${{ matrix.version }}-linux-dedicated-arm64.tar.xz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish
+    needs: [discover, build]
+    # Publish the green builds even when another version failed; the last step
+    # then fails the run.
+    if: ${{ !cancelled() && needs.discover.outputs.has_builds == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: openttd-*-linux-dedicated-arm64
+          merge-multiple: true
+          path: dist
+
+      - name: Upload to the ${{ env.RELEASE_TAG }} prerelease
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*.tar.xz)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No archive was built, nothing to publish."
+            exit 0
+          fi
+
+          # Must stay a prerelease: /releases/latest never returns one, so the
+          # manager does not take these builds for one of its own updates.
+          if ! gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" \
+              --target "${{ github.event.repository.default_branch }}" \
+              --prerelease \
+              --latest=false \
+              --title "ARM64 Dedicated OpenTTD & JGRPP Builds" \
+              --notes "Native linux/arm64 dedicated builds of OpenTTD and JGRPP, built by the arm64-builds workflow."
+          fi
+
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+
+          # Refresh the notes with the table of what is available.
+          {
+            echo "Native linux/arm64 dedicated builds of OpenTTD and JGRPP, built by the"
+            echo "[arm64-builds workflow](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/arm64-builds.yml)."
+            echo "OpenTTD Server Manager downloads them on arm64 hosts; this is not a manager release."
+            echo
+            echo "| Version | Size | SHA-256 |"
+            echo "|---|---|---|"
+            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" --jq '
+              .assets
+              | map(select(.name | test("^openttd-.*-linux-dedicated-arm64\\.tar\\.xz$")))
+              | sort_by(.name)
+              | .[]
+              | "| `\(.name | sub("^openttd-"; "") | sub("-linux-dedicated-arm64\\.tar\\.xz$"; ""))` | \((.size / 1048576 * 10 | round) / 10) MiB | `\((.digest // "n/a") | sub("^sha256:"; ""))` |"'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release edit "$RELEASE_TAG" \
+            --prerelease \
+            --latest=false \
+            --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: Fail when a build failed
+        if: ${{ needs.build.result != 'success' }}
+        run: |
+          echo "::error::at least one build did not succeed (result: ${{ needs.build.result }})"
+          exit 1

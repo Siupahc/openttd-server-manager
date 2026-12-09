@@ -17,13 +17,13 @@ import (
 )
 
 // Install downloads a release, verifies it against its manifest (vanilla) or
-// the digest of its GitHub asset (JGRPP) and unpacks it into the versions
-// directory. Installing a version that is already present returns it without
-// downloading anything.
+// the digest of its GitHub asset (JGRPP, and every release on linux/arm64) and
+// unpacks it into the versions directory. Installing a version that is already
+// present returns it without downloading anything.
 //
 // The error matches ErrUnsupportedPlatform, ErrInvalidVersion,
 // ErrAlreadyInstalling, ErrNotFound (no such release), ErrRateLimited (GitHub
-// refuses the lookup of a JGRPP release) or ErrChecksumMismatch.
+// refuses the lookup of a release) or ErrChecksumMismatch.
 func (m *Manager) Install(ctx context.Context, version string) (InstalledVersion, error) {
 	if !m.supportedPlatform() {
 		return InstalledVersion{}, fmt.Errorf("%w: %s/%s", ErrUnsupportedPlatform, m.goos, m.goarch)
@@ -59,8 +59,11 @@ func (m *Manager) install(ctx context.Context, version string) (result Installed
 	}
 
 	var src source
-	switch FlavorOf(version) {
-	case FlavorJGRPP:
+	switch {
+	case m.isARM64():
+		// Both flavors come from the arm64-builds release.
+		src, err = m.arm64Source(ctx, version)
+	case FlavorOf(version) == FlavorJGRPP:
 		src, err = m.jgrppSource(ctx, version)
 	default:
 		src, err = m.vanillaSource(ctx, version)

@@ -158,12 +158,18 @@ func run(ctx context.Context) (err error) {
 	// Probed once: it names the default release for the version manager and
 	// decides the flavor of the servers that run the default binary.
 	defaultVersion := defaultOpenTTDVersion(ctx, cfg.OpenTTDBin, logger)
-	versionManager, err := versions.NewManager(versions.Options{
+	versionOpts := versions.Options{
 		Dir:            cfg.VersionsDir(),
 		DefaultVersion: defaultVersion,
 		GitHubToken:    cfg.GitHubToken,
 		Logger:         logger,
-	})
+	}
+	// linux/arm64 builds of OpenTTD and JGRPP are published as the arm64-builds
+	// release of this project's repository, unless ARM64_BUILDS_REPO names another.
+	if arm64Repo := cmp.Or(cfg.ARM64BuildsRepo, defaultUpdateRepo); arm64Repo != "" {
+		versionOpts.ARM64BaseURL = "https://api.github.com/repos/" + arm64Repo
+	}
+	versionManager, err := versions.NewManager(versionOpts)
 	if err != nil {
 		return fmt.Errorf("create openttd version manager: %w", err)
 	}

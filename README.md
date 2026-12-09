@@ -31,9 +31,9 @@ A self-hosted control panel built in **Go** and **Svelte**, designed to be fast,
 
 ### JGR's Patch Pack (JGRPP)
 
-Besides vanilla OpenTTD, a server can run **[JGR's Patch Pack](https://github.com/JGRennison/OpenTTD-patches) 0.74.0**: bigger maps, wallclock timekeeping, more vehicles and many extra settings. Pick it in the OpenTTD versions list: the manager downloads the `linux/amd64` dedicated build from the project's GitHub Releases and verifies its SHA-256 digest. Servers keep the version they are pinned to, and each flavor gets its own settings: 212 for vanilla, 338 for JGRPP (including time & clocks, new difficulty, economy and vehicle options). JGRPP savegames (including zstd-compressed ones) are recognised in the savegame manager.
+Besides vanilla OpenTTD, a server can run **[JGR's Patch Pack](https://github.com/JGRennison/OpenTTD-patches) 0.74.0**: bigger maps, wallclock timekeeping, more vehicles and many extra settings. Pick it in the OpenTTD versions list: the manager downloads the `linux/amd64` dedicated build from the project's GitHub Releases and verifies its SHA-256 digest. On `linux/arm64` (neither OpenTTD nor JGRPP publish ARM64 Linux builds), the Docker image compiles OpenTTD from source and the manager downloads additional Vanilla and JGRPP ARM64 builds (SHA-256 verified) from this project's rolling `arm64-builds` release, built on native GitHub ARM64 runners. Servers keep the version they are pinned to, and each flavor gets its own settings: 212 for vanilla, 338 for JGRPP (including time & clocks, new difficulty, economy and vehicle options). JGRPP savegames (including zstd-compressed ones) are recognised in the savegame manager.
 
-> JGRPP downloads and the update check use the GitHub API, which limits anonymous clients to 60 requests per hour. Set the optional [`GITHUB_TOKEN`](#environment-variables) if you hit that limit.
+> JGRPP and ARM64 downloads and the update check use the GitHub API, which limits anonymous clients to 60 requests per hour. Set the optional [`GITHUB_TOKEN`](#environment-variables) if you hit that limit.
 
 ### Themes
 
@@ -134,7 +134,8 @@ Running servers automatically save before stopping and resume from their latest 
 | `ADMIN_PASSWORD` | *(empty)* | Optional bootstrap admin password |
 | `TRUSTED_PROXIES` | *(empty)* | Reverse proxy IPs/CIDRs trusted for `X-Forwarded-For` (e.g. behind Nginx/Traefik) |
 | `DISABLE_UPDATE_CHECK` | `false` | Set to `true` to disable GitHub release checks |
-| `GITHUB_TOKEN` | *(empty)* | Optional GitHub token for JGRPP release lookups and update checks. Raises the API rate limit from 60 to 5000 requests/hour; no scopes needed for public repositories |
+| `ARM64_BUILDS_REPO` | *(empty)* | Optional GitHub `owner/repo` hosting the `arm64-builds` release for `linux/arm64` OpenTTD/JGRPP downloads; empty falls back to the build-time repo (`siupahc/openttd-server-manager`) |
+| `GITHUB_TOKEN` | *(empty)* | Optional GitHub token for JGRPP and ARM64 release lookups and update checks. Raises the API rate limit from 60 to 5000 requests/hour; no scopes needed for public repositories |
 | `OPENTTD_BIN` | `/usr/local/bin/openttd` | Path to the default OpenTTD binary |
 
 ---

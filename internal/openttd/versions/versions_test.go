@@ -532,7 +532,7 @@ func TestInstallUnknownRelease(t *testing.T) {
 
 func TestUnsupportedPlatform(t *testing.T) {
 	server := newCDN(t)
-	for _, p := range [][2]string{{"linux", "arm64"}, {"windows", "amd64"}, {"darwin", "arm64"}} {
+	for _, p := range [][2]string{{"linux", "386"}, {"windows", "amd64"}, {"darwin", "arm64"}} {
 		m := newTestManager(t, server, func(o *Options) { o.GOOS, o.GOARCH = p[0], p[1] })
 		if _, err := m.Install(t.Context(), "15.3"); !errors.Is(err, ErrUnsupportedPlatform) {
 			t.Errorf("%v: %v", p, err)
