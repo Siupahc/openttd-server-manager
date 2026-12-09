@@ -51,7 +51,7 @@ const (
 	// stop the OpenTTD processes, killing those that take too long.
 	httpShutdownTimeout    = 10 * time.Second
 	hubShutdownTimeout     = 5 * time.Second
-	managerShutdownTimeout = 25 * time.Second
+	managerShutdownTimeout = 45 * time.Second
 	schedulerStopTimeout   = 5 * time.Second
 	webhookShutdownTimeout = 5 * time.Second
 )
@@ -155,9 +155,13 @@ func run(ctx context.Context) (err error) {
 		return fmt.Errorf("create webhook store: %w", err)
 	}
 
+	// Probed once: it names the default release for the version manager and
+	// decides the flavor of the servers that run the default binary.
+	defaultVersion := defaultOpenTTDVersion(ctx, cfg.OpenTTDBin, logger)
 	versionManager, err := versions.NewManager(versions.Options{
 		Dir:            cfg.VersionsDir(),
-		DefaultVersion: defaultOpenTTDVersion(ctx, cfg.OpenTTDBin, logger),
+		DefaultVersion: defaultVersion,
+		GitHubToken:    cfg.GitHubToken,
 		Logger:         logger,
 	})
 	if err != nil {
@@ -167,6 +171,7 @@ func run(ctx context.Context) (err error) {
 	manager, err := server.NewManager(server.Options{
 		Config: cfg, DB: conn, Bus: bus, Logger: logger, Activity: activityStore,
 		NewGRFs: grfStore, Backups: backupStore, Versions: versionManager,
+		DefaultVersion: defaultVersion,
 	})
 	if err != nil {
 		return fmt.Errorf("create server manager: %w", err)
@@ -216,6 +221,7 @@ func run(ctx context.Context) (err error) {
 			CurrentVersion: build,
 			Repo:           cmp.Or(cfg.UpdateCheckRepo, defaultUpdateRepo),
 			Disabled:       cfg.DisableUpdateCheck,
+			GitHubToken:    cfg.GitHubToken,
 			Logger:         logger,
 		}),
 		Version: build,

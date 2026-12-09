@@ -9,6 +9,7 @@ import (
 
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/openttd/versions"
 )
 
@@ -43,6 +44,7 @@ func mapVersionErr(err error) error {
 		{versions.ErrInvalidVersion, ErrInvalidInput},
 		{versions.ErrUnsupportedPlatform, ErrInvalidInput},
 		{versions.ErrAlreadyInstalling, ErrConflict},
+		{versions.ErrRateLimited, ErrUpstream},
 	} {
 		if errors.Is(err, mapping.from) {
 			return fmt.Errorf("%w: %w", mapping.to, err)
@@ -258,4 +260,29 @@ func (m *Manager) unpin(ctx context.Context, i *instance) (bool, error) {
 	}
 	m.publishConfig(i)
 	return true, nil
+}
+
+// flavorOrDefault returns the flavor of version, or def if there is none.
+func flavorOrDefault(version string, def versions.Flavor) versions.Flavor {
+	switch {
+	case version != "":
+		return versions.FlavorOf(version)
+	case def == "":
+		return versions.FlavorVanilla
+	}
+	return def
+}
+
+// flavorForVersion returns the flavor of the OpenTTD a server pinned to version
+// runs; empty selects the default binary.
+func (m *Manager) flavorForVersion(version string) versions.Flavor {
+	return flavorOrDefault(version, m.defaultFlavor)
+}
+
+// toSettingsFlavor selects the settings catalog of a flavor.
+func toSettingsFlavor(f versions.Flavor) settings.Flavor {
+	if f == versions.FlavorJGRPP {
+		return settings.FlavorJGRPP
+	}
+	return settings.FlavorVanilla
 }

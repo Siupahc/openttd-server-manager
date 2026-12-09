@@ -12,6 +12,7 @@ import (
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/openttd/versions"
 )
 
 const (
@@ -46,6 +47,9 @@ type Company struct {
 	Vehicles     admin.VehicleCounts     `json:"vehicles"`
 	Stations     admin.VehicleCounts     `json:"stations"`
 	PlayerCount  int                     `json:"playerCount"` // connected players in it
+	// Protected is set for a company with a password. Only JGRPP has them:
+	// vanilla OpenTTD 15.3 sends it for every company.
+	Protected bool `json:"protected,omitempty"`
 }
 
 // CompanyEconomyPoint is the economy of one company in an EconomySnapshot.
@@ -120,6 +124,13 @@ func (i *instance) companiesLocked() []Company {
 	return companies
 }
 
+// companyProtected tells whether a company has a password, given what the
+// admin port says. Vanilla OpenTTD 15.3 has no company passwords any more but
+// still sends true for every company, so only JGRPP is believed.
+func (i *instance) companyProtected(reported bool) bool {
+	return reported && versions.FlavorOf(i.live.version) == versions.FlavorJGRPP
+}
+
 func (i *instance) knownCompanyLocked(id uint8) bool {
 	_, ok := i.live.companies[id]
 	return ok
@@ -161,12 +172,22 @@ func (i *instance) updateCompanyLocked(id uint8, change func(*Company)) (Company
 
 func comparePoint(p CompanyEconomyPoint, id uint8) int { return cmp.Compare(p.CompanyID, id) }
 
+// newSnapshotAfter is how long a company has to be part of the latest economy
+// snapshot before another report of its economy starts a new one although the
+// game date has not moved. Without a moving calendar (wallclock mode with
+// minutes_per_calendar_year = 0) the date never changes, and every monthly
+// report would else overwrite the only snapshot. It is well above the time
+// between the reports of one burst, and of the polls of a reconnect.
+const newSnapshotAfter = 5 * time.Second
+
 // snapshotEconomyLocked puts the economy of a company into the snapshot of the
-// current game date, starting one if needed. The slices of snapshots are
-// replaced rather than modified, as published events share them.
+// current game date, starting one if needed: for a new date, and, with a
+// standing calendar, for a company that is already in the snapshot for some
+// time. The slices of snapshots are replaced rather than modified, as published
+// events share them.
 func (i *instance) snapshotEconomyLocked(c Company) {
 	n := len(i.live.economy)
-	if n == 0 || i.live.economy[n-1].GameDate != i.live.gameDate {
+	if n == 0 || i.live.economy[n-1].GameDate != i.live.gameDate || i.economyDueLocked(c.ID) {
 		i.live.economy = append(i.live.economy, EconomySnapshot{
 			GameDate:   i.live.gameDate,
 			RecordedAt: time.Now().UTC(),
@@ -177,7 +198,27 @@ func (i *instance) snapshotEconomyLocked(c Company) {
 		}
 		return
 	}
-	latest := &i.live.economy[n-1]
+	i.putPointLocked(c)
+}
+
+// economyDueLocked reports whether a company already has a point in the latest
+// snapshot, which is old enough that the date it is filed under cannot be the
+// reason for the new report to share it: the calendar of the game stands still.
+// Only wallclock games can do that. Other games keep one snapshot per date, so
+// that polls of a reconnect do not repeat a date.
+func (i *instance) economyDueLocked(id uint8) bool {
+	n := len(i.live.economy)
+	if n == 0 || !i.config.Wallclock {
+		return false
+	}
+	latest := i.live.economy[n-1]
+	_, found := slices.BinarySearchFunc(latest.Companies, id, comparePoint)
+	return found && time.Since(latest.RecordedAt) >= newSnapshotAfter
+}
+
+// putPointLocked sets the point of a company in the latest snapshot.
+func (i *instance) putPointLocked(c Company) {
+	latest := &i.live.economy[len(i.live.economy)-1]
 	points := slices.Clone(latest.Companies)
 	if at, found := slices.BinarySearchFunc(points, c.ID, comparePoint); found {
 		points[at] = c.point()
@@ -189,13 +230,14 @@ func (i *instance) snapshotEconomyLocked(c Company) {
 
 // refreshSnapshotLocked updates a company that is already part of the snapshot
 // of the current game date: OpenTTD sends the vehicle counts after the economy.
+// It never starts a snapshot.
 func (i *instance) refreshSnapshotLocked(c Company) {
 	n := len(i.live.economy)
 	if n == 0 || i.live.economy[n-1].GameDate != i.live.gameDate {
 		return
 	}
 	if _, found := slices.BinarySearchFunc(i.live.economy[n-1].Companies, c.ID, comparePoint); found {
-		i.snapshotEconomyLocked(c)
+		i.putPointLocked(c)
 	}
 }
 
@@ -248,6 +290,7 @@ func (m *Manager) onCompanyEventLocked(i *instance, event admin.Event) []activit
 			c.Name, c.ManagerName, c.Colour = e.Name, e.ManagerName, e.Colour
 			c.InauguratedYear, c.IsAI = e.InauguratedYear, e.IsAI
 			c.QuartersOfBankruptcy = e.QuartersOfBankruptcy
+			c.Protected = i.companyProtected(e.Protected)
 		})
 		if i.live.founded[e.CompanyID] {
 			delete(i.live.founded, e.CompanyID)
@@ -261,6 +304,7 @@ func (m *Manager) onCompanyEventLocked(i *instance, event admin.Event) []activit
 		c, changed := i.updateCompanyLocked(e.CompanyID, func(c *Company) {
 			c.Name, c.ManagerName, c.Colour = e.Name, e.ManagerName, e.Colour
 			c.QuartersOfBankruptcy = e.QuartersOfBankruptcy
+			c.Protected = i.companyProtected(e.Protected)
 		})
 		if changed {
 			i.refreshSnapshotLocked(c)

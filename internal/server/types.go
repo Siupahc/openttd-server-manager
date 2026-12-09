@@ -64,6 +64,9 @@ var (
 	ErrAdminUnavailable = errors.New("admin connection unavailable")
 	ErrForbidden        = errors.New("forbidden")
 	ErrTooLarge         = errors.New("too large")
+	// ErrUpstream reports an external service that refused or failed, such as
+	// the GitHub API when its rate limit is used up.
+	ErrUpstream = errors.New("upstream service error")
 )
 
 // errShuttingDown is returned for new work once Shutdown has begun.
@@ -94,6 +97,10 @@ type ConfigSummary struct {
 	Autosave          string `json:"autosave"`
 	HasServerPassword bool   `json:"hasServerPassword"`
 	HasRconPassword   bool   `json:"hasRconPassword"`
+	// Wallclock is set when the game counts time in minutes instead of calendar
+	// days (economy.timekeeping_units = 1): economy dates then use years of 360
+	// days, and the calendar may stand still.
+	Wallclock bool `json:"wallclock,omitempty"`
 }
 
 // RuntimeState is the live state of a server. Fields other than State,
@@ -111,8 +118,8 @@ type RuntimeState struct {
 	LastError      string          `json:"lastError"`
 	GameDate       string          `json:"gameDate"` // YYYY-MM-DD
 	OpenTTDVersion string          `json:"openttdVersion"`
-	MapWidth       uint16          `json:"mapWidth"` // in tiles
-	MapHeight      uint16          `json:"mapHeight"`
+	MapWidth       uint32          `json:"mapWidth"` // in tiles
+	MapHeight      uint32          `json:"mapHeight"`
 	Landscape      string          `json:"landscape"`
 	PlayerCount    int             `json:"playerCount"`
 	Players        []Player        `json:"players"`   // never nil, sorted by client ID
@@ -142,6 +149,9 @@ type ServerView struct {
 	// the default binary of the manager. RuntimeState.OpenTTDVersion is what the
 	// running process reports.
 	OpenTTDVersion string `json:"openttdVersion"`
+	// Flavor is the variant of OpenTTD the server runs or will run: "vanilla"
+	// or "jgrpp". It follows OpenTTDVersion, or the default binary if empty.
+	Flavor string `json:"flavor"`
 	// PublicStatus tells whether GET /api/v1/public/servers/{id} answers without
 	// a login; PublicHost is the hostname or IP shown in invites (may be empty).
 	PublicStatus bool          `json:"publicStatus"`

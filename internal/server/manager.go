@@ -105,10 +105,11 @@ type Timing struct {
 
 	MetricsInterval time.Duration // 5s
 
-	// SaveTimeout (30s) bounds the wait for OpenTTD to finish writing a
-	// savegame in the background. A savegame whose format has no recognisable
-	// end counts as written once it stopped changing for SaveSettle (500ms).
-	// SaveOnStopTimeout (10s) bounds the automatic save taken before quitting.
+	// SaveTimeout (60s) bounds the wait for OpenTTD to finish writing a
+	// savegame in the background; the large maps of JGRPP take their time. A
+	// savegame whose format has no recognisable end counts as written once it
+	// stopped changing for SaveSettle (500ms). SaveOnStopTimeout (30s) bounds the
+	// automatic save taken before quitting.
 	SaveTimeout       time.Duration
 	SaveSettle        time.Duration
 	SaveOnStopTimeout time.Duration
@@ -130,9 +131,9 @@ func (t Timing) withDefaults() Timing {
 	def(&t.CommandTimeout, 10*time.Second)
 	def(&t.ShutdownTimeout, 30*time.Second)
 	def(&t.MetricsInterval, process.DefaultMetricsInterval)
-	def(&t.SaveTimeout, 30*time.Second)
+	def(&t.SaveTimeout, 60*time.Second)
 	def(&t.SaveSettle, 500*time.Millisecond)
-	def(&t.SaveOnStopTimeout, 10*time.Second)
+	def(&t.SaveOnStopTimeout, 30*time.Second)
 	if len(t.ReconnectBackoff) == 0 {
 		t.ReconnectBackoff = []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second}
 	}
@@ -166,6 +167,13 @@ type Options struct {
 	// Versions manages the downloaded OpenTTD releases servers can be pinned
 	// to. Without it no version can be pinned.
 	Versions *versions.Manager
+	// DefaultVersion is the version the default binary (Config.OpenTTDBin)
+	// reports, as probed by the caller; empty if unknown. It decides the flavor
+	// of the servers that are not pinned to a version, vanilla if empty.
+	DefaultVersion string
+	// MaxSaveUploadBytes is the largest savegame that can be uploaded to a
+	// server; zero or less selects saves.DefaultMaxUploadBytes.
+	MaxSaveUploadBytes int64
 }
 
 // Manager owns the managed servers. All methods are safe for concurrent use.
@@ -184,6 +192,9 @@ type Manager struct {
 	newgrfs     *newgrf.Store     // may be nil
 	backups     *backup.Store     // may be nil
 	versions    *versions.Manager // may be nil
+	// defaultFlavor is the flavor of the default binary.
+	defaultFlavor versions.Flavor
+	maxSaveUpload int64
 
 	// versionMu keeps servers from being pinned to a version (read lock) while
 	// it is checked and removed. It is taken before the locks of instances.
@@ -238,23 +249,25 @@ func NewManager(opts Options) (*Manager, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
-		bus:         opts.Bus,
-		logger:      opts.Logger.With("component", "server-manager"),
-		store:       store{db: opts.DB},
-		serversDir:  serversDir,
-		binary:      binary,
-		games:       portRange{opts.Config.PortRangeStart, opts.Config.PortRangeEnd},
-		admins:      portRange{AdminPortRangeStart, AdminPortRangeEnd},
-		timing:      opts.Timing.withDefaults(),
-		logCapacity: opts.LogCapacity,
-		dial:        opts.AdminDialer,
-		activity:    opts.Activity,
-		newgrfs:     opts.NewGRFs,
-		backups:     opts.Backups,
-		versions:    opts.Versions,
-		ctx:         ctx,
-		cancel:      cancel,
-		servers:     make(map[string]*instance),
+		bus:           opts.Bus,
+		logger:        opts.Logger.With("component", "server-manager"),
+		store:         store{db: opts.DB},
+		serversDir:    serversDir,
+		binary:        binary,
+		games:         portRange{opts.Config.PortRangeStart, opts.Config.PortRangeEnd},
+		admins:        portRange{AdminPortRangeStart, AdminPortRangeEnd},
+		timing:        opts.Timing.withDefaults(),
+		logCapacity:   opts.LogCapacity,
+		dial:          opts.AdminDialer,
+		activity:      opts.Activity,
+		newgrfs:       opts.NewGRFs,
+		backups:       opts.Backups,
+		versions:      opts.Versions,
+		defaultFlavor: flavorOrDefault(opts.DefaultVersion, versions.FlavorVanilla),
+		maxSaveUpload: opts.MaxSaveUploadBytes,
+		ctx:           ctx,
+		cancel:        cancel,
+		servers:       make(map[string]*instance),
 	}, nil
 }
 
@@ -312,19 +325,20 @@ func (m *Manager) instances() []*instance {
 }
 
 func (m *Manager) newInstance(rec record, dir string, summary ConfigSummary) (*instance, error) {
-	store, err := saves.NewStore(dir, 0)
+	store, err := saves.NewStore(dir, m.maxSaveUpload)
 	if err != nil {
 		return nil, fmt.Errorf("server %s: %w", rec.ID, err)
 	}
 	return &instance{
-		saves:     store,
-		id:        rec.ID,
-		dir:       dir,
-		adminPort: rec.AdminPort,
-		logs:      process.NewRingBuffer(m.logCapacity),
-		rec:       rec,
-		config:    summary,
-		state:     StateStopped,
+		saves:         store,
+		id:            rec.ID,
+		dir:           dir,
+		adminPort:     rec.AdminPort,
+		defaultFlavor: m.defaultFlavor,
+		logs:          process.NewRingBuffer(m.logCapacity),
+		rec:           rec,
+		config:        summary,
+		state:         StateStopped,
 	}, nil
 }
 
@@ -461,7 +475,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 	if err != nil {
 		return ServerView{}, fmt.Errorf("create server: %w", err)
 	}
+	flavor := toSettingsFlavor(m.flavorForVersion(req.OpenTTDVersion))
 	configs, err := ini.GenerateServerConfigs(ini.ServerConfigParams{
+		Flavor:               string(flavor),
 		ServerName:           req.Name,
 		GamePort:             gamePort,
 		AdminPort:            adminPort,
@@ -497,7 +513,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 		return ServerView{}, fmt.Errorf("create server: %w", err)
 	}
 	if len(req.Settings) > 0 {
-		if _, err := settings.ApplyPatch(configs, req.Settings); err != nil {
+		if _, err := settings.ApplyPatchFor(flavor, configs, req.Settings); err != nil {
 			return ServerView{}, settingsError(err)
 		}
 	}

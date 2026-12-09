@@ -132,6 +132,9 @@ func DescribeServerError(err error) (status int, code, message string) {
 		return http.StatusNotFound, CodeNotFound, versions.ErrNotFound.Error()
 	case errors.Is(err, versions.ErrChecksumMismatch):
 		return http.StatusBadGateway, CodeUpstream, versions.ErrChecksumMismatch.Error()
+	// The message says why, and when to try again.
+	case errors.Is(err, versions.ErrRateLimited), errors.Is(err, server.ErrUpstream):
+		return http.StatusBadGateway, CodeUpstream, strings.TrimPrefix(detail(), server.ErrUpstream.Error()+": ")
 	case errors.Is(err, versions.ErrUnsupportedPlatform):
 		return http.StatusBadRequest, CodeInvalidInput, detail()
 	case errors.Is(err, versions.ErrAlreadyInstalling):

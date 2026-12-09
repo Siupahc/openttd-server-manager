@@ -13,6 +13,7 @@ import (
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/saves"
 )
 
@@ -348,6 +349,9 @@ func (m *Manager) LoadSave(ctx context.Context, id, savePath string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkSaveFlavor(file, i.runningFlavor()); err != nil {
+		return err
+	}
 	m.systemLog(i, "Loading savegame: "+file.Path)
 
 	if file.Kind == saves.KindScenario {
@@ -361,6 +365,16 @@ func (m *Manager) LoadSave(ctx context.Context, id, savePath string) error {
 		return err
 	}
 	note = noteFrom(ctx, activity.ActionSaveLoaded, "Loaded "+file.Path)
+	return nil
+}
+
+// checkSaveFlavor refuses a savegame written by JGRPP for a vanilla server,
+// which cannot read it. The other way round works, and a file whose header
+// could not be read is left to OpenTTD.
+func checkSaveFlavor(file saves.SaveFile, flavor versions.Flavor) error {
+	if file.Flavor == saves.FlavorJGRPP && flavor == versions.FlavorVanilla {
+		return fmt.Errorf("%w: savegame %q was created by JGRPP and cannot be loaded by vanilla OpenTTD", ErrInvalidInput, file.Path)
+	}
 	return nil
 }
 

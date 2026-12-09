@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/server"
 )
 
@@ -80,6 +81,29 @@ func TestConfigRoutes(t *testing.T) {
 	body = call(http.MethodGet, "/api/v1/settings/catalog", "", 200)
 	if got := decode[SettingsCatalogResponse](t, body); len(got.Categories) == 0 || len(got.Catalog) == 0 {
 		t.Errorf("settings catalog = %s", body)
+	}
+
+	for _, tc := range []struct {
+		query  string
+		flavor settings.Flavor
+	}{
+		{"", settings.FlavorVanilla}, {"?flavor=vanilla", settings.FlavorVanilla}, {"?flavor=jgrpp", settings.FlavorJGRPP},
+	} {
+		body := call(http.MethodGet, "/api/v1/settings/catalog"+tc.query, "", 200)
+		got := decode[SettingsCatalogResponse](t, body)
+		if got.Flavor != tc.flavor || len(got.Categories) != len(settings.CategoriesFor(tc.flavor)) ||
+			len(got.Catalog) != len(settings.CatalogFor(tc.flavor)) {
+			t.Errorf("catalog%s: flavor %q, %d categories, %d settings", tc.query, got.Flavor, len(got.Categories), len(got.Catalog))
+		}
+	}
+	if vanilla, jgrpp := len(settings.CatalogFor(settings.FlavorVanilla)), len(settings.CatalogFor(settings.FlavorJGRPP)); jgrpp <= vanilla {
+		t.Errorf("the JGRPP catalog has %d settings, vanilla %d", jgrpp, vanilla)
+	}
+	for _, query := range []string{"?flavor=openttd", "?flavor=JGRPP", "?flavor=jgrpp,vanilla", "?flavor=%20"} {
+		body := call(http.MethodGet, "/api/v1/settings/catalog"+query, "", 400)
+		if got := errorOf(t, body); got.Code != CodeInvalidInput || got.Message != "flavor must be vanilla or jgrpp" {
+			t.Errorf("catalog%s: error = %+v", query, got)
+		}
 	}
 
 	body = call(http.MethodGet, "/api/v1/servers/a/settings", "", 200, "settings a")

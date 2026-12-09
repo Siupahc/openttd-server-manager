@@ -59,6 +59,10 @@ type Options struct {
 	Updates *updates.Checker
 	// LoginRateLimit limits login attempts; the zero value selects the defaults.
 	LoginRateLimit LoginRateLimit
+	// MaxUploadBytes is the largest savegame the servers accept, which sizes the
+	// limit of upload bodies; zero or less selects saves.DefaultMaxUploadBytes.
+	// It must not exceed what the server service accepts.
+	MaxUploadBytes int64
 	// Version defaults to the package variable Version.
 	Version string
 	Logger  *slog.Logger
@@ -80,6 +84,8 @@ type Server struct {
 	logins     *rateLimiter
 	setups     *rateLimiter
 	sessions   SessionDisconnector // may be nil
+	// uploadBodyLimit bounds the body of a savegame upload.
+	uploadBodyLimit int64
 	// trustedProxies may report client addresses in X-Forwarded-For.
 	trustedProxies []netip.Prefix
 	handler        http.Handler
@@ -127,6 +133,8 @@ func New(opts Options) (*Server, error) {
 		logins:     newRateLimiter(opts.LoginRateLimit),
 		setups:     newRateLimiter(opts.LoginRateLimit),
 		sessions:   opts.SessionDisconnector,
+
+		uploadBodyLimit: uploadBodyLimit(opts.MaxUploadBytes),
 
 		trustedProxies: slices.Clone(opts.Config.TrustedProxies),
 	}

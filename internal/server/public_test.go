@@ -159,10 +159,11 @@ func TestPublicStatusStopped(t *testing.T) {
 
 // publicTopLevelKeys is everything the public status page may show. Adding a
 // field to PublicServerStatus must be a deliberate decision: extend this list.
+// "wallclock" (and "protected" of a company) is left out while it is false.
 var (
 	publicTopLevelKeys = []string{
 		"id", "name", "description", "gamePort", "publicHost", "state", "paused", "openttdVersion", "gameDate",
-		"mapWidth", "mapHeight", "landscape", "playerCount", "maxClients", "hasServerPassword",
+		"mapWidth", "mapHeight", "landscape", "flavor", "playerCount", "maxClients", "hasServerPassword",
 		"players", "companies", "serverTime",
 	}
 	publicPlayerKeys  = []string{"name", "companyId"}

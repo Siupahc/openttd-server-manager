@@ -203,9 +203,32 @@ func (m *Manager) poll(ctx context.Context, i *instance, client AdminClient) {
 	}
 }
 
+// Bounds of the exponents of map_x and map_y that mapSize accepts.
+const (
+	minMapExponent = 6
+	maxMapExponent = 20
+)
+
+// mapSize returns the dimensions of the map a welcome announces, in tiles. The
+// welcome carries them as 16 bits, which wrap to zero for the 65536 tiles of
+// the biggest maps JGRPP makes; the width or height is then taken from the
+// settings of the server, which are what the map was generated with. A loaded
+// savegame may differ from them, which a zero width can no longer tell.
+func mapSize(w admin.WelcomeInfo, config ConfigSummary) (width, height uint32) {
+	width, height = uint32(w.MapWidth), uint32(w.MapHeight)
+	if exp := config.MapX; width == 0 && exp >= minMapExponent && exp <= maxMapExponent {
+		width = uint32(1) << exp
+	}
+	if exp := config.MapY; height == 0 && exp >= minMapExponent && exp <= maxMapExponent {
+		height = uint32(1) << exp
+	}
+	return width, height
+}
+
 func (i *instance) applyWelcomeLocked(w admin.WelcomeInfo) {
 	i.live.version = w.Version
-	i.live.mapWidth, i.live.mapHeight = w.MapWidth, w.MapHeight
+	width, height := mapSize(w, i.config)
+	i.live.mapWidth, i.live.mapHeight = width, height
 	i.live.landscape = w.Landscape.String()
 	i.live.gameDate = admin.FormatDate(w.StartDate)
 	// Pausing is announced as it happens; a game that starts paused says so on
@@ -214,7 +237,7 @@ func (i *instance) applyWelcomeLocked(w admin.WelcomeInfo) {
 	i.live.players = map[uint32]Player{}
 	// The companies are polled again. Their history survives a reconnect, but
 	// not another game.
-	game := gameIdentity{w.Seed, w.StartDate, w.MapWidth, w.MapHeight, i.live.landscape}
+	game := gameIdentity{w.Seed, w.StartDate, width, height, i.live.landscape}
 	if game != i.live.game {
 		i.live.game = game
 		i.live.economy = nil
@@ -285,7 +308,7 @@ func (m *Manager) applyAdminEvent(i *instance, x *execution, event admin.Event) 
 			ClientID:  e.ClientID,
 			Name:      e.Name,
 			CompanyID: e.CompanyID,
-			JoinDate:  admin.FormatDate(e.JoinDate),
+			JoinDate:  i.joinDate(e.JoinDate),
 			Hostname:  e.Hostname,
 		})
 	case admin.ClientUpdateEvent:
@@ -319,6 +342,15 @@ func (m *Manager) applyAdminEvent(i *instance, x *execution, event admin.Event) 
 		m.onChatLocked(i, e)
 	}
 	return nil
+}
+
+// joinDate formats the date a client joined. It is an economy date, which in
+// wallclock mode counts years of 360 days.
+func (i *instance) joinDate(date uint32) string {
+	if i.config.Wallclock {
+		return admin.FormatEconDate(date)
+	}
+	return admin.FormatDate(date)
 }
 
 func (m *Manager) setPlayerLocked(i *instance, p Player) {

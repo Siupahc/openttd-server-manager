@@ -88,8 +88,9 @@ type CompanyInfoEvent struct {
 	Name        string
 	ManagerName string
 	Colour      uint8
-	// Protected is always true with OpenTTD 15.3, which no longer has company
-	// passwords but still sends the field.
+	// Protected is always true with vanilla OpenTTD 15.3, which removed company
+	// passwords but still sends the field. JGRPP reports true only for a
+	// company that is password protected.
 	Protected            bool
 	InauguratedYear      uint32
 	IsAI                 bool
@@ -234,4 +235,14 @@ func DateToTime(date uint32) time.Time {
 func FormatDate(date uint32) string {
 	year, month, day := DateToTime(date).Date()
 	return fmt.Sprintf("%04d-%02d-%02d", year, int(month), day)
+}
+
+// FormatEconDate formats an economy date as YYYY-MM-DD. In wallclock mode
+// (economy.timekeeping_units = 1) OpenTTD and JGRPP count economy dates in
+// years of 360 days and months of 30 days, unlike the calendar dates that
+// FormatDate handles; ClientInfoEvent.JoinDate is one of them.
+func FormatEconDate(date uint32) string {
+	year := date / 360
+	rest := date % 360
+	return fmt.Sprintf("%04d-%02d-%02d", year, rest/30+1, rest%30+1)
 }

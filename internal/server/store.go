@@ -245,6 +245,7 @@ func summarize(c *ini.ServerConfigs) ConfigSummary {
 		Autosave:          autosaveName(text(c.Main, "gui", "autosave_interval")),
 		HasServerPassword: text(c.Secrets, "network", "server_password") != "",
 		HasRconPassword:   text(c.Secrets, "network", "rcon_password") != "",
+		Wallclock:         text(c.Main, "economy", "timekeeping_units") == "1",
 	}
 }
 

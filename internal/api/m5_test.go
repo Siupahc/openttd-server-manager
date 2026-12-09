@@ -120,6 +120,9 @@ func TestM5ServerRoutes(t *testing.T) {
 		{fmt.Errorf("%w: %w", server.ErrInvalidInput, versions.ErrUnsupportedPlatform), 400, CodeInvalidInput},
 		{fmt.Errorf("%w: %w", server.ErrConflict, versions.ErrAlreadyInstalling), 409, CodeConflict},
 		{fmt.Errorf("install: %w", versions.ErrChecksumMismatch), 502, CodeUpstream},
+		{fmt.Errorf("%w: %w", server.ErrUpstream, versions.ErrRateLimited), 502, CodeUpstream},
+		{fmt.Errorf("install: %w", versions.ErrRateLimited), 502, CodeUpstream},
+		{fmt.Errorf("%w: fetch failed", server.ErrUpstream), 502, CodeUpstream},
 		{fmt.Errorf("%w: %w", server.ErrNotFound, versions.ErrNotFound), 404, CodeNotFound},
 		{&url.Error{Op: "Get", URL: "http://x", Err: io.ErrUnexpectedEOF}, 502, CodeUpstream},
 		{errors.New("disk on fire"), 500, CodeInternal},
@@ -478,4 +481,32 @@ func newM5Env(t *testing.T, client *bananas.Client) *testEnv {
 			return manager
 		},
 	})
+}
+
+func TestUpstreamErrorMessages(t *testing.T) {
+	t.Parallel()
+	const limited = "GitHub API rate limit exceeded; try again later or set GITHUB_TOKEN"
+	rateLimited := errors.New(limited)
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"rate limit":   {fmt.Errorf("%w: install: %w: %w", server.ErrUpstream, versions.ErrRateLimited, rateLimited), limited},
+		"bare":         {fmt.Errorf("fetch: %w: %w", versions.ErrRateLimited, rateLimited), limited},
+		"upstream":     {fmt.Errorf("%w: the service said no", server.ErrUpstream), "the service said no"},
+		"unreachable":  {&url.Error{Op: "Get", URL: "http://x", Err: io.ErrUnexpectedEOF}, ""},
+		"not upstream": {errors.New("disk on fire"), ""},
+	} {
+		status, code, message := DescribeServerError(tc.err)
+		if tc.want == "" {
+			if code == CodeUpstream && name == "not upstream" {
+				t.Errorf("%s: code = %s", name, code)
+			}
+			continue
+		}
+		if status != http.StatusBadGateway || code != CodeUpstream || !strings.Contains(message, tc.want) ||
+			strings.HasPrefix(message, server.ErrUpstream.Error()) {
+			t.Errorf("%s: %d %s %q", name, status, code, message)
+		}
+	}
 }

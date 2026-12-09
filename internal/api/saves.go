@@ -12,9 +12,18 @@ import (
 	"openttd-server-manager/internal/saves"
 )
 
-// maxUploadBodyBytes bounds the multipart body of an upload: the largest
-// savegame plus room for the framing.
-const maxUploadBodyBytes = saves.DefaultMaxUploadBytes + (1 << 20)
+// uploadFramingBytes is the room an upload body has for its framing, on top of
+// the largest savegame.
+const uploadFramingBytes = 1 << 20
+
+// uploadBodyLimit bounds the multipart body of an upload: the largest savegame
+// plus room for the framing.
+func uploadBodyLimit(maxUploadBytes int64) int64 {
+	if maxUploadBytes <= 0 {
+		maxUploadBytes = saves.DefaultMaxUploadBytes
+	}
+	return maxUploadBytes + uploadFramingBytes
+}
 
 // Form fields of an upload.
 const (
@@ -115,7 +124,7 @@ type uploadStore func(filename string, body io.Reader, overwrite bool) (any, err
 
 // handleUploadSave uploads a savegame or scenario.
 func (s *Server) handleUploadSave(w http.ResponseWriter, r *http.Request) {
-	s.receiveUpload(w, r, maxUploadBodyBytes, func(filename string, body io.Reader, overwrite bool) (any, error) {
+	s.receiveUpload(w, r, s.uploadBodyLimit, func(filename string, body io.Reader, overwrite bool) (any, error) {
 		return s.servers.UploadSave(r.Context(), r.PathValue("id"), filename, body, overwrite)
 	})
 }

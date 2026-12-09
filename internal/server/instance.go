@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
 )
@@ -45,6 +46,9 @@ type instance struct {
 	dir       string
 	adminPort int
 	saves     *saves.Store
+	// defaultFlavor is the flavor of the default binary, which a server that is
+	// not pinned to a version runs. Immutable.
+	defaultFlavor versions.Flavor
 
 	logMu sync.Mutex // keeps log events in the order of their IDs
 	logs  *process.RingBuffer
@@ -78,8 +82,8 @@ type liveState struct {
 	paused         bool // the game clock is stopped, whatever the reason
 	gameDate       string
 	version        string
-	mapWidth       uint16
-	mapHeight      uint16
+	mapWidth       uint32
+	mapHeight      uint32
 	landscape      string
 	players        map[uint32]Player
 	game           gameIdentity
@@ -95,7 +99,7 @@ type liveState struct {
 type gameIdentity struct {
 	seed          uint32
 	startDate     uint32
-	width, height uint16
+	width, height uint32
 	landscape     string
 }
 
@@ -261,6 +265,7 @@ func (i *instance) viewLocked() ServerView {
 		StartupSave:        i.rec.StartupSave,
 		LoadLatestAutosave: i.rec.LoadLatestAutosave,
 		OpenTTDVersion:     i.rec.OpenTTDVersion,
+		Flavor:             string(i.flavorLocked()),
 		PublicStatus:       i.rec.PublicStatus,
 		PublicHost:         i.rec.PublicHost,
 		CreatedAt:          i.rec.CreatedAt,
@@ -268,6 +273,30 @@ func (i *instance) viewLocked() ServerView {
 		Config:             i.config,
 		Runtime:            i.runtimeLocked(),
 	}
+}
+
+// flavorLocked returns the flavor of the version the server is pinned to, or of
+// the default binary if it is not pinned.
+func (i *instance) flavorLocked() versions.Flavor {
+	return flavorOrDefault(i.rec.OpenTTDVersion, i.defaultFlavor)
+}
+
+// runningFlavor is the flavor of the process that runs: what it reports in its
+// welcome, else that of the pinned version or the default binary.
+func (i *instance) runningFlavor() versions.Flavor {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.live.version != "" {
+		return versions.FlavorOf(i.live.version)
+	}
+	return i.flavorLocked()
+}
+
+// flavorOf is flavorLocked for callers that do not hold i.mu.
+func (i *instance) flavorOf() versions.Flavor {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.flavorLocked()
 }
 
 func (i *instance) view() ServerView {

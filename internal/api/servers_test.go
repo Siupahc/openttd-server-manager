@@ -533,7 +533,7 @@ func newManagerEnv(t *testing.T) (*testEnv, config.Config) {
 	cfg := testConfig()
 	cfg.DataDir = t.TempDir()
 	env := newTestEnv(t, testOptions{cfg: &cfg, servers: func(cfg config.Config, conn *sql.DB, bus *events.Bus) ServerService {
-		mgr, err := server.NewManager(server.Options{Config: cfg, DB: conn, Bus: bus, Logger: newTextLogger(&syncBuffer{})})
+		mgr, err := server.NewManager(server.Options{Config: cfg, DB: conn, Bus: bus, Logger: newTextLogger(&syncBuffer{}), MaxSaveUploadBytes: testMaxUpload})
 		if err != nil {
 			t.Fatal(err)
 		}

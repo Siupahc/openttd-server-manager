@@ -13,6 +13,8 @@ const maxRawConfigBodyBytes = 1 << 20
 
 // SettingsCatalogResponse is the body of GET /api/v1/settings/catalog.
 type SettingsCatalogResponse struct {
+	// Flavor is the variant of OpenTTD the catalog describes.
+	Flavor     settings.Flavor         `json:"flavor"`
 	Categories []settings.CategoryInfo `json:"categories"`
 	Catalog    []settings.SettingDef   `json:"catalog"`
 }
@@ -42,10 +44,23 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, view)
 }
 
-func (s *Server) handleGetSettingsCatalog(w http.ResponseWriter, _ *http.Request) {
+// handleGetSettingsCatalog serves the catalog of the vanilla settings, or with
+// ?flavor=jgrpp that of JGRPP.
+func (s *Server) handleGetSettingsCatalog(w http.ResponseWriter, r *http.Request) {
+	var flavor settings.Flavor
+	switch r.URL.Query().Get("flavor") {
+	case "", string(settings.FlavorVanilla):
+		flavor = settings.FlavorVanilla
+	case string(settings.FlavorJGRPP):
+		flavor = settings.FlavorJGRPP
+	default:
+		WriteError(w, http.StatusBadRequest, CodeInvalidInput, "flavor must be vanilla or jgrpp")
+		return
+	}
 	WriteJSON(w, http.StatusOK, SettingsCatalogResponse{
-		Categories: settings.Categories(),
-		Catalog:    settings.Catalog(),
+		Flavor:     flavor,
+		Categories: settings.CategoriesFor(flavor),
+		Catalog:    settings.CatalogFor(flavor),
 	})
 }
 

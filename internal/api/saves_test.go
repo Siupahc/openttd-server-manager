@@ -33,6 +33,10 @@ func textField(name, value string) formField {
 	return formField{name: name, content: strings.NewReader(value)}
 }
 
+// testMaxUpload is the savegame size limit of the test environments: far below
+// the default, so that the tests of the limits do not stream hundreds of MiB.
+const testMaxUpload = 1 << 20
+
 // zeros yields zero bytes forever.
 type zeros struct{}
 
@@ -224,14 +228,14 @@ func TestUploadRoute(t *testing.T) {
 
 	// The body limit is hit while skipping to the file.
 	resp, body = postForm(t, client, env.url+route,
-		formField{name: "other", content: io.LimitReader(zeros{}, maxUploadBodyBytes)}, fileField("a.sav", "x"))
+		formField{name: "other", content: io.LimitReader(zeros{}, uploadBodyLimit(testMaxUpload))}, fileField("a.sav", "x"))
 	check("oversized before the file", resp, body, 413)
 	if got := errorOf(t, body); got.Code != CodeTooLarge {
 		t.Errorf("error = %+v", got)
 	}
 	// And while the file is being stored.
 	resp, body = postForm(t, client, env.url+route,
-		formField{name: "file", filename: "a.sav", content: io.LimitReader(zeros{}, maxUploadBodyBytes)})
+		formField{name: "file", filename: "a.sav", content: io.LimitReader(zeros{}, uploadBodyLimit(testMaxUpload))})
 	check("oversized file", resp, body, 413, "upload a a.sav false")
 	if got := errorOf(t, body); got.Code != CodeTooLarge {
 		t.Errorf("error = %+v", got)
@@ -371,7 +375,7 @@ func TestSavesWithServerManager(t *testing.T) {
 	upload("", 400, fileField("bad.cfg", content))
 	upload("", 400, fileField(".hidden.sav", content))
 	// Larger than a savegame may be, though within the body limit.
-	tooLarge := io.MultiReader(strings.NewReader("OTTN\x00\x00\x00\x00"), io.LimitReader(zeros{}, saves.DefaultMaxUploadBytes-7))
+	tooLarge := io.MultiReader(strings.NewReader("OTTN\x00\x00\x00\x00"), io.LimitReader(zeros{}, testMaxUpload-7))
 	if got := errorOf(t, upload("", 413, formField{name: "file", filename: "huge.sav", content: tooLarge})); got.Code != CodeTooLarge {
 		t.Errorf("error = %+v", got)
 	}

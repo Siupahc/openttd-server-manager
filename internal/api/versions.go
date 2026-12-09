@@ -48,7 +48,7 @@ func (s *Server) handleInstallVersion(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.As(err, &unreachable):
 		s.logger.WarnContext(r.Context(), "download openttd release", "version", req.Version, "error", err)
-		WriteError(w, http.StatusBadGateway, CodeUpstream, "the OpenTTD release server could not be reached")
+		WriteError(w, http.StatusBadGateway, CodeUpstream, "the release server could not be reached")
 	case err != nil:
 		s.serverError(w, r, err)
 	default:

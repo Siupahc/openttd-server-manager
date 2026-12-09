@@ -62,6 +62,8 @@ type PublicCompany struct {
 	VehiclesTotal   int    `json:"vehiclesTotal"`
 	StationsTotal   int    `json:"stationsTotal"`
 	PlayerCount     int    `json:"playerCount"`
+	// Protected is set for a company with a password (JGRPP only).
+	Protected bool `json:"protected,omitempty"`
 }
 
 // PublicServerStatus is the sanitized, read-only status of a server that
@@ -83,9 +85,14 @@ type PublicServerStatus struct {
 	// release; empty if neither is known.
 	OpenTTDVersion string `json:"openttdVersion"`
 	GameDate       string `json:"gameDate"`
-	MapWidth       uint16 `json:"mapWidth"`
-	MapHeight      uint16 `json:"mapHeight"`
+	MapWidth       uint32 `json:"mapWidth"`
+	MapHeight      uint32 `json:"mapHeight"`
 	Landscape      string `json:"landscape"`
+	// Flavor is "vanilla" or "jgrpp", after OpenTTDVersion.
+	Flavor string `json:"flavor"`
+	// Wallclock is set when the game counts time in minutes, and its calendar
+	// may stand still.
+	Wallclock bool `json:"wallclock,omitempty"`
 
 	PlayerCount       int  `json:"playerCount"`
 	MaxClients        int  `json:"maxClients"`
@@ -124,6 +131,8 @@ func (m *Manager) GetPublicStatus(id string) (PublicServerStatus, error) {
 		State:             i.state,
 		Paused:            i.live.paused,
 		OpenTTDVersion:    version,
+		Flavor:            string(flavorOrDefault(version, i.defaultFlavor)),
+		Wallclock:         i.config.Wallclock,
 		GameDate:          i.live.gameDate,
 		MapWidth:          i.live.mapWidth,
 		MapHeight:         i.live.mapHeight,
@@ -159,6 +168,7 @@ func (m *Manager) GetPublicStatus(id string) (PublicServerStatus, error) {
 			VehiclesTotal:   c.Vehicles.Total(),
 			StationsTotal:   c.Stations.Total(),
 			PlayerCount:     c.PlayerCount,
+			Protected:       c.Protected,
 		})
 	}
 	return status, nil

@@ -162,7 +162,7 @@ func newTestEnv(t *testing.T, o testOptions) *testEnv {
 	api, err := New(Options{
 		Config: *o.cfg, WebSocket: hub, WebFS: o.files, Version: "9.9.9", Logger: o.logger,
 		Auth: authSvc, SetupToken: o.setupToken, Servers: service, Webhooks: webhookService,
-		LoginRateLimit: o.limit, Bananas: o.bananas, Updates: o.updates,
+		LoginRateLimit: o.limit, Bananas: o.bananas, Updates: o.updates, MaxUploadBytes: testMaxUpload,
 	})
 	if err != nil {
 		t.Fatal(err)
