@@ -48,6 +48,7 @@ var listSections = []string{
 	"server_authorized_keys",
 	"server_bind_addresses",
 	"servers",
+	"settings_authorized_keys", // JGRPP only
 }
 
 // File is an in-memory INI file. The zero value is an empty file ready to use.

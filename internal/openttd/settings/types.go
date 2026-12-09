@@ -1,13 +1,30 @@
-// Package settings describes the OpenTTD 15.3 settings the manager lets users
-// edit, applies typed changes to a server's configuration files and validates
+// Package settings describes the OpenTTD settings the manager lets users edit,
+// applies typed changes to a server's configuration files and validates
 // hand-edited raw configuration files.
 //
+// Two flavors of OpenTTD are described: FlavorVanilla (OpenTTD 15.3, the
+// default) and FlavorJGRPP (JGR's Patch Pack 0.74.0, a superset with its own
+// settings and limits). The functions without a "For" suffix work on
+// FlavorVanilla.
+//
 // Names, limits, defaults, value spellings and apply modes were checked against
-// the OpenTTD 15.3 binary and sources; the integration test of this package
-// repeats those checks against a real server.
+// the OpenTTD 15.3 binary and sources, and the JGRPP 0.74.0 sources; the
+// integration tests of this package repeat those checks against a real server.
 package settings
 
 import "errors"
+
+// Flavor is the OpenTTD build a server runs, which decides the settings that
+// exist and their limits. The empty Flavor means FlavorVanilla.
+type Flavor string
+
+// The supported flavors.
+const (
+	// FlavorVanilla is OpenTTD 15.3.
+	FlavorVanilla Flavor = "vanilla"
+	// FlavorJGRPP is JGR's Patch Pack 0.74.0.
+	FlavorJGRPP Flavor = "jgrpp"
+)
 
 // ConfigFile names one of the configuration files of a server.
 type ConfigFile string
@@ -47,11 +64,12 @@ const (
 	ApplyNewGame ApplyMode = "new_game_only"
 )
 
-// Category IDs, in display order.
+// Category IDs, in display order. CategoryTime only exists for FlavorJGRPP.
 const (
 	CategoryNetwork      = "network"
 	CategoryAutosave     = "autosave"
 	CategoryWorld        = "world"
+	CategoryTime         = "time"
 	CategoryDifficulty   = "difficulty"
 	CategoryEconomy      = "economy"
 	CategoryVehicles     = "vehicles"
@@ -97,6 +115,16 @@ type SettingDef struct {
 	MaxBytes  int          `json:"maxBytes,omitempty"`
 	Options   []EnumOption `json:"options,omitempty"`
 	Sensitive bool         `json:"sensitive,omitempty"`
+	// JGRPPOnly marks settings that only exist in FlavorJGRPP.
+	JGRPPOnly bool `json:"jgrppOnly,omitempty"`
+
+	// iniSections, if set, lists the sections of the file that hold the setting
+	// on disk, instead of Section alone: all of them are written, and the first
+	// that has the key is read. See jgrppGameTime.
+	iniSections []string
+	// literal marks an enum that is free text for OpenTTD, which never takes the
+	// position of an option for its value.
+	literal bool
 }
 
 var (

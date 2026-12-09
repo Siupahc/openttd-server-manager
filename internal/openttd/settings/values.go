@@ -179,7 +179,9 @@ func parseStored(d SettingDef, s string) (any, bool) {
 			return s, true
 		}
 		// OpenTTD also accepts the position of a named value, e.g. 1 for arctic.
-		if _, err := strconv.Atoi(d.Options[0].Value); err != nil {
+		// Options that are numbers themselves (which may be negative or have
+		// gaps, like -2 or 64) are matched above, never by position.
+		if _, err := strconv.Atoi(d.Options[0].Value); err != nil && !d.literal {
 			if i, err := strconv.Atoi(s); err == nil && i >= 0 && i < len(d.Options) {
 				return d.Options[i].Value, true
 			}
@@ -206,14 +208,21 @@ func plain(v any) string {
 
 // consoleCommand builds the console command that changes d to the normalized
 // value v on a running server.
+//
+// The console splits its line at blanks unless they are inside double quotes,
+// where only \" is an escape, so the values with spaces of some enums (such as
+// "end of line only") must be quoted. OpenTTD then matches the name of an enum
+// value exactly, so the quotes are the only difference with the value in the
+// configuration file, which needs none: the loader keeps the rest of the line.
 func consoleCommand(d SettingDef, v any) string {
 	arg := plain(v)
-	if d.Type == TypeString || d.Type == TypePassword {
-		if d.Type == TypePassword && arg == "" {
-			arg = "*"
-		} else {
-			arg = `"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`
-		}
+	switch {
+	case d.Type == TypePassword && arg == "":
+		arg = "*"
+	case d.Type == TypeString || d.Type == TypePassword:
+		arg = `"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`
+	case d.Type == TypeEnum && (arg == "" || strings.ContainsAny(arg, " \t")):
+		arg = `"` + arg + `"`
 	}
 	return "setting " + d.ID + " " + arg
 }

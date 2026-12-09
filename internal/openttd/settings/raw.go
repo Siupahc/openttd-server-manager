@@ -23,13 +23,19 @@ const (
 	iniWhitespace = " \t\r\n\v\f"
 )
 
-// secretKeys may only ever appear in secrets.cfg.
+// secretKeys may only ever appear in secrets.cfg. The last four exist in JGRPP
+// only; they are refused for any flavor, since a hand-edited file can be copied
+// to a server of the other one.
 var secretKeys = []string{
 	"server_password",
 	"rcon_password",
 	"admin_password",
 	"client_secret_key",
 	"server_invite_code_secret",
+	"settings_password",
+	"default_company_pass",
+	"company_password_storage_token",
+	"company_password_storage_secret",
 }
 
 // protectedKeys are the [network] keys of openttd.cfg owned by the manager.

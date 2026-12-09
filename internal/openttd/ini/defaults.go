@@ -42,6 +42,15 @@ const (
 // DefaultTownName is the default style of generated town names.
 const DefaultTownName = "english"
 
+// Values of ServerConfigParams.Flavor: the OpenTTD build a server runs.
+const (
+	// FlavorVanilla is OpenTTD 15.3, the default.
+	FlavorVanilla = "vanilla"
+	// FlavorJGRPP is JGR's Patch Pack 0.74.0, which accepts bigger maps and more
+	// rivers and has its own configuration format version.
+	FlavorJGRPP = "jgrpp"
+)
+
 // validTownNames are the built-in town name styles accepted by OpenTTD 15.3
 // for game_creation.town_name.
 var validTownNames = []string{
@@ -56,6 +65,9 @@ const (
 	// openttd.cfg must carry it: without it OpenTTD assumes a file from before
 	// private.cfg and secrets.cfg existed and ignores both of them.
 	iniVersion = "7"
+	// iniVersionJGRPP is INIFILE_VERSION of JGRPP 0.74.0, which added the "default
+	// rail type" migration of OpenTTD's pull request 15585.
+	iniVersionJGRPP = "8"
 
 	// OpenTTD silently truncates longer strings (its limits include the NUL).
 	maxServerNameBytes = 79
@@ -64,8 +76,12 @@ const (
 	minClients, maxClients     = 2, 255
 	minCompanies, maxCompanies = 1, 15
 	minMapBits, maxMapBits     = 6, 12
-	minYear, maxYear           = 1, 5_000_000
-	maxAutosaveMinutes         = 1440
+	// JGRPP allows maps of up to 2^20 tiles per side, as long as the whole map
+	// stays within MAX_MAP_TILES_BITS (2^28 tiles, i.e. 256M).
+	maxMapBitsJGRPP    = 20
+	maxMapTilesBits    = 28
+	minYear, maxYear   = 1, 5_000_000
+	maxAutosaveMinutes = 1440
 
 	maxTerrainType          = 5
 	minCustomTerrainHeight  = 1
@@ -73,6 +89,7 @@ const (
 	maxVariety              = 5
 	maxSmoothness           = 3
 	maxAmountOfRivers       = 3
+	maxAmountOfRiversJGRPP  = 5
 	maxNumberTowns          = 4
 	minCustomTownNumber     = 1
 	maxCustomTownNumber     = 5000
@@ -122,13 +139,18 @@ var autosavePresets = map[string]int{
 	"yearly":    120,
 }
 
-// secretKeys are the [network] keys that belong in secrets.cfg only.
+// secretKeys are the [network] keys that belong in secrets.cfg only. The last
+// four exist in JGRPP only.
 var secretKeys = []string{
 	"server_password",
 	"rcon_password",
 	"admin_password",
 	"client_secret_key",
 	"server_invite_code_secret",
+	"settings_password",
+	"default_company_pass",
+	"company_password_storage_token",
+	"company_password_storage_secret",
 }
 
 // ErrInvalidParams reports server settings OpenTTD would reject or alter.
@@ -145,14 +167,20 @@ type ServerConfigParams struct {
 	ServerPassword string // optional, at most 32 bytes
 	RconPassword   string // optional, at most 32 bytes
 
+	// Flavor is the OpenTTD build the server runs: FlavorVanilla (OpenTTD 15.3;
+	// "" also selects it and is left as it is) or FlavorJGRPP (JGRPP 0.74.0).
+	Flavor string
+
 	ServerGameType string // GameType*, default GameTypeLocal
 
 	MaxClients       int // 2..255, default 25
 	MaxCompanies     int // 1..15, default 15
 	MinActiveClients int // 0..255, default 0 (never pause)
 
-	MapX         int    // log2 of the map width, 6..12, default 9 (512)
-	MapY         int    // log2 of the map height, 6..12, default 9 (512)
+	// MapX and MapY are the log2 of the map width and height, default 9 (512).
+	// Vanilla allows 6..12 each; JGRPP 6..20 each with MapX+MapY at most 28.
+	MapX         int
+	MapY         int
 	Landscape    string // Landscape*, default LandscapeTemperate
 	StartingYear int    // 1..5000000, default 1950
 	TownName     string // game_creation.town_name, default DefaultTownName ("english")
@@ -163,7 +191,7 @@ type ServerConfigParams struct {
 	CustomTerrainType    *int // game_creation.custom_terrain_type, 1..255, default 30
 	Variety              *int // game_creation.variety, 0..5, default 0 (None)
 	Smoothness           *int // game_creation.tgen_smoothness, 0..3, default 1 (Smooth)
-	AmountOfRivers       *int // game_creation.amount_of_rivers, 0..3, default 2 (Medium)
+	AmountOfRivers       *int // game_creation.amount_of_rivers, 0..3 (JGRPP: 0..5), default 2 (Medium)
 	NumberTowns          *int // difficulty.number_towns, 0..4, default 2 (Normal)
 	CustomTownNumber     *int // game_creation.custom_town_number, 1..5000, default 1
 	IndustryDensity      *int // difficulty.industry_density, 0..6, default 4 (Normal)
@@ -238,6 +266,10 @@ func (p *ServerConfigParams) ApplyDefaultsAndValidate() error {
 	checkPassword("server password", p.ServerPassword)
 	checkPassword("rcon password", p.RconPassword)
 
+	jgrpp := p.Flavor == FlavorJGRPP
+	if !jgrpp && p.Flavor != "" && p.Flavor != FlavorVanilla {
+		fail("flavor must be %s or %s (or empty for %s), got %q", FlavorVanilla, FlavorJGRPP, FlavorVanilla, p.Flavor)
+	}
 	if !slices.Contains([]string{GameTypeLocal, GameTypePublic, GameTypeInviteOnly}, p.ServerGameType) {
 		fail("server game type must be local, public or invite-only, got %q", p.ServerGameType)
 	}
@@ -251,8 +283,15 @@ func (p *ServerConfigParams) ApplyDefaultsAndValidate() error {
 	checkRange("max clients", p.MaxClients, minClients, maxClients)
 	checkRange("max companies", p.MaxCompanies, minCompanies, maxCompanies)
 	checkRange("min active clients", p.MinActiveClients, 0, maxClients)
-	checkRange("map x", p.MapX, minMapBits, maxMapBits)
-	checkRange("map y", p.MapY, minMapBits, maxMapBits)
+	mapBitsMax, riversMax := maxMapBits, maxAmountOfRivers
+	if jgrpp {
+		mapBitsMax, riversMax = maxMapBitsJGRPP, maxAmountOfRiversJGRPP
+	}
+	checkRange("map x", p.MapX, minMapBits, mapBitsMax)
+	checkRange("map y", p.MapY, minMapBits, mapBitsMax)
+	if jgrpp && p.MapX+p.MapY > maxMapTilesBits {
+		fail("map x + map y must be at most %d (a map of 2^%d tiles), got %d + %d", maxMapTilesBits, maxMapTilesBits, p.MapX, p.MapY)
+	}
 	checkRange("starting year", p.StartingYear, minYear, maxYear)
 	checkOptRange := func(name string, v *int, lo, hi int) {
 		if v != nil {
@@ -263,7 +302,7 @@ func (p *ServerConfigParams) ApplyDefaultsAndValidate() error {
 	checkOptRange("custom terrain height", p.CustomTerrainType, minCustomTerrainHeight, maxCustomTerrainHeight)
 	checkOptRange("variety distribution", p.Variety, 0, maxVariety)
 	checkOptRange("smoothness", p.Smoothness, 0, maxSmoothness)
-	checkOptRange("amount of rivers", p.AmountOfRivers, 0, maxAmountOfRivers)
+	checkOptRange("amount of rivers", p.AmountOfRivers, 0, riversMax)
 	checkOptRange("number of towns", p.NumberTowns, 0, maxNumberTowns)
 	checkOptRange("custom town number", p.CustomTownNumber, minCustomTownNumber, maxCustomTownNumber)
 	checkOptRange("industry density", p.IndustryDensity, 0, maxIndustryDensity)
@@ -335,6 +374,10 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidParams, err)
 	}
 	itoa := strconv.Itoa
+	version := iniVersion
+	if params.Flavor == FlavorJGRPP {
+		version = iniVersionJGRPP
+	}
 
 	optInt := func(v *int, def int) int {
 		if v != nil {
@@ -380,7 +423,7 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 	if params.CustomSeaLevel != nil {
 		mainEntries = append(mainEntries, entry{"game_creation", "custom_sea_level", itoa(*params.CustomSeaLevel)})
 	}
-	mainEntries = append(mainEntries, entry{"version", "ini_version", iniVersion})
+	mainEntries = append(mainEntries, entry{"version", "ini_version", version})
 
 	mainCfg, err := build(mainEntries)
 	if err != nil {
@@ -390,7 +433,7 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 	private, err := build([]entry{
 		{"network", "client_name", serverClientName},
 		{"network", "server_name", Quote(params.ServerName)},
-		{"version", "ini_version", iniVersion},
+		{"version", "ini_version", version},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build %s: %w", PrivateConfigName, err)
@@ -403,7 +446,7 @@ func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {
 		{"network", "server_password", Quote(params.ServerPassword)},
 		{"network", "rcon_password", Quote(params.RconPassword)},
 		{"network", "admin_password", Quote(params.AdminPassword)},
-		{"version", "ini_version", iniVersion},
+		{"version", "ini_version", version},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build %s: %w", SecretsConfigName, err)

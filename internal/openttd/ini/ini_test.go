@@ -621,3 +621,42 @@ client_name = Server
 		t.Error("nil file accepted")
 	}
 }
+
+func TestListSections(t *testing.T) {
+	// A line with a space and no '=' is a plain list entry in a list section but
+	// a key with a value elsewhere. settings_authorized_keys is JGRPP's list of
+	// keys allowed to change settings through the admin port.
+	for _, section := range []string{
+		"admin_authorized_keys", "bans", "newgrf", "newgrf-static", "rcon_authorized_keys",
+		"server_authorized_keys", "server_bind_addresses", "servers", "settings_authorized_keys",
+	} {
+		f := mustParse(t, "["+section+"]\nentry with space\nplain\n")
+		if got := f.RawLines(section); !slices.Equal(got, []string{"entry with space", "plain"}) {
+			t.Errorf("[%s] raw lines = %q", section, got)
+		}
+		if _, ok := f.Get(section, "entry"); ok {
+			t.Errorf("[%s]: \"entry with space\" was read as a key", section)
+		}
+	}
+	f := mustParse(t, "[other]\nentry with space\n")
+	wantValue(t, f, "other", "entry", "with space")
+
+	// A section of keys survives an edit of the rest of the file untouched.
+	text := "[settings_authorized_keys]\nSOMEKEY-1\nSOMEKEY-2\n\n[network]\nclient_name = x\n"
+	f = mustParse(t, text)
+	mustSet(t, f, "network", "client_name", "y")
+	if got := f.RawLines("settings_authorized_keys"); !slices.Equal(got, []string{"SOMEKEY-1", "SOMEKEY-2"}) {
+		t.Errorf("settings_authorized_keys = %q", got)
+	}
+}
+
+func TestSecretKeys(t *testing.T) {
+	want := []string{
+		"server_password", "rcon_password", "admin_password", "client_secret_key", "server_invite_code_secret",
+		// JGRPP.
+		"settings_password", "default_company_pass", "company_password_storage_token", "company_password_storage_secret",
+	}
+	if !slices.Equal(secretKeys, want) {
+		t.Errorf("secretKeys = %q, want %q", secretKeys, want)
+	}
+}

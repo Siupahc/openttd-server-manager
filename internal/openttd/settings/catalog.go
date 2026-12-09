@@ -34,10 +34,10 @@ var categories = []CategoryInfo{
 }
 
 // catalog lists every editable non-client OpenTTD 15.3 setting in display
-// order. Settings owned by the manager (ports, admin password and admin port
-// flags), client-only UI/audio/video/per-company settings and settings OpenTTD
-// does not load from config files (NotInConfig) are excluded.
-// It is never modified; see clone.
+// order (FlavorVanilla). Settings owned by the manager (ports, admin password
+// and admin port flags), client-only UI/audio/video/per-company settings and
+// settings OpenTTD does not load from config files (NotInConfig) are excluded.
+// It is never modified; see clone. catalogJGRPP is derived from it.
 var catalog = slices.Concat(
 	catalogCore,
 	catalogPathfinding,
@@ -505,6 +505,33 @@ func (d SettingDef) allowZero() SettingDef {
 	return d
 }
 
+// jgrppOnly marks d as a setting JGRPP added.
+func (d SettingDef) jgrppOnly() SettingDef {
+	d.JGRPPOnly = true
+	return d
+}
+
+// inSections makes d live in all of the given sections of its file, the first
+// one that has the key being the one read.
+func (d SettingDef) inSections(sections ...string) SettingDef {
+	d.iniSections = sections
+	return d
+}
+
+// literalValues makes d an enum whose values are free text for OpenTTD.
+func (d SettingDef) literalValues() SettingDef {
+	d.literal = true
+	return d
+}
+
+// sections returns the sections of d's file that hold the setting, by priority.
+func (d SettingDef) sections() []string {
+	if len(d.iniSections) > 0 {
+		return d.iniSections
+	}
+	return []string{d.Section}
+}
+
 // options builds enum options from value, label pairs.
 func options(pairs ...string) []EnumOption {
 	opts := make([]EnumOption, 0, len(pairs)/2)
@@ -543,28 +570,72 @@ func (d SettingDef) clone() SettingDef {
 	}
 	d.Min, d.Max, d.Step = copyInt(d.Min), copyInt(d.Max), copyInt(d.Step)
 	d.Options = slices.Clone(d.Options)
+	d.iniSections = slices.Clone(d.iniSections)
 	return d
 }
 
-// Categories returns the setting categories in display order.
-func Categories() []CategoryInfo {
-	return slices.Clone(categories)
+// flavorOrVanilla maps the empty flavor to FlavorVanilla.
+func flavorOrVanilla(flavor Flavor) Flavor {
+	if flavor == "" {
+		return FlavorVanilla
+	}
+	return flavor
 }
 
-// Catalog returns every editable setting in display order. The result is a copy.
-func Catalog() []SettingDef {
-	defs := make([]SettingDef, len(catalog))
-	for i, d := range catalog {
+// catalogOf returns the settings of flavor, which is not to be modified, and
+// whether the flavor exists.
+func catalogOf(flavor Flavor) ([]SettingDef, bool) {
+	switch flavorOrVanilla(flavor) {
+	case FlavorVanilla:
+		return catalog, true
+	case FlavorJGRPP:
+		return catalogJGRPP, true
+	}
+	return nil, false
+}
+
+// CategoriesFor returns the setting categories of flavor in display order, or
+// nil for an unknown flavor. The empty flavor is FlavorVanilla.
+func CategoriesFor(flavor Flavor) []CategoryInfo {
+	switch flavorOrVanilla(flavor) {
+	case FlavorVanilla:
+		return slices.Clone(categories)
+	case FlavorJGRPP:
+		return slices.Clone(categoriesJGRPP)
+	}
+	return nil
+}
+
+// CatalogFor returns every editable setting of flavor in display order, or nil
+// for an unknown flavor. The result is a copy.
+func CatalogFor(flavor Flavor) []SettingDef {
+	source, ok := catalogOf(flavor)
+	if !ok {
+		return nil
+	}
+	defs := make([]SettingDef, len(source))
+	for i, d := range source {
 		defs[i] = d.clone()
 	}
 	return defs
 }
 
-// Lookup returns the setting with the given "<section>.<key>" ID.
-func Lookup(id string) (SettingDef, bool) {
-	i := slices.IndexFunc(catalog, func(d SettingDef) bool { return d.ID == id })
+// LookupFor returns the setting of flavor with the given "<section>.<key>" ID.
+func LookupFor(flavor Flavor, id string) (SettingDef, bool) {
+	source, _ := catalogOf(flavor)
+	i := slices.IndexFunc(source, func(d SettingDef) bool { return d.ID == id })
 	if i < 0 {
 		return SettingDef{}, false
 	}
-	return catalog[i].clone(), true
+	return source[i].clone(), true
 }
+
+// Categories returns the setting categories of FlavorVanilla in display order.
+func Categories() []CategoryInfo { return CategoriesFor(FlavorVanilla) }
+
+// Catalog returns every editable FlavorVanilla setting in display order. The
+// result is a copy.
+func Catalog() []SettingDef { return CatalogFor(FlavorVanilla) }
+
+// Lookup returns the FlavorVanilla setting with the given "<section>.<key>" ID.
+func Lookup(id string) (SettingDef, bool) { return LookupFor(FlavorVanilla, id) }
