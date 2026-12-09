@@ -2,17 +2,19 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Plus from '@lucide/svelte/icons/plus';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import Alert from '../components/Alert.svelte';
   import Card from '../components/Card.svelte';
   import FormField from '../components/FormField.svelte';
   import NewGameSettingsCard from '../components/NewGameSettingsCard.svelte';
+  import VersionOptions from '../components/VersionOptions.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
   import {
     ApiError,
     createServer,
     getSettingsCatalog,
+    type Flavor,
     type Landscape,
     type ServerGameType,
     type SettingCategory,
@@ -25,12 +27,15 @@
   import { validateSetting, type DraftValue } from '../lib/settings-meta';
   import { link, router, serverHref } from '../lib/router.svelte';
   import {
+    amountOfRiversFor,
     AUTOSAVE_OPTIONS,
+    formatTileCount,
     GAME_TYPES,
     INDUSTRY_DENSITY_OPTIONS,
+    JGRPP_MAX_MAP_TILES_BITS,
     LANDSCAPES,
-    MAP_SIZES,
-    RIVER_OPTIONS,
+    LARGE_MAP_WARNING_BITS,
+    mapSizesFor,
     SEA_LEVEL_OPTIONS,
     SMOOTHNESS_OPTIONS,
     TERRAIN_TYPES,
@@ -43,7 +48,13 @@
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
   import { toasts } from '../lib/toasts.svelte';
-  import { defaultVersionLabel, versionsResource } from '../lib/versions.svelte';
+  import {
+    defaultVersionLabel,
+    flavorLabel,
+    flavorOf,
+    formatVersionLabel,
+    versionsResource,
+  } from '../lib/versions.svelte';
 
   type Field =
     | 'name'
@@ -55,6 +66,7 @@
     | 'maxCompanies'
     | 'minActiveClients'
     | 'startingYear'
+    | 'mapY'
     | 'customTerrainType'
     | 'customTownNumber'
     | 'customIndustryNumber'
@@ -112,6 +124,17 @@
   const versionGone = $derived(
     openttdVersion !== '' && !installed.some((entry) => entry.version === openttdVersion),
   );
+  /** The build the server will run: the selected version's, else the default's. */
+  const selectedFlavor = $derived<Flavor>(
+    openttdVersion !== ''
+      ? flavorOf(openttdVersion)
+      : (versions.data?.defaultFlavor ?? 'vanilla'),
+  );
+  const jgrpp = $derived(selectedFlavor === 'jgrpp');
+  const mapSizes = $derived(mapSizesFor(selectedFlavor));
+  const mapBits = $derived(mapX + mapY);
+  const mapTooLarge = $derived(jgrpp && mapBits > JGRPP_MAX_MAP_TILES_BITS);
+  const mapIsHeavy = $derived(jgrpp && !mapTooLarge && mapBits > LARGE_MAP_WARNING_BITS);
 
   let submitting = $state(false);
   let submitted = $state(false);
@@ -143,38 +166,76 @@
   let catalogDefs = $state.raw<SettingDef[]>([]);
   let catalogLoading = $state(false);
   let catalogError = $state<string | null>(null);
+  /** The build the loaded catalog describes. */
+  let catalogFlavor = $state<Flavor | null>(null);
   const extraSettings = new SvelteMap<string, DraftValue>();
   let lockedRulesCard = $state<NewGameSettingsCard>();
 
   const lockedGameDefs = $derived(
     catalogDefs.filter((def) => def.applyMode === 'new_game_only' && !DEDICATED_NEW_GAME_IDS.has(def.id)),
   );
+  /** Edits made for the previous build must not be sent before the new catalog is known. */
+  const catalogStale = $derived(catalogFlavor !== selectedFlavor && catalogError === null);
 
   const invalidExtraSetting = $derived.by((): SettingDef | undefined => {
     for (const def of lockedGameDefs) {
       const draft = extraSettings.get(def.id);
-      if (draft !== undefined && validateSetting(def, draft) !== undefined) return def;
+      if (draft !== undefined && validateSetting(def, draft, { flavor: catalogFlavor ?? undefined }) !== undefined) {
+        return def;
+      }
     }
     return undefined;
   });
 
-  async function loadCatalog(): Promise<void> {
+  /** Only the latest request may update the form: answers can arrive out of order. */
+  let catalogRequest = 0;
+
+  async function loadCatalog(flavor: Flavor): Promise<void> {
+    const request = ++catalogRequest;
     catalogLoading = true;
     catalogError = null;
     try {
-      const response = await getSettingsCatalog();
+      const response = await getSettingsCatalog(flavor);
+      if (request !== catalogRequest) return;
+      // Keep only the edits that still mean something for this build.
+      const defs = new Map(response.catalog.map((def) => [def.id, def]));
+      for (const [id, draft] of [...extraSettings]) {
+        const def = defs.get(id);
+        if (def?.applyMode !== 'new_game_only' || validateSetting(def, draft, { flavor }) !== undefined) {
+          extraSettings.delete(id);
+        }
+      }
       catalogCategories = response.categories;
       catalogDefs = response.catalog;
+      catalogFlavor = flavor;
     } catch (error) {
+      if (request !== catalogRequest) return;
+      catalogCategories = [];
+      catalogDefs = [];
       if (!isUnauthorized(error)) catalogError = errorMessage(error);
     } finally {
-      catalogLoading = false;
+      if (request === catalogRequest) catalogLoading = false;
     }
   }
 
+  // The rules on offer depend on the build: load them again when it changes.
+  $effect(() => {
+    const flavor = selectedFlavor;
+    untrack(() => void loadCatalog(flavor));
+  });
+
+  // Vanilla has smaller maps and fewer river densities than JGRPP.
+  $effect(() => {
+    if (selectedFlavor === 'jgrpp') return;
+    untrack(() => {
+      mapX = Math.min(mapX, 12);
+      mapY = Math.min(mapY, 12);
+      amountOfRivers = Math.min(amountOfRivers, 3);
+    });
+  });
+
   onMount(() => {
     system.load();
-    void loadCatalog();
     return versions.start();
   });
 
@@ -226,6 +287,9 @@
       customTownNumber: numberTowns === 4 ? checkInteger(customTownNumber, 1, 5_000) : undefined,
       customIndustryNumber: industryDensity === 6 ? checkInteger(customIndustryNumber, 1, 64_000) : undefined,
       customSeaLevel: seaLevel === 4 ? checkInteger(customSeaLevel, 1, 90) : undefined,
+      mapY: mapTooLarge
+        ? `Width and height together are limited to 2^${JGRPP_MAX_MAP_TILES_BITS} tiles (256M): pick a smaller height or width.`
+        : undefined,
       openttdVersion: versionGone ? 'This version is not installed any more.' : undefined,
     };
     return Object.fromEntries(Object.entries(all).filter(([, message]) => message !== undefined));
@@ -375,15 +439,23 @@
               : undefined}
           error={errors.openttdVersion}
         >
-          <select {...control('openttdVersion')} class="input" bind:value={openttdVersion}>
-            <option value="">{defaultVersionLabel(versions.data)}</option>
-            {#each installed as entry (entry.version)}
-              <option value={entry.version}>{entry.version}</option>
-            {/each}
-            {#if versionGone}
-              <option value={openttdVersion}>{openttdVersion} (not installed)</option>
-            {/if}
-          </select>
+          <div class="flex items-center gap-2">
+            <select {...control('openttdVersion')} class="input min-w-0 flex-1" bind:value={openttdVersion}>
+              <VersionOptions
+                {installed}
+                defaultLabel={defaultVersionLabel(versions.data)}
+                unlisted={versionGone
+                  ? { value: openttdVersion, label: `${formatVersionLabel(openttdVersion)} (not installed)` }
+                  : null}
+              />
+            </select>
+            <span
+              class="badge shrink-0 {jgrpp ? '!tone-special' : ''}"
+              title={jgrpp ? "JGR's Patch Pack: bigger maps and more settings" : 'Vanilla OpenTTD'}
+            >
+              {flavorLabel(selectedFlavor)}
+            </span>
+          </div>
         </FormField>
         <a href="/system" use:link class="text-xs text-accent-fg underline underline-offset-2">
           Install more versions
@@ -464,8 +536,8 @@
       </FormField>
 
       <FormField id="mapX" label="Map width" hint="Tiles.">
-        <select id="mapX" class="input" bind:value={mapX}>
-          {#each MAP_SIZES as option (option.value)}
+        <select id="mapX" class="input" aria-invalid={mapTooLarge} bind:value={mapX}>
+          {#each mapSizes as option (option.value)}
             <option value={option.value}>{option.label}</option>
           {/each}
         </select>
@@ -474,14 +546,25 @@
       <FormField
         id="mapY"
         label="Map height"
-        hint={mapX + mapY >= 22 ? 'Very large maps need a lot of memory and CPU.' : 'Tiles.'}
+        error={errors.mapY}
+        hint={!jgrpp && mapBits >= 22 ? 'Very large maps need a lot of memory and CPU.' : 'Tiles.'}
       >
-        <select id="mapY" class="input" bind:value={mapY}>
-          {#each MAP_SIZES as option (option.value)}
+        <select id="mapY" class="input" aria-invalid={mapTooLarge} aria-describedby="mapY-help" bind:value={mapY}>
+          {#each mapSizes as option (option.value)}
             <option value={option.value}>{option.label}</option>
           {/each}
         </select>
       </FormField>
+
+      {#if mapIsHeavy}
+        <div class="sm:col-span-2">
+          <Alert tone="warn" title="Large map: {formatTileCount(mapBits)}">
+            {(2 ** mapX).toLocaleString('en-US')}×{(2 ** mapY).toLocaleString('en-US')} tiles needs a lot of RAM
+            (up to 3 GiB or more at 256M tiles) and makes generating and saving the map much slower.
+            Consider the <code class="font-mono">zstd</code> savegame compression under Autosave settings.
+          </Alert>
+        </div>
+      {/if}
 
       <FormField id="terrainType" label="Terrain type">
         <select id="terrainType" class="input" bind:value={terrainType}>
@@ -590,7 +673,7 @@
 
       <FormField id="amountOfRivers" label="Rivers">
         <select id="amountOfRivers" class="input" bind:value={amountOfRivers}>
-          {#each RIVER_OPTIONS as option (option.value)}
+          {#each amountOfRiversFor(selectedFlavor) as option (option.value)}
             <option value={option.value}>{option.label}</option>
           {/each}
         </select>
@@ -679,7 +762,8 @@
     loading={catalogLoading}
     loadError={catalogError}
     disabled={submitting}
-    onretry={() => void loadCatalog()}
+    flavor={selectedFlavor}
+    onretry={() => void loadCatalog(selectedFlavor)}
   />
 
   <Card title="Lifecycle">
@@ -720,7 +804,7 @@
 
   <div class="flex flex-wrap justify-end gap-2">
     <a href="/" use:link class="btn btn-secondary">Cancel</a>
-    <button type="submit" class="btn btn-primary" disabled={submitting}>
+    <button type="submit" class="btn btn-primary" disabled={submitting || catalogStale}>
       {#if submitting}
         <LoaderCircle class="size-4 animate-spin" />
         Creating…

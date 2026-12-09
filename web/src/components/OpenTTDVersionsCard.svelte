@@ -5,21 +5,30 @@
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { onMount } from 'svelte';
-  import { deleteVersion, type ReleaseChannel, type ServerRef } from '../lib/api';
+  import { deleteVersion, type Flavor, type ReleaseChannel, type ServerRef } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes, formatDateTime } from '../lib/format';
   import { link, serverHref } from '../lib/router.svelte';
   import { isActive } from '../lib/server-meta';
   import { servers } from '../lib/servers.svelte';
   import { toasts } from '../lib/toasts.svelte';
-  import { compareVersions, installations, versionsResource } from '../lib/versions.svelte';
+  import {
+    channelOf,
+    compareVersions,
+    flavorLabel,
+    formatVersionLabel,
+    installations,
+    versionsResource,
+  } from '../lib/versions.svelte';
   import Alert from './Alert.svelte';
   import Card from './Card.svelte';
   import ConfirmModal from './ConfirmModal.svelte';
+  import PillGroup from './PillGroup.svelte';
   import Switch from './Switch.svelte';
 
   interface Row {
     version: string;
+    flavor: Flavor;
     channel: ReleaseChannel;
     installed: boolean;
     installing: boolean;
@@ -37,12 +46,27 @@
     return refresh;
   });
 
+  /** `null` follows the flavor of the default binary. */
+  let chosen = $state<Flavor | null>(null);
   let showTesting = $state(false);
   let deleting = $state<string | null>(null);
   let force = $state(false);
   let busy = $state(false);
 
   const data = $derived(catalog.data);
+  const flavor = $derived<Flavor>(chosen ?? data?.defaultFlavor ?? 'vanilla');
+  const jgrpp = $derived(flavor === 'jgrpp');
+  const flavorOptions = $derived(
+    (['vanilla', 'jgrpp'] as const).map((value) => ({
+      value,
+      label: value === 'jgrpp' ? 'JGRPP' : 'Vanilla OpenTTD',
+      count: (data?.installed ?? []).filter((entry) => entry.flavor === value).length,
+    })),
+  );
+  const latestStable = $derived(jgrpp ? (data?.latestJgrppStable ?? '') : (data?.latestStable ?? ''));
+  const latestTesting = $derived(jgrpp ? (data?.latestJgrppTesting ?? '') : (data?.latestTesting ?? ''));
+  const fetchError = $derived(jgrpp ? data?.jgrppFetchError : data?.fetchError);
+  const checkedAt = $derived(jgrpp ? data?.jgrppCheckedAt : data?.checkedAt);
 
   /** The available releases, plus installed ones the release server does not list. */
   const rows = $derived.by((): Row[] => {
@@ -59,7 +83,8 @@
       const known = merged.get(local.version);
       merged.set(local.version, {
         version: local.version,
-        channel: known?.channel ?? (local.version.includes('-') ? 'testing' : 'stable'),
+        flavor: local.flavor,
+        channel: known?.channel ?? channelOf(local.version),
         installed: true,
         installing: false,
         sizeBytes: local.sizeBytes,
@@ -72,15 +97,20 @@
 
   // Installed releases stay listed, so that they can always be removed.
   const visible = $derived(
-    rows.filter((row) => showTesting || row.channel === 'stable' || row.installed || row.installing),
+    rows.filter(
+      (row) =>
+        row.flavor === flavor &&
+        (showTesting || row.channel === 'stable' || row.installed || row.installing),
+    ),
   );
 
-  /** The latest stable release, if it is newer than everything at hand. */
+  /** The latest stable release of this flavor, if it is newer than every one of it at hand. */
   const upgrade = $derived.by((): string | null => {
-    if (!data?.latestStable) return null;
-    const present = [data.defaultVersion, ...data.installed.map((entry) => entry.version)];
-    return present.every((version) => !version || compareVersions(data.latestStable, version) > 0)
-      ? data.latestStable
+    if (!data || !latestStable) return null;
+    const present = data.installed.filter((entry) => entry.flavor === flavor).map((entry) => entry.version);
+    if (data.defaultFlavor === flavor) present.push(data.defaultVersion);
+    return present.every((version) => !version || compareVersions(latestStable, version) > 0)
+      ? latestStable
       : null;
   });
   const upgrading = $derived(
@@ -120,11 +150,11 @@
     busy = true;
     try {
       await deleteVersion(version, users.length > 0 && force);
-      toasts.success(`OpenTTD ${version} deleted`);
+      toasts.success(`${formatVersionLabel(version)} deleted`);
       catalog.changed();
     } catch (error) {
       if (!isUnauthorized(error)) {
-        toasts.error(`Could not delete OpenTTD ${version}`, errorMessage(error));
+        toasts.error(`Could not delete ${formatVersionLabel(version)}`, errorMessage(error));
       }
       // The usage may have changed since the catalog was loaded.
       void catalog.load();
@@ -135,7 +165,7 @@
   }
 </script>
 
-<Card title="OpenTTD Versions" description="Install other releases and pin servers to them">
+<Card title="OpenTTD Versions" description="Install other releases, vanilla or JGRPP, and pin servers to them">
   {#snippet actions()}
     <button type="button" class="btn btn-secondary" disabled={catalog.loading} onclick={refresh}>
       <RefreshCw class="size-4 {catalog.loading ? 'animate-spin' : ''}" />
@@ -165,10 +195,25 @@
     </p>
   {:else}
     <div class="space-y-3 border-b border-line p-4 sm:px-5">
+      <PillGroup
+        label="OpenTTD flavor"
+        variant="segmented"
+        options={flavorOptions}
+        value={flavor}
+        onselect={(next) => (chosen = next)}
+      />
+
       <dl class="grid gap-3 sm:grid-cols-3">
-        {#each [['Default (bundled)', data.defaultVersion], ['Latest stable', data.latestStable], ['Latest testing', data.latestTesting]] as [label, value] (label)}
+        {#each [['Default (bundled)', data.defaultVersion], ['Latest stable', latestStable], ['Latest testing', latestTesting]] as [label, value] (label)}
           <div class="min-w-0 rounded-lg border border-line bg-canvas/60 px-3 py-2">
-            <dt class="label text-subtle">{label}</dt>
+            <dt class="label flex items-center gap-1.5 text-subtle">
+              {label}
+              {#if label === 'Default (bundled)'}
+                <span class="badge !px-1.5 !py-0 text-[0.65rem] {data.defaultFlavor === 'jgrpp' ? '!tone-special' : ''}">
+                  {flavorLabel(data.defaultFlavor)}
+                </span>
+              {/if}
+            </dt>
             <dd class="mt-1 truncate font-mono text-sm text-fg-strong">{value || '—'}</dd>
           </div>
         {/each}
@@ -176,7 +221,8 @@
 
       {#if !data.supportedPlatform}
         <Alert tone="warn" title="Downloads are not supported on this platform">
-          Official releases cannot be installed on <code class="font-mono">{data.platform || 'this system'}</code>.
+          Automatic downloads, of both Vanilla OpenTTD and JGRPP, need <code class="font-mono">linux/amd64</code>;
+          releases cannot be installed on <code class="font-mono">{data.platform || 'this system'}</code>.
           Servers run the default binary.
         </Alert>
       {:else if upgrade}
@@ -184,7 +230,7 @@
           <p class="flex min-w-0 flex-1 basis-60 items-start gap-2">
             <Sparkles class="mt-0.5 size-4 shrink-0 text-accent-fg" />
             <span>
-              OpenTTD <strong class="font-mono">{upgrade}</strong> is available. Once installed, pick it
+              <strong class="font-mono">{formatVersionLabel(upgrade, flavor)}</strong> is available. Once installed, pick it
               in a server's settings.
             </span>
           </p>
@@ -200,8 +246,10 @@
         </div>
       {/if}
 
-      {#if data.fetchError}
-        <Alert tone="warn" title="Could not reach the release server">{data.fetchError}</Alert>
+      {#if fetchError}
+        <Alert tone="warn" title={jgrpp ? 'Could not reach the JGRPP releases on GitHub' : 'Could not reach the release server'}>
+          {fetchError}
+        </Alert>
       {/if}
 
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -211,13 +259,15 @@
         </div>
         <p class="text-xs text-subtle">
           Platform <span class="font-mono">{data.platform}</span>
-          {#if data.checkedAt}· checked {formatDateTime(data.checkedAt)}{/if}
+          {#if checkedAt}· checked {formatDateTime(checkedAt)}{/if}
         </p>
       </div>
     </div>
 
     {#if visible.length === 0}
-      <p class="px-4 py-10 text-center text-sm text-subtle">No release to show.</p>
+      <p class="px-4 py-10 text-center text-sm text-subtle">
+        No {jgrpp ? 'JGRPP' : 'Vanilla OpenTTD'} release to show.
+      </p>
     {:else}
       <ul class="max-h-112 divide-y divide-line/70 overflow-y-auto">
         {#each visible as row (row.version)}
@@ -228,7 +278,7 @@
                 {#if row.channel === 'testing'}
                   <span class="badge !tone-warn">Testing</span>
                 {/if}
-                {#if row.version === data.latestStable}
+                {#if row.version === latestStable}
                   <span class="badge !tone-info">Latest stable</span>
                 {/if}
                 {#if row.installed}
@@ -256,7 +306,7 @@
               <button
                 type="button"
                 class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
-                aria-label="Delete OpenTTD {row.version}"
+                aria-label="Delete {formatVersionLabel(row.version, row.flavor)}"
                 title="Delete"
                 disabled={busy}
                 onclick={() => askDelete(row.version)}
@@ -267,7 +317,7 @@
               <button
                 type="button"
                 class="btn btn-secondary !px-2.5 !py-1 text-xs"
-                aria-label="Install OpenTTD {row.version}"
+                aria-label="Install {formatVersionLabel(row.version, row.flavor)}"
                 disabled={row.installing || !data.supportedPlatform}
                 onclick={() => install(row.version)}
               >
@@ -289,7 +339,7 @@
 
 {#if deleting !== null}
   <ConfirmModal
-    title="Delete OpenTTD {deleting}?"
+    title="Delete {formatVersionLabel(deleting)}?"
     confirmLabel="Delete version"
     {busy}
     confirmDisabled={activeUsers.length > 0 || (users.length > 0 && !force)}

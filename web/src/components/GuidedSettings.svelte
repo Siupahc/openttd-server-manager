@@ -32,10 +32,14 @@
   let query = $state('');
   let category = $state(ALL);
   let modifiedOnly = $state(false);
+  let jgrppOnly = $state(false);
   let behaviorDirty = $state(false);
 
   const dirtyCount = $derived(session.dirty.length);
   const onlyModified = $derived(modifiedOnly && dirtyCount > 0);
+  const isJgrpp = $derived(session.data?.flavor === 'jgrpp');
+  const jgrppCount = $derived((session.data?.catalog ?? []).filter((def) => def.jgrppOnly).length);
+  const onlyJgrpp = $derived(jgrppOnly && isJgrpp);
   const needle = $derived(query.trim().toLowerCase());
   const pending = $derived(new Set(server.runtime.pendingRestart));
   const active = $derived(isActive(server.runtime.state));
@@ -45,6 +49,7 @@
     (session.data?.catalog ?? []).filter(
       (def) =>
         (!onlyModified || session.drafts.has(def.id)) &&
+        (!onlyJgrpp || def.jgrppOnly === true) &&
         (!needle ||
           [def.label, def.description, def.id].some((field) => field.toLowerCase().includes(needle))),
     ),
@@ -81,6 +86,15 @@
   });
 
   onMount(() => session.start());
+
+  // Pinning another version can switch the build, which has its own catalog.
+  $effect(() => session.syncFlavor(server.flavor));
+
+  // A category of the previous build, such as "Time & Clocks", may be gone.
+  $effect(() => {
+    const known = session.data?.categories;
+    if (known && category !== ALL && !known.some(({ id }) => id === category)) category = ALL;
+  });
 
   $effect(() => ondirty(dirtyCount > 0 || behaviorDirty));
 
@@ -168,6 +182,12 @@
             Modified only ({dirtyCount})
           </label>
         {/if}
+        {#if isJgrpp}
+          <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
+            <input type="checkbox" class="checkbox" bind:checked={jgrppOnly} />
+            JGRPP only ({jgrppCount})
+          </label>
+        {/if}
       </div>
       <PillGroup label="Setting category" options={pills} value={category} onselect={(next) => (category = next)} />
     </div>
@@ -191,6 +211,7 @@
               query = '';
               category = ALL;
               modifiedOnly = false;
+              jgrppOnly = false;
             }}
           >
             <X class="size-4" />

@@ -1,6 +1,13 @@
 /** The catalog of OpenTTD releases and the installations in progress. */
 import { SvelteSet } from 'svelte/reactivity';
-import { getVersions, installVersion, type VersionCatalog } from './api';
+import {
+  getVersions,
+  installVersion,
+  type Flavor,
+  type ReleaseChannel,
+  type ServerView,
+  type VersionCatalog,
+} from './api';
 import { errorMessage, isUnauthorized } from './errors';
 import { formatBytes } from './format';
 import { LiveResource } from './live.svelte';
@@ -24,8 +31,51 @@ export function versionsResource(takeRefresh?: () => boolean): LiveResource<Vers
   });
 }
 
+const JGRPP_PREFIX = 'jgrpp-';
+/** What a JGRPP version starts with: its tag, or the name a running game reports. */
+const JGRPP_NAME = /^jgrpp[-\s]/i;
+
+/** The build a version belongs to: JGRPP releases are tagged `jgrpp-x.y.z`. */
+export function flavorOf(version: string): Flavor {
+  return JGRPP_NAME.test(version.trim().replace(/^OpenTTD\s+/i, '')) ? 'jgrpp' : 'vanilla';
+}
+
+/** The release number alone: `jgrpp-0.74.0` and `OpenTTD 15.3` become `0.74.0` and `15.3`. */
+export function stripFlavor(version: string): string {
+  const bare = version.trim().replace(/^OpenTTD\s+/i, '');
+  return JGRPP_NAME.test(bare) ? bare.slice(JGRPP_PREFIX.length).trim() : bare;
+}
+
+export function flavorLabel(flavor: Flavor): string {
+  return flavor === 'jgrpp' ? 'JGRPP' : 'Vanilla';
+}
+
+/** `JGRPP 0.74.0` or `OpenTTD 15.3`; the flavor defaults to the one the tag implies. */
+export function formatVersionLabel(version: string, flavor: Flavor = flavorOf(version)): string {
+  const bare = stripFlavor(version);
+  if (!bare) return flavor === 'jgrpp' ? 'JGRPP' : 'OpenTTD';
+  return `${flavor === 'jgrpp' ? 'JGRPP' : 'OpenTTD'} ${bare}`;
+}
+
+/** The build and release of a server: what runs now, else the pinned one, else the build alone. */
+export function serverVersionLabel(server: ServerView): string {
+  const { state, openttdVersion: reported } = server.runtime;
+  const running = state !== 'stopped' && state !== 'crashed';
+  const version = (running && reported) || server.openttdVersion;
+  return version ? formatVersionLabel(version, server.flavor) : formatVersionLabel('', server.flavor);
+}
+
+/** A pre-release (`15.0-RC1`, `jgrpp-0.66-rc1`) is on the testing channel. */
+export function channelOf(version: string): ReleaseChannel {
+  return stripFlavor(version).includes('-') ? 'testing' : 'stable';
+}
+
 export function defaultVersionLabel(catalog: VersionCatalog | null): string {
-  return catalog?.defaultVersion ? `Default (${catalog.defaultVersion})` : 'Default';
+  if (!catalog?.defaultVersion) return 'Default';
+  const flavor = catalog.defaultFlavor ?? flavorOf(catalog.defaultVersion);
+  return flavor === 'jgrpp'
+    ? `Default (${formatVersionLabel(catalog.defaultVersion, flavor)})`
+    : `Default (${stripFlavor(catalog.defaultVersion)})`;
 }
 
 const VERSION_PATTERN = /(\d+)\.(\d+)(?:\.(\d+))?(?:-(\S+))?/;
@@ -33,8 +83,8 @@ const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
 /** Orders releases, a pre-release such as `15.0-RC1` coming before `15.0`. */
 export function compareVersions(a: string, b: string): number {
-  const left = VERSION_PATTERN.exec(a);
-  const right = VERSION_PATTERN.exec(b);
+  const left = VERSION_PATTERN.exec(stripFlavor(a));
+  const right = VERSION_PATTERN.exec(stripFlavor(b));
   if (!left || !right) return collator.compare(a, b);
   for (let part = 1; part <= 3; part += 1) {
     const difference = Number(left[part] ?? 0) - Number(right[part] ?? 0);
@@ -64,10 +114,10 @@ class Installations {
     this.#pending.add(version);
     try {
       const installed = await installVersion(version);
-      toasts.success(`OpenTTD ${installed.version} installed`, formatBytes(installed.sizeBytes));
+      toasts.success(`${formatVersionLabel(installed.version, installed.flavor)} installed`, formatBytes(installed.sizeBytes));
     } catch (error) {
       if (!isUnauthorized(error)) {
-        toasts.error(`Could not install OpenTTD ${version}`, errorMessage(error));
+        toasts.error(`Could not install ${formatVersionLabel(version)}`, errorMessage(error));
       }
     } finally {
       this.#pending.delete(version);

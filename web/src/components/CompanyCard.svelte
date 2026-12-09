@@ -3,6 +3,7 @@
   import Eraser from '@lucide/svelte/icons/eraser';
   import Eye from '@lucide/svelte/icons/eye';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import Lock from '@lucide/svelte/icons/lock';
   import LogOut from '@lucide/svelte/icons/log-out';
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -26,9 +27,20 @@
     resetBlocker: string | null;
     onreset: () => void;
     onmessage: () => void;
+    /** JGRPP wallclock timekeeping: companies are founded in periods, not years. */
+    wallclock?: boolean;
   }
 
-  let { serverId, company, players, blocker, resetBlocker, onreset, onmessage }: Props = $props();
+  let {
+    serverId,
+    company,
+    players,
+    blocker,
+    resetBlocker,
+    onreset,
+    onmessage,
+    wallclock = false,
+  }: Props = $props();
 
   /** Client IDs being moved to the spectators. */
   let moving = $state<number[]>([]);
@@ -120,8 +132,16 @@
             Bankruptcy risk
           </span>
         {/if}
+        {#if company.protected}
+          <span class="badge !tone-warn" title="This company is protected by a password">
+            <Lock class="size-3" />
+            Password
+          </span>
+        {/if}
         {#if company.inauguratedYear}
-          <span class="badge">Since {company.inauguratedYear}</span>
+          <span class="badge" title={wallclock ? 'Founded in this wallclock period' : undefined}>
+            {wallclock ? `Period ${company.inauguratedYear}` : `Since ${company.inauguratedYear}`}
+          </span>
         {/if}
         <span class="badge {company.playerCount > 0 ? '!tone-ok' : ''}">
           <Users class="size-3" />

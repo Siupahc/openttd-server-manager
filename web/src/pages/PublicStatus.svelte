@@ -20,6 +20,7 @@
   import type { Tone } from '../lib/status';
   import { theme } from '../lib/theme.svelte';
   import { toasts } from '../lib/toasts.svelte';
+  import { formatVersionLabel } from '../lib/versions.svelte';
 
   interface Props {
     id: string;
@@ -86,7 +87,8 @@
   const address = $derived(
     status ? formatConnectAddress(status.publicHost, status.gamePort, window.location.hostname) : '',
   );
-  const version = $derived(status?.openttdVersion.replace(/^OpenTTD\s+/, '') ?? '');
+  const version = $derived(status ? formatVersionLabel(status.openttdVersion, status.flavor) : '');
+  const isJgrpp = $derived(status?.flavor === 'jgrpp');
   const offline = $derived(status !== null && status.state !== 'running');
 
   const stateView = $derived.by((): { label: string; tone: Tone; pulse: boolean } => {
@@ -207,8 +209,8 @@
               <Copy class="size-3 text-subtle" />
             {/if}
           </button>
-          {#if version}
-            <span class="badge font-mono">OpenTTD {version}</span>
+          {#if status.openttdVersion || isJgrpp}
+            <span class="badge font-mono {isJgrpp ? '!tone-special' : ''}">{version}</span>
           {/if}
           {#if status.hasServerPassword}
             <span class="badge !tone-warn" title="You need the password to join">
@@ -270,13 +272,23 @@
                       </h3>
                       <p class="truncate text-xs text-subtle">
                         {company.isAI ? 'Computer player' : company.managerName || `Company ${companyNumber(company.id)}`}
-                        {#if company.inauguratedYear} · since {company.inauguratedYear}{/if}
+                        {#if company.inauguratedYear}
+                          · {status.wallclock ? `period ${company.inauguratedYear}` : `since ${company.inauguratedYear}`}
+                        {/if}
                       </p>
                     </div>
                   </div>
-                  {#if company.isAI}
-                    <span class="badge !tone-special">AI</span>
-                  {/if}
+                  <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    {#if company.protected}
+                      <span class="badge !tone-warn" title="This company is protected by a password">
+                        <Lock class="size-3" />
+                        Password
+                      </span>
+                    {/if}
+                    {#if company.isAI}
+                      <span class="badge !tone-special">AI</span>
+                    {/if}
+                  </div>
                 </div>
 
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">

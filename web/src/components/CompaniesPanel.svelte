@@ -141,6 +141,7 @@
               confirming = company;
             }}
             onmessage={() => (messagingId = company.id)}
+            wallclock={server.config.wallclock === true}
           />
         {/each}
       </div>

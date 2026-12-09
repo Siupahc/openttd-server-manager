@@ -291,6 +291,9 @@ export interface VehicleCounts {
   ships: number;
 }
 
+/** Which OpenTTD build a version, a server or a savegame belongs to. */
+export type Flavor = 'vanilla' | 'jgrpp';
+
 export interface Company {
   /** Zero based (0..14). */
   id: number;
@@ -301,6 +304,8 @@ export interface Company {
   inauguratedYear: number;
   isAI: boolean;
   quartersOfBankruptcy: number;
+  /** JGRPP only: the company is protected by a password. */
+  protected?: boolean;
   /** Money amounts are in OpenTTD's base currency (GBP). */
   money: number;
   loan: number;
@@ -327,7 +332,7 @@ export interface ConfigSummary {
   maxClients: number;
   maxCompanies: number;
   minActiveClients: number;
-  /** log2 of the map width (6..12 for 64..4096). */
+  /** log2 of the map width (6..12 for 64..4096; up to 20 on JGRPP). */
   mapX: number;
   /** log2 of the map height. */
   mapY: number;
@@ -337,6 +342,8 @@ export interface ConfigSummary {
   autosave: string;
   hasServerPassword: boolean;
   hasRconPassword: boolean;
+  /** JGRPP only: the calendar counts wallclock minutes ("periods") instead of years. */
+  wallclock?: boolean;
 }
 
 export interface RuntimeState {
@@ -375,6 +382,8 @@ export interface ServerView {
   loadLatestAutosave: boolean;
   /** Pinned OpenTTD version; empty runs the default system binary. */
   openttdVersion: string;
+  /** The build this server runs: the pinned version's, else the default's. */
+  flavor: Flavor;
   /** Whether the read-only status page at `/status/<id>` needs no login. */
   publicStatus: boolean;
   /** Hostname or IP, without port, shown in invites; empty uses the panel's host. */
@@ -400,9 +409,9 @@ export interface CreateServerRequest {
   maxClients?: number;
   maxCompanies?: number;
   minActiveClients?: number;
-  /** log2, 6..12. */
+  /** log2, 6..12 (6..20 on JGRPP, where `mapX + mapY` is at most 28). */
   mapX?: number;
-  /** log2, 6..12. */
+  /** log2, 6..12 (6..20 on JGRPP). */
   mapY?: number;
   landscape?: Landscape;
   startingYear?: number;
@@ -569,6 +578,8 @@ export interface PublicCompany {
   colour: number;
   inauguratedYear: number;
   isAI: boolean;
+  /** JGRPP only: the company is protected by a password. */
+  protected?: boolean;
   companyValue: number;
   /** 0..1000. */
   performance: number;
@@ -588,6 +599,9 @@ export interface PublicServerStatus {
   paused: boolean;
   /** What the running game reports, else the pinned release; may be empty. */
   openttdVersion: string;
+  flavor: Flavor;
+  /** JGRPP only: companies are founded in wallclock periods rather than years. */
+  wallclock?: boolean;
   gameDate: string;
   mapWidth: number;
   mapHeight: number;
@@ -650,14 +664,18 @@ export interface SettingDef {
   maxBytes?: number;
   options?: SettingEnumOption[];
   sensitive?: boolean;
+  /** Only exists in JGRPP. */
+  jgrppOnly?: boolean;
 }
 
 export interface SettingsCatalogResponse {
+  flavor: Flavor;
   categories: SettingCategory[];
   catalog: SettingDef[];
 }
 
 export interface SettingsResponse {
+  flavor: Flavor;
   categories: SettingCategory[];
   catalog: SettingDef[];
   /** Current values, passwords excluded. */
@@ -681,8 +699,9 @@ export interface RawConfigResponse {
   content: string;
 }
 
-export function getSettingsCatalog(): Promise<SettingsCatalogResponse> {
-  return apiFetch<SettingsCatalogResponse>('/api/v1/settings/catalog');
+export function getSettingsCatalog(flavor?: Flavor): Promise<SettingsCatalogResponse> {
+  const query = flavor ? `?flavor=${encodeURIComponent(flavor)}` : '';
+  return apiFetch<SettingsCatalogResponse>(`/api/v1/settings/catalog${query}`);
 }
 
 export function getServerSettings(id: string): Promise<SettingsResponse> {
@@ -729,6 +748,8 @@ export interface SaveFile {
   sizeBytes: number;
   /** RFC 3339, UTC. */
   modifiedAt: string;
+  /** The build that wrote the savegame, when known. */
+  flavor?: Flavor;
 }
 
 /** Writing a large map can take a while. */
@@ -1174,6 +1195,7 @@ export function restoreBackup(id: string, name: string): Promise<RestoreResult> 
 
 export interface InstalledVersion {
   version: string;
+  flavor: Flavor;
   sizeBytes: number;
   installedAt: string;
 }
@@ -1182,6 +1204,7 @@ export type ReleaseChannel = 'stable' | 'testing';
 
 export interface ReleaseInfo {
   version: string;
+  flavor: Flavor;
   channel: ReleaseChannel;
   installed: boolean;
   installing: boolean;
@@ -1190,9 +1213,14 @@ export interface ReleaseInfo {
 }
 
 export interface VersionCatalog {
+  /** Vanilla OpenTTD. */
   latestStable: string;
   latestTesting: string;
+  /** JGR's Patch Pack. */
+  latestJgrppStable: string;
+  latestJgrppTesting: string;
   defaultVersion: string;
+  defaultFlavor: Flavor;
   supportedPlatform: boolean;
   platform: string;
   installed: InstalledVersion[];
@@ -1201,6 +1229,8 @@ export interface VersionCatalog {
   usedBy: Record<string, ServerRef[]>;
   checkedAt?: string;
   fetchError?: string;
+  jgrppCheckedAt?: string;
+  jgrppFetchError?: string;
 }
 
 /** The manager may have to reach the release server first. */

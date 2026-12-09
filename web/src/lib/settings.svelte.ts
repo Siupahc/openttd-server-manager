@@ -4,6 +4,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import {
   getServerSettings,
   patchServerSettings,
+  type Flavor,
   type PatchSettingsResult,
   type SettingDef,
   type SettingValue,
@@ -11,7 +12,7 @@ import {
 } from './api';
 import { errorMessage, isUnauthorized } from './errors';
 import { servers } from './servers.svelte';
-import { validateSetting, type DraftValue } from './settings-meta';
+import { validateSetting, type DraftValue, type ValidationContext } from './settings-meta';
 import { ws } from './ws.svelte';
 
 export interface LiveError {
@@ -33,7 +34,7 @@ function sameRecord(a: Record<string, unknown>, b: Record<string, unknown>): boo
 
 /** Whether two answers differ in anything the form displays. */
 function differs(a: SettingsResponse, b: SettingsResponse): boolean {
-  return !sameRecord(a.values, b.values) || !sameRecord(a.secretsSet, b.secretsSet);
+  return a.flavor !== b.flavor || !sameRecord(a.values, b.values) || !sameRecord(a.secretsSet, b.secretsSet);
 }
 
 export class SettingsSession {
@@ -58,6 +59,8 @@ export class SettingsSession {
   #generation = 0;
   /** A change was announced while saving. */
   #recheck = false;
+  /** The flavor a reload was last requested for, so that a mismatch is not chased forever. */
+  #flavorChecked: Flavor | null = null;
 
   constructor(serverId: string) {
     this.serverId = serverId;
@@ -81,6 +84,11 @@ export class SettingsSession {
 
   get saveError(): string | null {
     return this.#saveError;
+  }
+
+  /** The build the catalog describes: vanilla until the first answer. */
+  get flavor(): Flavor {
+    return this.#data?.flavor ?? 'vanilla';
   }
 
   get liveErrors(): readonly LiveError[] {
@@ -119,6 +127,18 @@ export class SettingsSession {
     });
   }
 
+  /**
+   * The server may now run another build, such as after another version was
+   * pinned. Reloads once when the catalog on screen is not the build's.
+   */
+  syncFlavor(flavor: Flavor): void {
+    untrack(() => {
+      if (!this.#data || this.#data.flavor === flavor || this.#flavorChecked === flavor) return;
+      this.#flavorChecked = flavor;
+      void this.refresh();
+    });
+  }
+
   async refresh(): Promise<void> {
     if (untrack(() => this.#saving)) {
       this.#recheck = true;
@@ -132,8 +152,10 @@ export class SettingsSession {
       this.#loadError = null;
       untrack(() => {
         const current = this.#data;
-        if (!current || this.drafts.size === 0 || !differs(current, next)) this.#adopt(next);
-        else this.#incoming = next;
+        // A new build brings a new catalog: there is nothing to hold back for.
+        const keepEdits = current !== null && current.flavor === next.flavor && this.drafts.size > 0;
+        if (keepEdits && differs(current, next)) this.#incoming = next;
+        else this.#adopt(next);
       });
     } catch (error) {
       if (generation !== this.#generation || isUnauthorized(error)) return;
@@ -167,7 +189,20 @@ export class SettingsSession {
 
   errorFor(def: SettingDef): string | undefined {
     const draft = this.drafts.get(def.id);
-    return draft === undefined ? undefined : validateSetting(def, draft);
+    return draft === undefined ? undefined : validateSetting(def, draft, this.#context());
+  }
+
+  /** What the cross-setting rules read: staged values first. */
+  #context(): ValidationContext {
+    return {
+      flavor: this.flavor,
+      lookup: (id) => {
+        const draft = this.drafts.get(id);
+        if (draft !== undefined) return draft;
+        const def = this.#data?.catalog.find((candidate) => candidate.id === id);
+        return def ? this.baseValue(def) : undefined;
+      },
+    };
   }
 
   set(def: SettingDef, value: DraftValue): void {
@@ -242,8 +277,11 @@ export class SettingsSession {
   #adopt(next: SettingsResponse): void {
     this.#data = next;
     this.#incoming = null;
+    this.#flavorChecked = null;
     // An edit that now matches the stored value is no edit any more.
     untrack(() => {
+      const known = new Set(next.catalog.map((def) => def.id));
+      for (const id of [...this.drafts.keys()]) if (!known.has(id)) this.drafts.delete(id);
       for (const def of next.catalog) {
         if (def.type !== 'password' && this.drafts.get(def.id) === this.baseValue(def)) {
           this.drafts.delete(def.id);

@@ -4,7 +4,14 @@
   import Undo2 from '@lucide/svelte/icons/undo-2';
   import type { SettingDef } from '../lib/api';
   import { utf8Length } from '../lib/format';
-  import { APPLY_MODES, describeValue } from '../lib/settings-meta';
+  import {
+    APPLY_MODES,
+    CALENDAR_LOCK_HINT,
+    describeValue,
+    ID_MINUTES_PER_YEAR,
+    ID_TIMEKEEPING,
+    rangeHint,
+  } from '../lib/settings-meta';
   import type { SettingsSession } from '../lib/settings.svelte';
   import PasswordInput from './PasswordInput.svelte';
   import Switch from './Switch.svelte';
@@ -23,8 +30,8 @@
   const error = $derived(session.errorFor(def));
   const mode = $derived(APPLY_MODES[def.applyMode]);
   const lockedByCalendar = $derived.by((): boolean => {
-    if (def.id !== 'economy.minutes_per_calendar_year') return false;
-    const tkDef = session.data?.catalog.find((d) => d.id === 'economy.timekeeping_units');
+    if (def.id !== ID_MINUTES_PER_YEAR) return false;
+    const tkDef = session.data?.catalog.find((d) => d.id === ID_TIMEKEEPING);
     if (!tkDef) return false;
     return session.value(tkDef) !== '1';
   });
@@ -35,14 +42,12 @@
 
   const hint = $derived.by((): string => {
     if (lockedByCalendar) {
-      return 'Requires Wallclock timekeeping (Calendar always uses 12).';
+      return CALENDAR_LOCK_HINT;
     }
     const parts: string[] = [];
     if (def.type === 'int') {
-      if (def.min !== undefined && def.max !== undefined) {
-        const range = `${describeValue(def, def.min)} – ${describeValue(def, def.max)}`;
-        parts.push(def.allowZero ? `Range 0 or ${range}` : `Range ${range}`);
-      }
+      const range = rangeHint(def);
+      if (range) parts.push(range);
       if (def.step !== undefined && def.step > 1) parts.push(`steps of ${describeValue(def, def.step)}`);
     }
     if (def.maxBytes && (def.type === 'string' || def.type === 'password')) {
@@ -62,6 +67,9 @@
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
       <label id="{id}-label" for={id} class="text-sm font-medium text-fg-strong">{def.label}</label>
       <span class="badge {mode.classes}" title={mode.description}>{mode.label}</span>
+      {#if def.jgrppOnly}
+        <span class="badge !tone-special" title="This setting only exists in JGR's Patch Pack">JGRPP</span>
+      {/if}
       {#if pendingRestart}
         <span class="badge !rounded-pill !border-warn/50 !bg-warn/20 !text-warn-fg">
           Pending restart
@@ -113,6 +121,7 @@
         <select
           {id}
           class="input"
+          aria-invalid={error !== undefined}
           aria-describedby="{id}-help"
           {disabled}
           bind:value={() => text, (next: string) => session.set(def, next)}

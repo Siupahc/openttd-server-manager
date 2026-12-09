@@ -6,6 +6,7 @@
   import { link, serverHref } from '../lib/router.svelte';
   import { gameTypeLabel, isActive, mapLabel } from '../lib/server-meta';
   import { theme } from '../lib/theme.svelte';
+  import { serverVersionLabel } from '../lib/versions.svelte';
   import CapacityCells from './CapacityCells.svelte';
   import DeleteServerButton from './DeleteServerButton.svelte';
   import LifecycleControls from './LifecycleControls.svelte';
@@ -45,6 +46,9 @@
     <div class="flex flex-wrap items-center gap-1.5">
       <PortBadge port={server.gamePort} />
       <PausedBadge runtime={server.runtime} />
+      {#if server.flavor === 'jgrpp'}
+        <span class="badge !tone-special" title="{serverVersionLabel(server)} (JGR's Patch Pack)">JGRPP</span>
+      {/if}
       {#if server.config.hasServerPassword}
         <span class="badge" title="A password is required to join">
           <Lock class="size-3" />

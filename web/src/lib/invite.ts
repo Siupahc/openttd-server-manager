@@ -1,6 +1,7 @@
 /** The text shared to invite people to a server. */
 import type { ServerView } from './api';
 import { publicStatusHref } from './router.svelte';
+import { formatVersionLabel } from './versions.svelte';
 
 /**
  * `host:port` as OpenTTD's join dialog takes it. The configured public host
@@ -16,11 +17,12 @@ export function formatConnectAddress(
   return `${host.includes(':') ? `[${host}]` : host}:${gamePort}`;
 }
 
-/** The OpenTTD release of the server: what runs now, else the pinned one. */
+/** The release of the server, such as `JGRPP 0.74.0`: what runs now, else the pinned one. */
 export function inviteVersion(server: ServerView): string {
   const running = server.runtime.state !== 'stopped' && server.runtime.state !== 'crashed';
   const reported = running ? server.runtime.openttdVersion : '';
-  return (reported || server.openttdVersion).replace(/^OpenTTD\s+/, '');
+  const version = reported || server.openttdVersion;
+  return version ? formatVersionLabel(version, server.flavor) : '';
 }
 
 /** A block ready to paste into a chat. */
@@ -30,7 +32,7 @@ export function formatInviteText(server: ServerView, origin: string, fallbackHos
     `Connect: ${formatConnectAddress(server.publicHost, server.gamePort, fallbackHostname)}`,
   ];
   const version = inviteVersion(server);
-  if (version) lines.push(`OpenTTD: ${version}`);
+  if (version) lines.push(`Version: ${version}`);
   if (server.config.hasServerPassword) lines.push('Password: Required');
   if (server.publicStatus) lines.push(`Status: ${origin}${publicStatusHref(server.id)}`);
   return lines.join('\n');

@@ -2,15 +2,21 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Save from '@lucide/svelte/icons/save';
   import { onMount } from 'svelte';
-  import type { ServerView } from '../lib/api';
+  import type { Flavor, ServerView } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { link } from '../lib/router.svelte';
   import { saveMetadata } from '../lib/server-actions';
   import { isActive } from '../lib/server-meta';
   import { toasts } from '../lib/toasts.svelte';
-  import { defaultVersionLabel, versionsResource } from '../lib/versions.svelte';
+  import {
+    defaultVersionLabel,
+    flavorOf,
+    formatVersionLabel,
+    versionsResource,
+  } from '../lib/versions.svelte';
   import Alert from './Alert.svelte';
   import Card from './Card.svelte';
+  import VersionOptions from './VersionOptions.svelte';
 
   interface Props {
     server: ServerView;
@@ -35,6 +41,12 @@
   /** The selection is not among the listed installations. */
   const unlisted = $derived(selected !== '' && !installed.some((entry) => entry.version === selected));
   const missing = $derived(unlisted && versions.data !== null);
+  /** The build the selection would run; `server.flavor` is the one running now. */
+  const selectedFlavor = $derived<Flavor>(
+    selected !== '' ? flavorOf(selected) : (versions.data?.defaultFlavor ?? server.flavor),
+  );
+  const flavorChange = $derived(dirty && selectedFlavor !== server.flavor);
+  const toVanilla = $derived(flavorChange && server.flavor === 'jgrpp' && selectedFlavor === 'vanilla');
 
   onMount(() => versions.start());
 
@@ -51,12 +63,14 @@
     saving = true;
     failure = null;
     try {
+      const changesFlavor = flavorChange;
       await saveMetadata(server.id, { openttdVersion: selected });
       draft = null;
-      toasts.success(
-        'OpenTTD version saved',
-        isActive(server.runtime.state) ? 'Restart the server to switch.' : undefined,
-      );
+      const details = [
+        isActive(server.runtime.state) ? 'Restart the server to switch.' : '',
+        changesFlavor ? 'The guided settings now follow the new build.' : '',
+      ].filter(Boolean);
+      toasts.success('OpenTTD version saved', details.length > 0 ? details.join(' ') : undefined);
     } catch (error) {
       if (!isUnauthorized(error)) failure = errorMessage(error);
     } finally {
@@ -77,14 +91,20 @@
         disabled={saving}
         bind:value={() => selected, (next: string) => (draft = next)}
       >
-        <option value="">{defaultVersionLabel(versions.data)}</option>
-        {#each installed as entry (entry.version)}
-          <option value={entry.version}>{entry.version}</option>
-        {/each}
-        {#if unlisted}
-          <option value={selected}>{selected}{missing ? ' (not installed)' : ''}</option>
-        {/if}
+        <VersionOptions
+          {installed}
+          defaultLabel={defaultVersionLabel(versions.data)}
+          unlisted={unlisted
+            ? { value: selected, label: `${formatVersionLabel(selected)}${missing ? ' (not installed)' : ''}` }
+            : null}
+        />
       </select>
+      <span
+        class="badge shrink-0 {selectedFlavor === 'jgrpp' ? '!tone-special' : ''}"
+        title={selectedFlavor === 'jgrpp' ? "JGR's Patch Pack" : 'Vanilla OpenTTD'}
+      >
+        {selectedFlavor === 'jgrpp' ? 'JGRPP' : 'Vanilla'}
+      </span>
       {#if dirty}
         <button type="button" class="btn btn-secondary" disabled={saving} onclick={discard}>Discard</button>
         <button type="submit" class="btn btn-primary" disabled={saving || missing}>
@@ -100,12 +120,25 @@
 
     <p id="{id}-help" class="text-xs {missing ? 'text-warn-fg' : 'text-subtle'}">
       {#if missing}
-        OpenTTD {selected} is not installed. Install it again or pick another version.
+        {formatVersionLabel(selected)} is not installed. Install it again or pick another version.
       {:else}
         Savegames made by a newer release cannot be loaded by an older one.
       {/if}
       <a href="/system" use:link class="text-accent-fg underline underline-offset-2">Manage versions</a>
     </p>
+
+    {#if toVanilla}
+      <Alert tone="warn" title="Switching from JGRPP to Vanilla OpenTTD">
+        Savegames created by JGRPP cannot be loaded by Vanilla OpenTTD. Also clear any JGRPP-only startup save.
+      </Alert>
+    {/if}
+    {#if flavorChange}
+      <p class="text-xs text-subtle">
+        The guided settings catalog will update to match {selectedFlavor === 'jgrpp'
+          ? 'JGRPP'
+          : 'Vanilla OpenTTD'} once saved.
+      </p>
+    {/if}
 
     {#if versions.error}
       <Alert tone="warn" title="Could not list the installed versions">{versions.error}</Alert>

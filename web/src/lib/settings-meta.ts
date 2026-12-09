@@ -1,6 +1,7 @@
 /** Labels and validation rules for the guided settings. */
-import type { SettingApplyMode, SettingDef, SettingValue } from './api';
+import type { Flavor, SettingApplyMode, SettingDef, SettingValue } from './api';
 import { utf8Length } from './format';
+import { JGRPP_MAX_MAP_TILES_BITS } from './server-meta';
 
 /** A staged edit; `null` is a number input left empty. */
 export type DraftValue = SettingValue | null;
@@ -53,17 +54,80 @@ export function describeValue(def: SettingDef, value: SettingValue): string {
   return value === '' ? 'empty' : String(value);
 }
 
-function validateInteger(def: SettingDef, value: DraftValue): string | undefined {
+export const ID_TIMEKEEPING = 'economy.timekeeping_units';
+export const ID_MINUTES_PER_YEAR = 'economy.minutes_per_calendar_year';
+const ID_MAP_X = 'game_creation.map_x';
+const ID_MAP_Y = 'game_creation.map_y';
+
+/** What the other settings are worth, for the rules that span several of them. */
+export interface ValidationContext {
+  flavor?: Flavor;
+  /** The staged or stored value of another setting; `undefined` when unknown. */
+  lookup?: (id: string) => DraftValue | undefined;
+}
+
+/** Why a setting shows its default and cannot be edited: calendar timekeeping fixes it. */
+export const CALENDAR_LOCK_HINT = 'Requires Wallclock timekeeping (Calendar always uses 12).';
+
+/** The "range" part of a hint, mentioning what 0 stands for when it is allowed. */
+export function rangeHint(def: SettingDef): string | undefined {
+  if (def.min === undefined || def.max === undefined) return undefined;
+  const range = `${describeValue(def, def.min)} – ${describeValue(def, def.max)}`;
+  if (!def.allowZero) return `Range ${range}`;
+  const zero = def.id === ID_MINUTES_PER_YEAR ? '0 (frozen calendar)' : '0 (auto / off)';
+  // A range that already starts at 0 needs no separate mention.
+  return def.min <= 0 ? `Range ${range}` : `${zero} or ${range}`;
+}
+
+function validateInteger(
+  def: SettingDef,
+  value: DraftValue,
+  context: ValidationContext,
+): string | undefined {
   if (typeof value !== 'number') return 'Enter a number.';
   if (!Number.isInteger(value)) return 'Enter a whole number.';
   const { min, max, step, allowZero } = def;
-  if (allowZero && value === 0) return undefined;
-  if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
-    const range = `${describeValue(def, min ?? 0)} to ${describeValue(def, max ?? 0)}`;
-    return allowZero ? `Enter 0 or a number from ${range}.` : `Enter a number from ${range}.`;
+  if (!(allowZero && value === 0)) {
+    if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
+      if (def.id === ID_MINUTES_PER_YEAR && allowZero) {
+        return `Must be 0 (frozen) or between ${formatNumber(min ?? 0)} and ${formatNumber(max ?? 0)} in wallclock mode.`;
+      }
+      const range = `${describeValue(def, min ?? 0)} to ${describeValue(def, max ?? 0)}`;
+      return allowZero ? `Enter 0 or a number from ${range}.` : `Enter a number from ${range}.`;
+    }
+    if (step !== undefined && step > 1 && value % step !== 0) {
+      return `Use a multiple of ${formatNumber(step)}.`;
+    }
   }
-  if (step !== undefined && step > 1 && value % step !== 0) {
-    return `Use a multiple of ${formatNumber(step)}.`;
+  return validateAcrossSettings(def, value, context);
+}
+
+/** Parses an integer or numeric enum value (such as `map_x = "16"`). */
+function numericBits(value: DraftValue | undefined): number | undefined {
+  if (typeof value === 'number') return Number.isInteger(value) ? value : undefined;
+  if (typeof value === 'string' && /^-?\d+$/.test(value)) return Number(value);
+  return undefined;
+}
+
+/** Cross-setting rules that depend on another setting. */
+function validateAcrossSettings(
+  def: SettingDef,
+  value: DraftValue,
+  { flavor, lookup }: ValidationContext,
+): string | undefined {
+  if (!lookup) return undefined;
+  if (def.id === ID_MINUTES_PER_YEAR && typeof value === 'number' && value !== 12) {
+    const timekeeping = lookup(ID_TIMEKEEPING);
+    if (timekeeping !== undefined && timekeeping !== '1') {
+      return 'Calendar timekeeping always uses 12 minutes.';
+    }
+  }
+  if (flavor === 'jgrpp' && (def.id === ID_MAP_X || def.id === ID_MAP_Y)) {
+    const selfBits = numericBits(value);
+    const otherBits = numericBits(lookup(def.id === ID_MAP_X ? ID_MAP_Y : ID_MAP_X));
+    if (selfBits !== undefined && otherBits !== undefined && selfBits + otherBits > JGRPP_MAX_MAP_TILES_BITS) {
+      return `Width and height together are limited to 2^${JGRPP_MAX_MAP_TILES_BITS} tiles (256M): reduce one of them.`;
+    }
   }
   return undefined;
 }
@@ -81,15 +145,22 @@ function validateText(def: SettingDef, value: DraftValue): string | undefined {
 }
 
 /** Mirrors the manager's checks, which remain the authority. */
-export function validateSetting(def: SettingDef, value: DraftValue): string | undefined {
+export function validateSetting(
+  def: SettingDef,
+  value: DraftValue,
+  context: ValidationContext = {},
+): string | undefined {
   switch (def.type) {
     case 'int':
-      return validateInteger(def, value);
+      return validateInteger(def, value, context);
     case 'string':
     case 'password':
       return validateText(def, value);
-    case 'bool':
     case 'enum':
+      // Any option is valid, including the empty one of the savegame format;
+      // cross-setting rules still apply (such as JGRPP map_x + map_y <= 28).
+      return validateAcrossSettings(def, value, context);
+    case 'bool':
       return undefined;
   }
 }

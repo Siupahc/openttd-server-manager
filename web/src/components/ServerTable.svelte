@@ -4,6 +4,7 @@
   import { capitalize } from '../lib/format';
   import { link, serverHref } from '../lib/router.svelte';
   import { gameTypeLabel, mapLabel, serverStateView } from '../lib/server-meta';
+  import { serverVersionLabel } from '../lib/versions.svelte';
   import CapacityCells from './CapacityCells.svelte';
   import DeleteServerButton from './DeleteServerButton.svelte';
   import LifecycleControls from './LifecycleControls.svelte';
@@ -75,6 +76,9 @@
             <div class="flex flex-wrap items-center gap-1.5">
               <ServerStatePill state={server.runtime.state} />
               <PausedBadge runtime={server.runtime} />
+              {#if server.flavor === 'jgrpp'}
+                <span class="badge !tone-special" title="{serverVersionLabel(server)} (JGR's Patch Pack)">JGRPP</span>
+              {/if}
             </div>
           </td>
           <td class="px-3 py-3">

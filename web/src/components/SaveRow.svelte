@@ -39,6 +39,9 @@
   const startup = $derived(file.path === server.startupSave);
   const extension = $derived(extensionOf(file));
   const invalid = $derived(renaming ? checkSaveStem(stem) : undefined);
+  /** Vanilla OpenTTD cannot read what JGRPP wrote. */
+  const incompatible = $derived(file.flavor === 'jgrpp' && server.flavor === 'vanilla');
+  const INCOMPATIBLE = 'JGRPP savegames cannot be loaded on Vanilla OpenTTD';
 
   async function startRename(): Promise<void> {
     stem = splitSaveName(file.name)?.stem ?? file.name;
@@ -132,6 +135,9 @@
       <div class="flex flex-wrap items-center gap-2">
         <span class="min-w-0 font-mono text-sm break-all text-fg-strong">{file.name}</span>
         <span class="badge {kind.classes}">{kind.label}</span>
+        {#if file.flavor === 'jgrpp'}
+          <span class="badge !tone-special" title="Written by JGR's Patch Pack">JGRPP</span>
+        {/if}
         {#if startup}
           <span class="badge !border-accent/40 !bg-accent/15 !text-accent-fg">
             <Flag class="size-3" />
@@ -144,14 +150,21 @@
       <span class="font-mono tabular-nums">{formatBytes(file.sizeBytes)}</span>
       · <time datetime={file.modifiedAt}>{formatDateTime(file.modifiedAt)}</time>
     </p>
+    {#if incompatible}
+      <p class="text-xs text-warn-fg">{INCOMPATIBLE}.</p>
+    {/if}
   </div>
 
   <div class="flex flex-wrap items-center gap-1.5">
     <button
       type="button"
       class="btn btn-secondary !px-2.5 !py-1 text-xs {startup ? '!text-accent-fg' : ''}"
-      title={startup ? 'Start with a new map instead' : 'Load this file when the server starts'}
-      disabled={busy !== null}
+      title={startup
+        ? 'Start with a new map instead'
+        : incompatible
+          ? INCOMPATIBLE
+          : 'Load this file when the server starts'}
+      disabled={busy !== null || (incompatible && !startup)}
       onclick={toggleStartup}
     >
       {#if busy === 'startup'}
@@ -166,8 +179,8 @@
     <button
       type="button"
       class="btn btn-secondary !px-2.5 !py-1 text-xs"
-      title={loadBlocker ?? 'Replace the running game with this file'}
-      disabled={loadBlocker !== null || busy !== null}
+      title={incompatible ? INCOMPATIBLE : (loadBlocker ?? 'Replace the running game with this file')}
+      disabled={loadBlocker !== null || incompatible || busy !== null}
       onclick={onload}
     >
       <Play class="size-3.5" />

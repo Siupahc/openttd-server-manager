@@ -48,7 +48,7 @@
 
   const rows = $derived.by((): { label: string; value: string }[] => {
     const config = server.config;
-    const size = (bits: number): string => (bits ? String(2 ** bits) : '—');
+    const size = (bits: number): string => (bits ? (2 ** bits).toLocaleString('en-US') : '—');
     const yesNo = (value: boolean): string => (value ? 'Yes' : 'No');
     return [
       { label: 'Visibility', value: gameTypeLabel(config.serverGameType) },

@@ -1,5 +1,5 @@
 /** Labels and options describing OpenTTD servers. */
-import type { Landscape, ServerGameType, ServerState, ServerView, TownName } from './api';
+import type { Flavor, Landscape, ServerGameType, ServerState, ServerView, TownName } from './api';
 import { capitalize } from './format';
 import type { StatusView } from './status';
 
@@ -82,6 +82,17 @@ export const RIVER_OPTIONS: readonly Option<number>[] = [
   { value: 3, label: 'Many' },
 ];
 
+/** JGRPP adds two more river densities. */
+export const AMOUNT_OF_RIVERS_JGRPP: readonly Option<number>[] = [
+  ...RIVER_OPTIONS,
+  { value: 4, label: 'Very many' },
+  { value: 5, label: 'Extremely many' },
+];
+
+export function amountOfRiversFor(flavor: Flavor): readonly Option<number>[] {
+  return flavor === 'jgrpp' ? AMOUNT_OF_RIVERS_JGRPP : RIVER_OPTIONS;
+}
+
 export const TOWN_COUNT_OPTIONS: readonly Option<number>[] = [
   { value: 0, label: 'Very low' },
   { value: 1, label: 'Low' },
@@ -129,6 +140,27 @@ export const MAP_SIZES: readonly Option<number>[] = [6, 7, 8, 9, 10, 11, 12].map
   value: bits,
   label: String(2 ** bits),
 }));
+
+/** JGRPP accepts sides of up to 2^20 tiles, as long as the map stays below 2^28 tiles. */
+export const MAP_SIZES_JGRPP: readonly Option<number>[] = Array.from({ length: 15 }, (_, index) => {
+  const bits = index + 6;
+  return { value: bits, label: (2 ** bits).toLocaleString('en-US') };
+});
+
+export function mapSizesFor(flavor: Flavor): readonly Option<number>[] {
+  return flavor === 'jgrpp' ? MAP_SIZES_JGRPP : MAP_SIZES;
+}
+
+/** JGRPP needs `mapX + mapY` to be at most this (2^28 = 256M tiles). */
+export const JGRPP_MAX_MAP_TILES_BITS = 28;
+/** Above this sum of log2 sides (more than 4096 × 4096 tiles), maps are heavy on RAM and save time. */
+export const LARGE_MAP_WARNING_BITS = 24;
+
+/** `64M tiles`, `256M tiles`: the size of a map of `2^bits` tiles, in units of 2^20. */
+export function formatTileCount(bits: number): string {
+  if (bits < 20) return `${(2 ** bits).toLocaleString('en-US')} tiles`;
+  return `${(2 ** (bits - 20)).toLocaleString('en-US')}M tiles`;
+}
 
 /** The preset names, which OpenTTD 15 converts to real-time intervals. */
 export const AUTOSAVE_OPTIONS: readonly Option<string>[] = [
@@ -182,7 +214,7 @@ export function mapLabel(server: ServerView): string {
   const height = runtime.mapHeight || (config.mapY ? 2 ** config.mapY : 0);
   const landscape = runtime.landscape || config.landscape;
   const parts: string[] = [];
-  if (width && height) parts.push(`${width}×${height}`);
+  if (width && height) parts.push(`${width.toLocaleString('en-US')}×${height.toLocaleString('en-US')}`);
   if (landscape) parts.push(capitalize(landscape));
   return parts.join(' · ') || '—';
 }

@@ -32,6 +32,7 @@
   import ServerStatePill from '../components/ServerStatePill.svelte';
   import SettingsPanel from '../components/SettingsPanel.svelte';
   import TabBar from '../components/TabBar.svelte';
+  import VersionBadge from '../components/VersionBadge.svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { ChatSession } from '../lib/chat.svelte';
   import { now } from '../lib/clock';
@@ -40,6 +41,7 @@
   import { link, router } from '../lib/router.svelte';
   import { isActive, mapLabel } from '../lib/server-meta';
   import { servers } from '../lib/servers.svelte';
+  import { serverVersionLabel } from '../lib/versions.svelte';
 
   /** The parent recreates this page when the id changes. */
   let { id }: { id: string } = $props();
@@ -184,11 +186,7 @@
             <ServerStatePill state={server.runtime.state} />
             <PausedBadge runtime={server.runtime} />
             <PortBadge port={server.gamePort} />
-            {#if active && server.runtime.openttdVersion}
-              <span class="badge font-mono">
-                OpenTTD {server.runtime.openttdVersion.replace(/^OpenTTD\s+/, '')}
-              </span>
-            {/if}
+            <VersionBadge label={serverVersionLabel(server)} flavor={server.flavor} mono />
           </div>
           {#if server.description}
             <p class="max-w-2xl text-sm break-words text-muted">{server.description}</p>

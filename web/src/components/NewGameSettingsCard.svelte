@@ -6,8 +6,17 @@
   import X from '@lucide/svelte/icons/x';
   import { tick } from 'svelte';
   import type { SvelteMap } from 'svelte/reactivity';
-  import type { SettingCategory, SettingDef } from '../lib/api';
-  import { describeValue, validateSetting, type DraftValue } from '../lib/settings-meta';
+  import type { Flavor, SettingCategory, SettingDef } from '../lib/api';
+  import {
+    CALENDAR_LOCK_HINT,
+    describeValue,
+    ID_MINUTES_PER_YEAR,
+    ID_TIMEKEEPING,
+    rangeHint,
+    validateSetting,
+    type DraftValue,
+    type ValidationContext,
+  } from '../lib/settings-meta';
   import Alert from './Alert.svelte';
   import Card from './Card.svelte';
   import PillGroup from './PillGroup.svelte';
@@ -20,24 +29,26 @@
     loading: boolean;
     loadError: string | null;
     disabled: boolean;
+    /** The build whose rules are listed. */
+    flavor?: Flavor;
     onretry: () => void;
   }
 
-  let { categories, defs, drafts, loading, loadError, disabled, onretry }: Props = $props();
+  let { categories, defs, drafts, loading, loadError, disabled, flavor = 'vanilla', onretry }: Props = $props();
 
   const ALL = 'all';
-  const ID_TIMEKEEPING = 'economy.timekeeping_units';
-  const ID_MINUTES_PER_YEAR = 'economy.minutes_per_calendar_year';
 
   let query = $state('');
   let category = $state(ALL);
   let modifiedOnly = $state(false);
+  let jgrppOnly = $state(false);
 
   /** Clears filters so `settingId` is visible, then scrolls to and focuses it. */
   export async function reveal(settingId: string): Promise<void> {
     query = '';
     category = ALL;
     modifiedOnly = false;
+    jgrppOnly = false;
     await tick();
     const element = document.getElementById(`newgame-${settingId}`);
     element?.scrollIntoView({ block: 'center' });
@@ -51,20 +62,31 @@
     return def?.default === '1';
   });
 
+  const context = $derived<ValidationContext>({
+    flavor,
+    lookup: (id) => {
+      const draft = drafts.get(id);
+      return draft !== undefined ? draft : defs.find((def) => def.id === id)?.default;
+    },
+  });
+
   const dirtyCount = $derived(drafts.size);
   const invalidDefs = $derived(
     defs.filter((def) => {
       const draft = drafts.get(def.id);
-      return draft !== undefined && validateSetting(def, draft) !== undefined;
+      return draft !== undefined && validateSetting(def, draft, context) !== undefined;
     }),
   );
   const onlyModified = $derived(modifiedOnly && dirtyCount > 0);
+  const jgrppCount = $derived(defs.filter((def) => def.jgrppOnly).length);
+  const onlyJgrpp = $derived(jgrppOnly && flavor === 'jgrpp');
   const needle = $derived(query.trim().toLowerCase());
 
   const matches = $derived(
     defs.filter(
       (def) =>
         (!onlyModified || drafts.has(def.id)) &&
+        (!onlyJgrpp || def.jgrppOnly === true) &&
         (!needle ||
           [def.label, def.description, def.id].some((field) => field.toLowerCase().includes(needle))),
     ),
@@ -73,6 +95,11 @@
   const relevantCategories = $derived(
     categories.filter((cat) => defs.some((def) => def.category === cat.id)),
   );
+
+  // The build may change, taking the selected category with it.
+  $effect(() => {
+    if (category !== ALL && !relevantCategories.some(({ id }) => id === category)) category = ALL;
+  });
 
   const pills = $derived([
     { value: ALL, label: 'All', count: matches.length },
@@ -111,19 +138,17 @@
   function errorOf(def: SettingDef): string | undefined {
     if (isLockedByCalendar(def)) return undefined;
     const draft = drafts.get(def.id);
-    return draft === undefined ? undefined : validateSetting(def, draft);
+    return draft === undefined ? undefined : validateSetting(def, draft, context);
   }
 
   function hintOf(def: SettingDef): string {
     if (isLockedByCalendar(def)) {
-      return 'Requires Wallclock timekeeping (Calendar always uses 12).';
+      return CALENDAR_LOCK_HINT;
     }
     const parts: string[] = [];
     if (def.type === 'int') {
-      if (def.min !== undefined && def.max !== undefined) {
-        const range = `${describeValue(def, def.min)} – ${describeValue(def, def.max)}`;
-        parts.push(def.allowZero ? `Range 0 or ${range}` : `Range ${range}`);
-      }
+      const range = rangeHint(def);
+      if (range) parts.push(range);
       if (def.step !== undefined && def.step > 1) parts.push(`steps of ${describeValue(def, def.step)}`);
     }
     parts.push(`Default: ${describeValue(def, def.default)}`);
@@ -158,6 +183,12 @@
           <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
           <input type="search" class="input !pl-9" placeholder="Search locked rules…" bind:value={query} />
         </label>
+        {#if flavor === 'jgrpp'}
+          <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
+            <input type="checkbox" class="checkbox" bind:checked={jgrppOnly} />
+            JGRPP only ({jgrppCount})
+          </label>
+        {/if}
         {#if dirtyCount > 0}
           <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
             <input type="checkbox" class="checkbox" bind:checked={modifiedOnly} />
@@ -193,6 +224,7 @@
             query = '';
             category = ALL;
             modifiedOnly = false;
+            jgrppOnly = false;
           }}
         >
           <X class="size-4" />
@@ -222,6 +254,9 @@
                   <div class="min-w-0 space-y-1">
                     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <label id="{id}-label" for={id} class="text-sm font-medium text-fg-strong">{def.label}</label>
+                      {#if def.jgrppOnly}
+                        <span class="badge !tone-special" title="This setting only exists in JGR's Patch Pack">JGRPP</span>
+                      {/if}
                       {#if dirty}
                         <span class="inline-flex items-center gap-1 text-xs text-accent-fg">
                           <span class="size-1.5 rounded-pill bg-accent-hi"></span>
