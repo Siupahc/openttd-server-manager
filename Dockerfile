@@ -31,7 +31,7 @@ RUN npm run build
 
 # ---- backend ----------------------------------------------------------------
 # Go cross-compiles natively; no emulation needed.
-FROM --platform=$BUILDPLATFORM golang:1.25-bookworm AS backend
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS backend
 ARG TARGETARCH
 ARG APP_VERSION=0.1.0-dev
 ARG UPDATE_REPO=""

@@ -1,6 +1,6 @@
 module openttd-server-manager
 
-go 1.25.0
+go 1.27.5
 
 // Some npm packages ship Go sources; keep them out of ./... patterns.
 ignore ./web/node_modules

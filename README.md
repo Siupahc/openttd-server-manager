@@ -151,7 +151,7 @@ mkdir -p data && sudo chown -R 1000:1000 data
 docker compose up -d --build
 ```
 
-### Local dev (Go 1.25+ & Node.js 22+)
+### Local dev (Go 1.27+ & Node.js 22+)
 
 ```bash
 make dev-backend   # Go API on :8979

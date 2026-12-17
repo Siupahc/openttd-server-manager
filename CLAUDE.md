@@ -11,7 +11,7 @@ OpenTTD Server Manager is a self-hosted web control panel (inspired by Crafty Co
 
 ## Tech Stack
 
-- **Backend**: Go 1.25+, stdlib `net/http` (`http.ServeMux` method+pattern routing), `log/slog` structured logging.
+- **Backend**: Go 1.27+, stdlib `net/http` (`http.ServeMux` method+pattern routing), `log/slog` structured logging.
 - **Database**: SQLite via `modernc.org/sqlite` (pure Go, **no CGO**).
 - **WebSocket**: `github.com/coder/websocket`.
 - **Frontend**: Svelte 5 (runes `$state`, `$derived`, `$effect`), Vite, TypeScript (strict), Tailwind CSS v4 (`@tailwindcss/vite`), pure SPA embedded into the Go binary via `//go:embed`.
