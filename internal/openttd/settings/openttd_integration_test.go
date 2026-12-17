@@ -249,6 +249,9 @@ func testPatch() map[string]any {
 	patch["network.restart_game_year"] = 3000
 	// baseConfigs already holds the first non-default map size.
 	patch["game_creation.map_x"], patch["game_creation.map_y"] = "7", "7"
+	// baseConfigs holds the manager's default of 15, not OpenTTD's default (16),
+	// which otherValue would turn into 15.
+	patch["game_creation.water_borders"] = 7
 	return patch
 }
 
@@ -314,6 +317,12 @@ func TestOpenTTDCatalogDefinitions(t *testing.T) {
 
 	// Every enum spelling and both ends of every range are understood.
 	for _, d := range Catalog() {
+		if d.ID == "construction.map_height_limit" {
+			// OpenTTD 15.3's CheckMaxHeightLevel pre-check rejects changes whenever
+			// _game_mode == GM_NORMAL, even for setting_newgame. Its range is checked
+			// above and its config-file loading in TestOpenTTDLoadsPatchedConfigs.
+			continue
+		}
 		var values []string
 		switch d.Type {
 		case TypeEnum:
@@ -443,8 +452,9 @@ func TestOpenTTDNewGameSettings(t *testing.T) {
 	for _, d := range Catalog() {
 		switch {
 		case d.ApplyMode != ApplyNewGame:
-		case d.ID == "game_creation.map_x" || d.ID == "game_creation.map_y": // not part of savegames
+		case d.ID == "game_creation.map_x" || d.ID == "game_creation.map_y" || d.ID == "game_creation.heightmap_rotation": // SettingFlag::NotInSave
 		case d.ID == "economy.minutes_per_calendar_year": // range depends on the running game
+		case d.ID == "construction.map_height_limit": // setting_newgame is rejected in GM_NORMAL (CheckMaxHeightLevel)
 		default:
 			ids = append(ids, d.ID)
 		}

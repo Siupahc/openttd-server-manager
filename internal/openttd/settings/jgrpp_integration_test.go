@@ -45,6 +45,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ulikunitz/xz"
+
 	"openttd-server-manager/internal/openttd/ini"
 	"openttd-server-manager/internal/saves"
 )
@@ -185,6 +187,52 @@ func randomHex(t *testing.T, n int) string {
 	return hex.EncodeToString(b)
 }
 
+// decompressXZTar turns a .tar.xz release archive into a plain .tar file in a
+// test-owned temp directory so the runtime container (which intentionally does
+// not ship xz-utils) can unpack it with GNU tar alone. Plain .tar files are
+// returned as-is.
+func decompressXZTar(t *testing.T, archivePath string) string {
+	t.Helper()
+	abs, err := filepath.Abs(archivePath)
+	if err != nil {
+		t.Fatalf("resolve JGRPP_TEST_TARBALL %q: %v", archivePath, err)
+	}
+	src, err := os.Open(abs)
+	if err != nil {
+		t.Fatalf("open JGRPP_TEST_TARBALL %q: %v", abs, err)
+	}
+	defer src.Close()
+
+	var magic [6]byte
+	if _, err := io.ReadFull(src, magic[:]); err != nil {
+		t.Fatalf("read header of %q: %v", abs, err)
+	}
+	if magic != [6]byte{0xfd, '7', 'z', 'X', 'Z', 0x00} {
+		return abs
+	}
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("rewind %q: %v", abs, err)
+	}
+
+	xr, err := xz.NewReader(src)
+	if err != nil {
+		t.Fatalf("xz reader for %q: %v", abs, err)
+	}
+	outPath := filepath.Join(t.TempDir(), "jgrpp.tar")
+	dst, err := os.Create(outPath)
+	if err != nil {
+		t.Fatalf("create temporary tar: %v", err)
+	}
+	if _, err := io.Copy(dst, xr); err != nil {
+		_ = dst.Close()
+		t.Fatalf("decompress %q: %v", abs, err)
+	}
+	if err := dst.Close(); err != nil {
+		t.Fatalf("close temporary tar: %v", err)
+	}
+	return outPath
+}
+
 // startJGRPP runs a JGRPP dedicated server with the given configs and returns
 // once its first map is running.
 func startJGRPP(t *testing.T, configs *ini.ServerConfigs) *jgrppServer {
@@ -283,11 +331,12 @@ chmod 600 secrets.cfg &&
 		script := "mkdir -p /tmp/srv && cd /tmp/srv &&\n"
 		args := []string{"run", "--rm", "-i", "--name", id, "--network", "none", "--entrypoint", "/bin/sh", "-e", "JGRPP_BIN=" + target.bin}
 		if target.tarball != "" {
+			tarPath := decompressXZTar(t, target.tarball)
 			// OpenGFX comes from the image, where OpenTTD 15.3 looks for it.
-			script += `mkdir -p /tmp/jgrpp && tar -xJf /jgrpp.tar.xz -C /tmp/jgrpp --strip-components=1 &&
+			script += `mkdir -p /tmp/jgrpp && tar -xf /jgrpp.tar -C /tmp/jgrpp --strip-components=1 &&
 mkdir -p /tmp/jgrpp/baseset && ln -sf /usr/share/games/openttd/baseset/* /tmp/jgrpp/baseset/ &&
 `
-			args = append(args, "-v", target.tarball+":/jgrpp.tar.xz:ro")
+			args = append(args, "-v", tarPath+":/jgrpp.tar:ro")
 		}
 		script += `for f in openttd private secrets; do eval "printf %s \"\$CFG_$f\"" | base64 -d > $f.cfg; done &&
 exec "$JGRPP_BIN" -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
