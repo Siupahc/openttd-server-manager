@@ -52,7 +52,7 @@ jobs:
       matrix: ${{ steps.pick.outputs.matrix }}
       has_builds: ${{ steps.pick.outputs.has_builds }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pick the versions to build
         id: pick
@@ -190,7 +190,7 @@ jobs:
             build-essential cmake ninja-build pkg-config git ca-certificates curl xz-utils \
             zlib1g-dev liblzma-dev liblzo2-dev libzstd-dev libcurl4-openssl-dev libpng-dev
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build
         env:
@@ -198,7 +198,7 @@ jobs:
         run: bash scripts/build-arm64-openttd.sh "$VERSION" out
 
       # The release computes the sha256 digest of each asset itself.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: openttd-${{ matrix.version }}-linux-dedicated-arm64
           path: out/openttd-${{ matrix.version }}-linux-dedicated-arm64.tar.xz
@@ -217,7 +217,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: openttd-*-linux-dedicated-arm64
