@@ -22,7 +22,7 @@ ARG OPENTTD_SRC_SHA256=5ea21eea7d59c78a42071924ac18c6bc0116088f2e96b14cfee936917
 
 # ---- frontend ---------------------------------------------------------------
 # The output is platform independent, so build it natively when cross-building.
-FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:25-alpine AS frontend
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
