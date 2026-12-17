@@ -161,7 +161,7 @@
         <dt class="text-xs text-subtle">Performance</dt>
         <dd class="space-y-1">
           <p class="font-mono text-sm text-fg-strong tabular-nums">
-            {company.performance}<span class="text-faint"> / 1000</span>
+            {company.performance}<span class="text-subtle"> / 1000</span>
           </p>
           <div class="h-1.5 overflow-hidden rounded-pill bg-raised" aria-hidden="true">
             <div class="h-full rounded-pill bg-ok" style:width="{performance / 10}%"></div>
@@ -169,7 +169,7 @@
         </dd>
       </div>
       <div class="min-w-0">
-        <dt class="text-xs text-subtle">Delivered cargo <span class="text-faint">(this quarter)</span></dt>
+        <dt class="text-xs text-subtle">Delivered cargo (this quarter)</dt>
         <dd class="font-mono text-sm text-fg-strong tabular-nums">{formatNumber(company.deliveredCargo)}</dd>
       </div>
     </dl>
@@ -190,14 +190,14 @@
           <tr>
             <th scope="row" class="px-2 py-1 text-left font-sans font-medium text-subtle">Vehicles</th>
             {#each VEHICLE_KINDS as kind (kind.key)}
-              <td class="px-1 py-1 {company.vehicles[kind.key] ? 'text-fg-strong' : 'text-faint'}">{company.vehicles[kind.key]}</td>
+              <td class="px-1 py-1 {company.vehicles[kind.key] ? 'text-fg-strong' : 'text-subtle'}">{company.vehicles[kind.key]}</td>
             {/each}
             <td class="px-1 py-1 font-semibold text-fg-strong">{totalCount(company.vehicles)}</td>
           </tr>
           <tr>
             <th scope="row" class="px-2 py-1 text-left font-sans font-medium text-subtle">Stations</th>
             {#each VEHICLE_KINDS as kind (kind.key)}
-              <td class="px-1 py-1 {company.stations[kind.key] ? 'text-fg-strong' : 'text-faint'}" title={kind.station}>{company.stations[kind.key]}</td>
+              <td class="px-1 py-1 {company.stations[kind.key] ? 'text-fg-strong' : 'text-subtle'}" title={kind.station}>{company.stations[kind.key]}</td>
             {/each}
             <td class="px-1 py-1 font-semibold text-fg-strong">{totalCount(company.stations)}</td>
           </tr>
@@ -215,7 +215,7 @@
           {#each players as player (player.clientId)}
             <li class="flex items-center gap-2 px-2.5 py-1.5 text-sm">
               <span class="min-w-0 flex-1 truncate font-medium text-fg-strong" title={player.name}>{player.name}</span>
-              <span class="font-mono text-xs text-faint tabular-nums">#{player.clientId}</span>
+              <span class="font-mono text-xs text-subtle tabular-nums">#{player.clientId}</span>
               <button
                 type="button"
                 class="btn btn-secondary !p-1.5"

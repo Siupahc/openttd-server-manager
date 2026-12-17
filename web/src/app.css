@@ -26,7 +26,7 @@
   --color-line: #262a30;
   --color-line-strong: #343941;
   --color-line-hover: #4b525c;
-  /* Text, from headings down to decorative glyphs. */
+  /* Text, from headings down. `faint` is for decorative glyphs only: it is too dim to read. */
   --color-fg-strong: #f5f2ea;
   --color-fg: #e4e0d7;
   --color-fg-soft: #c6c2b9;
@@ -89,7 +89,7 @@
     --color-fg: #efe2d0;
     --color-fg-soft: #d8c6ae;
     --color-muted: #b7a38a;
-    --color-subtle: #a08d76;
+    --color-subtle: #a39079;
     --color-faint: #6f5f4d;
     --color-accent: #ff7a1a;
     --color-accent-hi: #ffa45c;
@@ -144,6 +144,11 @@
     background-size: 16px 16px;
   }
 
+  /* Keeps a focused field clear of the top bar and of sticky save bars. */
+  :root {
+    scroll-padding-block: 5rem 6rem;
+  }
+
   button:not(:disabled),
   summary {
     cursor: pointer;
@@ -170,6 +175,21 @@
   letter-spacing: var(--label-tracking);
   line-height: 1.4;
   text-transform: uppercase;
+}
+
+/*
+ * Console and chat logs. On a desktop they take the height left under the server
+ * header, so that the input below them stays on screen.
+ */
+@utility log-view {
+  height: 24rem;
+  @media (width >= 40rem) {
+    height: clamp(16rem, calc(100dvh - 38rem), 44rem);
+  }
+  /* The server figures fit on one row from here. */
+  @media (width >= 80rem) {
+    height: clamp(16rem, calc(100dvh - 31rem), 44rem);
+  }
 }
 
 /* A tinted chip, banner or icon well in one status tone. */
@@ -241,7 +261,7 @@
   }
 
   .input {
-    @apply w-full min-w-0 rounded-lg border border-line-strong bg-canvas px-3 py-2 text-sm text-fg-strong placeholder:text-faint enabled:hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger/70;
+    @apply w-full min-w-0 rounded-lg border border-line-strong bg-canvas px-3 py-2 text-sm text-fg-strong placeholder:text-subtle enabled:hover:border-line-hover disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger/70;
   }
 
   .checkbox {

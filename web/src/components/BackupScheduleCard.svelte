@@ -4,6 +4,7 @@
   import { now } from '../lib/clock';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatDateTime, formatDuration, formatRelative } from '../lib/format';
+  import { router } from '../lib/router.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
   import Card from './Card.svelte';
@@ -42,6 +43,7 @@
 
   /** Unsaved edits; without any, the form follows the saved schedule. */
   let edits = $state.raw<Draft | null>(null);
+  $effect(() => router.guard(() => edits !== null));
   let custom = $state(false);
   let busy = $state(false);
 

@@ -82,7 +82,7 @@
         </span>
       {/if}
     </div>
-    <p class="font-mono text-xs break-all text-faint">{def.id}</p>
+    <p class="font-mono text-xs break-all text-subtle">{def.id}</p>
     <p id="{id}-description" class="text-xs text-muted">{def.description}</p>
   </div>
 

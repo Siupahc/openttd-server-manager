@@ -2,7 +2,6 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Save from '@lucide/svelte/icons/save';
-  import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import { onMount, untrack } from 'svelte';
   import type { ServerView, SettingDef } from '../lib/api';
@@ -19,17 +18,18 @@
   interface Props {
     /** The parent recreates this component when the server id changes. */
     server: ServerView;
+    /** What the settings are searched for; "Reset filters" clears it. */
+    query: string;
     /** Reports whether there are unsaved edits. */
     ondirty: (dirty: boolean) => void;
   }
 
-  let { server, ondirty }: Props = $props();
+  let { server, query = $bindable(), ondirty }: Props = $props();
 
   const ALL = 'all';
 
   const session = untrack(() => new SettingsSession(server.id));
 
-  let query = $state('');
   let category = $state(ALL);
   let modifiedOnly = $state(false);
   let jgrppOnly = $state(false);
@@ -41,6 +41,10 @@
   const jgrppCount = $derived((session.data?.catalog ?? []).filter((def) => def.jgrppOnly).length);
   const onlyJgrpp = $derived(jgrppOnly && isJgrpp);
   const needle = $derived(query.trim().toLowerCase());
+  /** A search hides the card it does not match, but never unsaved edits. */
+  const BEHAVIOR_TERMS =
+    'server behavior description public hostname or ip auto-start when the manager boots auto-restart on crash public status page';
+  const showBehavior = $derived(behaviorDirty || BEHAVIOR_TERMS.includes(needle));
   const pending = $derived(new Set(server.runtime.pendingRestart));
   const active = $derived(isActive(server.runtime.state));
 
@@ -127,7 +131,9 @@
 </script>
 
 <div class="space-y-4">
-  <ServerBehaviorCard {server} ondirty={(dirty) => (behaviorDirty = dirty)} />
+  <div hidden={!showBehavior}>
+    <ServerBehaviorCard {server} ondirty={(dirty) => (behaviorDirty = dirty)} />
+  </div>
 
   {#if !session.data}
     {#if session.loadError}
@@ -170,12 +176,7 @@
     {/if}
 
     <div class="space-y-3">
-      <div class="flex flex-wrap items-center gap-3">
-        <label class="relative min-w-0 flex-1 basis-60">
-          <span class="sr-only">Search settings</span>
-          <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-          <input type="search" class="input !pl-9" placeholder="Search settings…" bind:value={query} />
-        </label>
+      <div class="flex flex-wrap items-center gap-3 empty:hidden">
         {#if dirtyCount > 0}
           <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
             <input type="checkbox" class="checkbox" bind:checked={modifiedOnly} />
@@ -203,7 +204,7 @@
         </Card>
       {:else}
         <div class="rounded-xl border border-dashed border-line px-4 py-10 text-center text-sm text-subtle">
-          <p>No setting matches these filters.</p>
+          <p>No game setting matches these filters.</p>
           <button
             type="button"
             class="btn btn-secondary mt-3"

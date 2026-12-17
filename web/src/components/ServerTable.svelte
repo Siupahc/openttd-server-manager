@@ -4,6 +4,7 @@
   import { capitalize } from '../lib/format';
   import { link, serverHref } from '../lib/router.svelte';
   import { gameTypeLabel, mapLabel, serverStateView } from '../lib/server-meta';
+  import { servers as store } from '../lib/servers.svelte';
   import { serverVersionLabel } from '../lib/versions.svelte';
   import CapacityCells from './CapacityCells.svelte';
   import DeleteServerButton from './DeleteServerButton.svelte';
@@ -13,14 +14,17 @@
   import ServerStatePill from './ServerStatePill.svelte';
   import StatusLamp from './StatusLamp.svelte';
 
-  /** The dashboard's list view: one row per server. */
+  /**
+   * The dashboard's list view: one row per server. Long names give way first;
+   * if that is not enough the columns scroll under the actions, which stay put.
+   */
   let { servers }: { servers: readonly ServerView[] } = $props();
 </script>
 
-<div class="surface overflow-x-auto">
+<div class="relative surface overflow-x-auto">
   <table class="w-full border-collapse text-sm">
     <thead>
-      <tr class="border-b border-line bg-canvas/40 text-left text-subtle">
+      <tr class="border-b border-line bg-(--row) text-left text-subtle [--row:color-mix(in_oklab,var(--color-canvas)_40%,var(--color-surface))]">
         <th class="w-10 px-3 py-2.5"><span class="sr-only">Signal</span></th>
         <th class="label px-3 py-2.5">Server</th>
         <th class="label px-3 py-2.5">Port</th>
@@ -28,22 +32,22 @@
         <th class="label px-3 py-2.5">Players</th>
         <th class="label px-3 py-2.5">Game date</th>
         <th class="label px-3 py-2.5">Status</th>
-        <th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>
+        <th class="sticky right-0 bg-(--row) px-3 py-2.5"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody class="divide-y divide-line">
       {#each servers as server (server.id)}
-        {@const view = serverStateView(server.runtime.state)}
+        {@const view = serverStateView(server.runtime.state, store.stale)}
         {@const href = serverHref(server.id)}
         <tr
-          class="align-middle {server.runtime.lastError
-            ? 'bg-danger/5 shadow-[inset_3px_0_0_var(--color-danger)]'
-            : 'hover:bg-raised/40'}"
+          class="bg-(--row) align-middle {server.runtime.lastError
+            ? 'shadow-[inset_3px_0_0_var(--color-danger)] [--row:color-mix(in_oklab,var(--color-danger)_5%,var(--color-surface))]'
+            : '[--row:var(--color-surface)] hover:[--row:color-mix(in_oklab,var(--color-raised)_40%,var(--color-surface))]'}"
         >
           <td class="px-3 py-3 text-center">
             <StatusLamp tone={view.tone} pulse={view.pulse && view.tone !== 'ok'} />
           </td>
-          <td class="max-w-72 min-w-48 px-3 py-3">
+          <td class="w-full max-w-0 min-w-40 px-3 py-3">
             <a
               {href}
               use:link
@@ -81,9 +85,9 @@
               {/if}
             </div>
           </td>
-          <td class="px-3 py-3">
-            <div class="flex items-center justify-end gap-2">
-              <LifecycleControls {server} />
+          <td class="sticky right-0 bg-(--row) px-3 py-3">
+            <div class="flex items-center justify-end gap-1.5">
+              <LifecycleControls {server} compact />
               <a {href} use:link class="btn btn-secondary !px-2" title="Open console" aria-label="Open {server.name}">
                 <SquareTerminal class="size-4" />
               </a>

@@ -9,6 +9,7 @@
     type Webhook,
     type WebhookFormat,
   } from '../lib/api';
+  import { showModal } from '../lib/dialog';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { servers } from '../lib/servers.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -108,12 +109,6 @@
     } finally {
       busy = false;
     }
-  }
-
-  /** A native modal dialog brings focus trapping and an inert background. */
-  function showModal(dialog: HTMLDialogElement): () => void {
-    dialog.showModal();
-    return () => dialog.close();
   }
 </script>
 

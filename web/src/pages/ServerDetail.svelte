@@ -153,7 +153,7 @@
   function leaveDeleted(target: string): void {
     const { route } = router;
     if (route.name === 'server-detail' && route.params.id === target) {
-      router.navigate('/', { replace: true });
+      router.navigate('/', { replace: true, force: true });
     }
   }
 </script>
@@ -181,7 +181,8 @@
       </a>
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="min-w-0 space-y-2">
-          <h2 class="text-2xl title font-semibold break-words text-fg-strong">{server.name}</h2>
+          <!-- The top bar has room for the name from `sm` up. -->
+          <h2 class="text-2xl title font-semibold break-words text-fg-strong sm:hidden">{server.name}</h2>
           <div class="flex flex-wrap items-center gap-2">
             <ServerStatePill state={server.runtime.state} />
             <PausedBadge runtime={server.runtime} />
@@ -209,7 +210,7 @@
       </Alert>
     {/if}
 
-    <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-raised md:grid-cols-3 2xl:grid-cols-6">
+    <dl class="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-raised md:grid-cols-3 xl:grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.6fr)_repeat(3,minmax(0,1fr))]">
       {#each stats as stat (stat.label)}
         <div class="min-w-0 bg-surface px-4 py-3" title={stat.title}>
           <dt class="label text-subtle">{stat.label}</dt>

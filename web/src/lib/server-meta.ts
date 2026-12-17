@@ -189,8 +189,10 @@ const STATE_VIEWS: Record<ServerState, ServerStateView> = {
   crashed: { label: 'Crashed', tone: 'danger', pulse: false },
 };
 
-export function serverStateView(state: ServerState): ServerStateView {
-  return STATE_VIEWS[state] ?? { label: capitalize(state), tone: 'neutral', pulse: false };
+/** With `stale`, the state is only the last known one and is shown without its colour. */
+export function serverStateView(state: ServerState, stale = false): ServerStateView {
+  const view = STATE_VIEWS[state] ?? { label: capitalize(state), tone: 'neutral', pulse: false };
+  return stale ? { label: `Was ${view.label.toLowerCase()}`, tone: 'neutral', pulse: false } : view;
 }
 
 /** Whether the server has a live process. */

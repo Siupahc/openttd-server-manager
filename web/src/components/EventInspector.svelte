@@ -89,8 +89,8 @@
                   {entry.serverId}
                 </span>
               {/if}
-              <span class="ml-auto shrink-0 text-faint group-open:hidden">show</span>
-              <span class="ml-auto hidden shrink-0 text-faint group-open:inline">hide</span>
+              <span class="ml-auto shrink-0 text-subtle group-open:hidden">show</span>
+              <span class="ml-auto hidden shrink-0 text-subtle group-open:inline">hide</span>
             </summary>
             <pre
               class="overflow-x-auto border-t border-line/70 bg-canvas px-4 py-3 font-mono text-xs text-fg-soft sm:px-5">{JSON.stringify(

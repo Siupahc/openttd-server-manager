@@ -45,6 +45,21 @@
     'border-accent/25 bg-accent/10 text-accent-fg signal:border-transparent signal:bg-transparent signal:bg-linear-to-r signal:from-accent/20 signal:to-transparent signal:text-fg-strong pixel:border-2 pixel:border-black pixel:bg-accent pixel:text-on-accent pixel:shadow-[inset_2px_2px_0_var(--accent-bevel-hi),inset_-2px_-2px_0_var(--accent-bevel-lo)]';
   const IDLE = 'border-transparent text-muted hover:bg-raised/70 hover:text-fg-strong';
 
+  let panel = $state<HTMLElement>();
+  let closeButton = $state<HTMLButtonElement>();
+
+  // The open drawer takes the focus, then gives it back unless it went elsewhere.
+  $effect(() => {
+    if (!open) return;
+    const opener = document.activeElement;
+    closeButton?.focus();
+    return () => {
+      const { activeElement } = document;
+      const elsewhere = activeElement !== document.body && !panel?.contains(activeElement);
+      if (!elsewhere && opener instanceof HTMLElement) opener.focus();
+    };
+  });
+
   const activeServer = $derived(
     router.route.name === 'server-detail' ? router.route.params.id : null,
   );
@@ -63,10 +78,11 @@
 {/if}
 
 <aside
+  bind:this={panel}
   id="sidebar"
-  class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-[translate,width,visibility] duration-200 motion-reduce:transition-none lg:visible lg:translate-x-0 {open
-    ? 'translate-x-0'
-    : 'invisible -translate-x-full'} {collapsed ? 'lg:w-16' : ''}"
+  class="fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface duration-200 motion-reduce:transition-none lg:visible lg:translate-x-0 {open
+    ? 'translate-x-0 transition-[translate,width]'
+    : 'invisible -translate-x-full transition-[translate,width,visibility]'} {collapsed ? 'lg:w-16' : ''}"
 >
   <span class="pointer-events-none absolute inset-y-0 left-0 hidden w-1 bg-accent signal:block" aria-hidden="true"></span>
   <div class="flex h-16 shrink-0 items-center gap-3 border-b border-line px-4 {centerWhenCollapsed}">
@@ -76,6 +92,7 @@
       <div class="truncate text-xs text-subtle">Server control panel</div>
     </div>
     <button
+      bind:this={closeButton}
       type="button"
       class="rounded-md p-1 text-muted hover:bg-raised hover:text-fg-strong lg:hidden"
       aria-label="Close navigation"
@@ -110,7 +127,7 @@
 
     <div class={hideWhenCollapsed}>
       <div class="mb-1 flex items-center justify-between gap-2 pr-1 pl-3">
-        <p class="label text-faint">Servers</p>
+        <p class="label text-subtle">Servers</p>
         <a
           href="/servers/new"
           use:link
@@ -126,13 +143,13 @@
         </a>
       </div>
       {#if servers.totalCount === 0}
-        <p class="px-3 py-1 text-xs text-faint">
+        <p class="px-3 py-1 text-xs text-subtle">
           {servers.hydrated ? 'No servers yet' : 'Loading…'}
         </p>
       {:else}
         <ul class="space-y-0.5">
           {#each servers.list as server (server.id)}
-            {@const view = serverStateView(server.runtime.state)}
+            {@const view = serverStateView(server.runtime.state, servers.stale)}
             {@const active = activeServer === server.id}
             <li>
               <a
@@ -151,7 +168,7 @@
                 <span class="min-w-0 flex-1 truncate">{server.name}</span>
                 <span class="sr-only">{view.label}</span>
                 {#if server.runtime.playerCount > 0}
-                  <span class="font-mono text-xs text-subtle" title="Connected players">
+                  <span class="font-mono text-xs {active ? '' : 'text-subtle'}" title="Connected players">
                     {server.runtime.playerCount}
                   </span>
                 {/if}

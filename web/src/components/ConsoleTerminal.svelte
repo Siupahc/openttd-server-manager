@@ -168,7 +168,7 @@
       bind:this={scroller}
       {@attach stickOnResize}
       onscroll={trackScroll}
-      class="h-96 overflow-y-auto py-2 font-mono text-xs leading-5 sm:h-128"
+      class="log-view overflow-y-auto py-2 font-mono text-xs leading-5"
       role="log"
       aria-label="Console output of {server.name}"
       aria-live="off"
@@ -177,7 +177,7 @@
       {#each visible as entry (entry.id)}
         <div class="flex gap-3 px-3 hover:bg-surface sm:px-4">
           <time
-            class="shrink-0 text-faint select-none"
+            class="shrink-0 text-subtle select-none"
             datetime={entry.timestamp}
             title={formatDateTime(entry.timestamp)}
           >
@@ -189,7 +189,7 @@
           >
         </div>
       {:else}
-        <p class="px-4 py-10 text-center font-sans text-sm text-faint">
+        <p class="px-4 py-10 text-center font-sans text-sm text-subtle">
           {#if needle}
             No line matches the filter.
           {:else if session.historyStatus === 'loading'}

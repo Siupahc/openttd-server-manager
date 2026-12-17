@@ -1,8 +1,8 @@
 <script lang="ts">
+  import CircleArrowUp from '@lucide/svelte/icons/circle-arrow-up';
   import Download from '@lucide/svelte/icons/download';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import Sparkles from '@lucide/svelte/icons/sparkles';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { onMount } from 'svelte';
   import { deleteVersion, type Flavor, type ReleaseChannel, type ServerRef } from '../lib/api';
@@ -228,7 +228,7 @@
       {:else if upgrade}
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/10 p-3 text-sm text-accent-fg">
           <p class="flex min-w-0 flex-1 basis-60 items-start gap-2">
-            <Sparkles class="mt-0.5 size-4 shrink-0 text-accent-fg" />
+            <CircleArrowUp class="mt-0.5 size-4 shrink-0 text-accent-fg" />
             <span>
               <strong class="font-mono">{formatVersionLabel(upgrade, flavor)}</strong> is available. Once installed, pick it
               in a server's settings.

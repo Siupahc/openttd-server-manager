@@ -6,21 +6,40 @@
   import Square from '@lucide/svelte/icons/square';
   import type { ServerView } from '../lib/api';
   import { lifecycle } from '../lib/lifecycle.svelte';
+  import DisconnectConfirm from './DisconnectConfirm.svelte';
 
-  let { server }: { server: ServerView } = $props();
+  interface Props {
+    server: ServerView;
+    /** Shows icons alone for the buttons of a running server, for table rows. */
+    compact?: boolean;
+  }
+
+  let { server, compact = false }: Props = $props();
+
+  const size = $derived(compact ? '!px-2' : '');
+  /** Compact labels are still read by screen readers. */
+  const text = $derived(compact ? 'sr-only' : '');
 
   const pending = $derived(lifecycle.pending(server.id));
-  const state = $derived(server.runtime.state);
+  const runState = $derived(server.runtime.state);
   // A restart passes through "stopped": keep the same buttons until it is done.
   const showStart = $derived(
     pending === 'stop' || pending === 'restart'
       ? false
-      : pending === 'start' || state === 'stopped' || state === 'crashed',
+      : pending === 'start' || runState === 'stopped' || runState === 'crashed',
   );
-  const locked = $derived(pending !== undefined || state === 'stopping');
+  const locked = $derived(pending !== undefined || runState === 'stopping');
   // Pausing goes through the admin port, which a starting server does not have yet.
-  const canPause = $derived(state === 'running' && server.runtime.adminConnected);
+  const canPause = $derived(runState === 'running' && server.runtime.adminConnected);
   const paused = $derived(server.runtime.paused);
+
+  /** The action waiting for a confirmation, as it would drop players. */
+  let confirming = $state<'stop' | 'restart' | null>(null);
+
+  function end(action: 'stop' | 'restart'): void {
+    if (server.runtime.playerCount > 0) confirming = action;
+    else void lifecycle.run(server, action);
+  }
 </script>
 
 {#if showStart}
@@ -43,63 +62,69 @@
     {#if paused}
       <button
         type="button"
-        class="btn btn-primary"
+        class="btn btn-primary {size}"
         disabled={locked}
         title="Resume the game clock"
         onclick={() => lifecycle.setPaused(server, false)}
       >
         {#if pending === 'unpause'}
           <LoaderCircle class="size-4 animate-spin" />
-          Resuming…
+          <span class={text}>Resuming…</span>
         {:else}
           <Play class="size-4" />
-          Resume
+          <span class={text}>Resume</span>
         {/if}
       </button>
     {:else}
       <button
         type="button"
-        class="btn btn-secondary"
+        class="btn btn-secondary {size}"
         disabled={locked}
-        title="Stop the game clock"
+        title="{compact ? 'Pause: stop' : 'Stop'} the game clock"
         onclick={() => lifecycle.setPaused(server, true)}
       >
         {#if pending === 'pause'}
           <LoaderCircle class="size-4 animate-spin" />
-          Pausing…
+          <span class={text}>Pausing…</span>
         {:else}
           <Pause class="size-4" />
-          Pause
+          <span class={text}>Pause</span>
         {/if}
       </button>
     {/if}
   {/if}
   <button
     type="button"
-    class="btn btn-secondary"
+    class="btn btn-secondary {size}"
     disabled={locked}
-    onclick={() => lifecycle.run(server, 'stop')}
+    title={compact ? 'Stop the server' : undefined}
+    onclick={() => end('stop')}
   >
-    {#if pending === 'stop' || (state === 'stopping' && pending === undefined)}
+    {#if pending === 'stop' || (runState === 'stopping' && pending === undefined)}
       <LoaderCircle class="size-4 animate-spin" />
-      Stopping…
+      <span class={text}>Stopping…</span>
     {:else}
       <Square class="size-4" />
-      Stop
+      <span class={text}>Stop</span>
     {/if}
   </button>
   <button
     type="button"
-    class="btn btn-secondary"
+    class="btn btn-secondary {size}"
     disabled={locked}
-    onclick={() => lifecycle.run(server, 'restart')}
+    title={compact ? 'Restart the server' : undefined}
+    onclick={() => end('restart')}
   >
     {#if pending === 'restart'}
       <LoaderCircle class="size-4 animate-spin" />
-      Restarting…
+      <span class={text}>Restarting…</span>
     {:else}
       <RotateCw class="size-4" />
-      Restart
+      <span class={text}>Restart</span>
     {/if}
   </button>
+{/if}
+
+{#if confirming}
+  <DisconnectConfirm {server} action={confirming} onclose={() => (confirming = null)} />
 {/if}

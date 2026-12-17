@@ -38,13 +38,16 @@
 
   const ALL = 'all';
 
+  /** Folded by default: most servers keep these rules as they are. */
+  let open = $state(false);
   let query = $state('');
   let category = $state(ALL);
   let modifiedOnly = $state(false);
   let jgrppOnly = $state(false);
 
-  /** Clears filters so `settingId` is visible, then scrolls to and focuses it. */
+  /** Unfolds the rules and clears filters so `settingId` is visible, then scrolls to and focuses it. */
   export async function reveal(settingId: string): Promise<void> {
+    open = true;
     query = '';
     category = ALL;
     modifiedOnly = false;
@@ -176,182 +179,187 @@
       </Alert>
     </div>
   {:else}
-    <div class="space-y-3 border-b border-line p-4 sm:p-5">
-      <div class="flex flex-wrap items-center gap-3">
-        <label class="relative min-w-0 flex-1 basis-56">
-          <span class="sr-only">Search locked game rules</span>
-          <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-          <input type="search" class="input !pl-9" placeholder="Search locked rules…" bind:value={query} />
-        </label>
-        {#if flavor === 'jgrpp'}
-          <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
-            <input type="checkbox" class="checkbox" bind:checked={jgrppOnly} />
-            JGRPP only ({jgrppCount})
+    <details bind:open>
+      <summary class="px-4 py-3 text-sm font-medium text-fg-soft hover:text-fg-strong sm:px-5">
+        {defs.length} rules, {dirtyCount === 0 ? 'all at their default' : `${dirtyCount} changed`}
+      </summary>
+      <div class="space-y-3 border-y border-line p-4 sm:p-5">
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="relative min-w-0 flex-1 basis-56">
+            <span class="sr-only">Search locked game rules</span>
+            <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+            <input type="search" class="input !pl-9" placeholder="Search locked rules…" bind:value={query} />
           </label>
+          {#if flavor === 'jgrpp'}
+            <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
+              <input type="checkbox" class="checkbox" bind:checked={jgrppOnly} />
+              JGRPP only ({jgrppCount})
+            </label>
+          {/if}
+          {#if dirtyCount > 0}
+            <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
+              <input type="checkbox" class="checkbox" bind:checked={modifiedOnly} />
+              Modified ({dirtyCount})
+            </label>
+            <button
+              type="button"
+              class="btn btn-secondary !px-2.5 !py-1 text-xs"
+              {disabled}
+              onclick={() => drafts.clear()}
+            >
+              <RotateCcw class="size-3.5" />
+              Reset all
+            </button>
+          {/if}
+        </div>
+        <PillGroup label="Locked rule category" options={pills} value={category} onselect={(next) => (category = next)} />
+        {#if invalidDefs.length > 0}
+          <p class="text-xs text-danger-fg" aria-live="polite">
+            {invalidDefs.length} invalid {invalidDefs.length === 1 ? 'value' : 'values'}:
+            {invalidDefs.map((def) => def.label).join(', ')}.
+          </p>
         {/if}
-        {#if dirtyCount > 0}
-          <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
-            <input type="checkbox" class="checkbox" bind:checked={modifiedOnly} />
-            Modified ({dirtyCount})
-          </label>
+      </div>
+
+      {#if groups.length === 0}
+        <div class="px-4 py-10 text-center text-sm text-subtle">
+          <p>No locked rule matches these filters.</p>
           <button
             type="button"
-            class="btn btn-secondary !px-2.5 !py-1 text-xs"
-            {disabled}
-            onclick={() => drafts.clear()}
+            class="btn btn-secondary mt-3"
+            onclick={() => {
+              query = '';
+              category = ALL;
+              modifiedOnly = false;
+              jgrppOnly = false;
+            }}
           >
-            <RotateCcw class="size-3.5" />
-            Reset all
+            <X class="size-4" />
+            Reset filters
           </button>
-        {/if}
-      </div>
-      <PillGroup label="Locked rule category" options={pills} value={category} onselect={(next) => (category = next)} />
-      {#if invalidDefs.length > 0}
-        <p class="text-xs text-danger-fg" aria-live="polite">
-          {invalidDefs.length} invalid {invalidDefs.length === 1 ? 'value' : 'values'}:
-          {invalidDefs.map((def) => def.label).join(', ')}.
-        </p>
-      {/if}
-    </div>
-
-    {#if groups.length === 0}
-      <div class="px-4 py-10 text-center text-sm text-subtle">
-        <p>No locked rule matches these filters.</p>
-        <button
-          type="button"
-          class="btn btn-secondary mt-3"
-          onclick={() => {
-            query = '';
-            category = ALL;
-            modifiedOnly = false;
-            jgrppOnly = false;
-          }}
-        >
-          <X class="size-4" />
-          Reset filters
-        </button>
-      </div>
-    {:else}
-      <div class="divide-y divide-line">
-        {#each groups as group (group.info.id)}
-          <div>
-            <div class="bg-raised/60 px-4 py-2 sm:px-5">
-              <h3 class="text-xs font-semibold tracking-wide text-muted uppercase">{group.info.label}</h3>
-            </div>
-            <div class="divide-y divide-line/70">
-              {#each group.defs as def (def.id)}
-                {@const id = `newgame-${def.id}`}
-                {@const rowDisabled = disabled || isLockedByCalendar(def)}
-                {@const dirty = !isLockedByCalendar(def) && drafts.has(def.id)}
-                {@const value = valueOf(def)}
-                {@const error = errorOf(def)}
-                {@const text = typeof value === 'string' ? value : ''}
-                <div
-                  class="grid gap-x-6 gap-y-2 border-l-2 px-4 py-3 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] {dirty
-                    ? 'border-l-accent-hi bg-accent/5'
-                    : 'border-l-transparent'}"
-                >
-                  <div class="min-w-0 space-y-1">
-                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <label id="{id}-label" for={id} class="text-sm font-medium text-fg-strong">{def.label}</label>
-                      {#if def.jgrppOnly}
-                        <span class="badge !tone-special" title="This setting only exists in JGR's Patch Pack">JGRPP</span>
-                      {/if}
-                      {#if dirty}
-                        <span class="inline-flex items-center gap-1 text-xs text-accent-fg">
-                          <span class="size-1.5 rounded-pill bg-accent-hi"></span>
-                          Modified
-                        </span>
-                      {/if}
-                    </div>
-                    <p class="font-mono text-xs break-all text-faint">{def.id}</p>
-                    <p id="{id}-description" class="text-xs text-muted">{def.description}</p>
-                  </div>
-
-                  <div class="min-w-0 space-y-1">
-                    <div class="flex items-center gap-2 md:justify-end">
-                      {#if def.type === 'bool'}
-                        <span class="text-xs text-subtle" aria-hidden="true">{value ? 'On' : 'Off'}</span>
-                        <Switch
-                          {id}
-                          labelledby="{id}-label"
-                          describedby="{id}-description"
-                          checked={value === true}
-                          disabled={rowDisabled}
-                          onchange={(checked) => setValue(def, checked)}
-                        />
-                      {:else if def.type === 'int'}
-                        <input
-                          {id}
-                          type="number"
-                          class="input font-mono"
-                          min={def.allowZero ? 0 : def.min}
-                          max={def.max}
-                          step={def.step ?? 1}
-                          aria-invalid={error !== undefined}
-                          aria-describedby="{id}-description {id}-help"
-                          disabled={rowDisabled}
-                          bind:value={
-                            () => (typeof value === 'number' ? value : null),
-                            (next: number | null) => setValue(def, next)
-                          }
-                        />
-                        {#if def.unit}
-                          <span class="shrink-0 text-xs text-subtle">{def.unit}</span>
+        </div>
+      {:else}
+        <div class="divide-y divide-line">
+          {#each groups as group (group.info.id)}
+            <div>
+              <div class="bg-raised/60 px-4 py-2 sm:px-5">
+                <h3 class="text-xs font-semibold tracking-wide text-muted uppercase">{group.info.label}</h3>
+              </div>
+              <div class="divide-y divide-line/70">
+                {#each group.defs as def (def.id)}
+                  {@const id = `newgame-${def.id}`}
+                  {@const rowDisabled = disabled || isLockedByCalendar(def)}
+                  {@const dirty = !isLockedByCalendar(def) && drafts.has(def.id)}
+                  {@const value = valueOf(def)}
+                  {@const error = errorOf(def)}
+                  {@const text = typeof value === 'string' ? value : ''}
+                  <div
+                    class="grid gap-x-6 gap-y-2 border-l-2 px-4 py-3 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] {dirty
+                      ? 'border-l-accent-hi bg-accent/5'
+                      : 'border-l-transparent'}"
+                  >
+                    <div class="min-w-0 space-y-1">
+                      <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <label id="{id}-label" for={id} class="text-sm font-medium text-fg-strong">{def.label}</label>
+                        {#if def.jgrppOnly}
+                          <span class="badge !tone-special" title="This setting only exists in JGR's Patch Pack">JGRPP</span>
                         {/if}
-                      {:else if def.type === 'enum'}
-                        <select
-                          {id}
-                          class="input"
-                          aria-describedby="{id}-description {id}-help"
-                          disabled={rowDisabled}
-                          bind:value={() => text, (next: string) => setValue(def, next)}
-                        >
-                          {#each def.options ?? [] as option (option.value)}
-                            <option value={option.value}>{option.label}</option>
-                          {/each}
-                        </select>
-                      {:else}
-                        <input
-                          {id}
-                          type="text"
-                          class="input"
-                          autocomplete="off"
-                          spellcheck="false"
-                          aria-invalid={error !== undefined}
-                          aria-describedby="{id}-description {id}-help"
-                          disabled={rowDisabled}
-                          bind:value={() => text, (next: string) => setValue(def, next)}
-                        />
-                      {/if}
-
-                      {#if dirty}
-                        <button
-                          type="button"
-                          class="shrink-0 rounded p-1 text-subtle hover:text-fg-strong disabled:opacity-50"
-                          aria-label="Reset {def.label} to default"
-                          title="Reset to default"
-                          disabled={rowDisabled}
-                          onclick={() => drafts.delete(def.id)}
-                        >
-                          <RotateCcw class="size-4" />
-                        </button>
-                      {/if}
+                        {#if dirty}
+                          <span class="inline-flex items-center gap-1 text-xs text-accent-fg">
+                            <span class="size-1.5 rounded-pill bg-accent-hi"></span>
+                            Modified
+                          </span>
+                        {/if}
+                      </div>
+                      <p class="font-mono text-xs break-all text-subtle">{def.id}</p>
+                      <p id="{id}-description" class="text-xs text-muted">{def.description}</p>
                     </div>
 
-                    <p
-                      id="{id}-help"
-                      class="text-xs md:text-right {error ? 'text-danger-fg' : 'text-subtle'}"
-                    >
-                      {error ?? hintOf(def)}
-                    </p>
+                    <div class="min-w-0 space-y-1">
+                      <div class="flex items-center gap-2 md:justify-end">
+                        {#if def.type === 'bool'}
+                          <span class="text-xs text-subtle" aria-hidden="true">{value ? 'On' : 'Off'}</span>
+                          <Switch
+                            {id}
+                            labelledby="{id}-label"
+                            describedby="{id}-description"
+                            checked={value === true}
+                            disabled={rowDisabled}
+                            onchange={(checked) => setValue(def, checked)}
+                          />
+                        {:else if def.type === 'int'}
+                          <input
+                            {id}
+                            type="number"
+                            class="input font-mono"
+                            min={def.allowZero ? 0 : def.min}
+                            max={def.max}
+                            step={def.step ?? 1}
+                            aria-invalid={error !== undefined}
+                            aria-describedby="{id}-description {id}-help"
+                            disabled={rowDisabled}
+                            bind:value={
+                              () => (typeof value === 'number' ? value : null),
+                              (next: number | null) => setValue(def, next)
+                            }
+                          />
+                          {#if def.unit}
+                            <span class="shrink-0 text-xs text-subtle">{def.unit}</span>
+                          {/if}
+                        {:else if def.type === 'enum'}
+                          <select
+                            {id}
+                            class="input"
+                            aria-describedby="{id}-description {id}-help"
+                            disabled={rowDisabled}
+                            bind:value={() => text, (next: string) => setValue(def, next)}
+                          >
+                            {#each def.options ?? [] as option (option.value)}
+                              <option value={option.value}>{option.label}</option>
+                            {/each}
+                          </select>
+                        {:else}
+                          <input
+                            {id}
+                            type="text"
+                            class="input"
+                            autocomplete="off"
+                            spellcheck="false"
+                            aria-invalid={error !== undefined}
+                            aria-describedby="{id}-description {id}-help"
+                            disabled={rowDisabled}
+                            bind:value={() => text, (next: string) => setValue(def, next)}
+                          />
+                        {/if}
+
+                        {#if dirty}
+                          <button
+                            type="button"
+                            class="shrink-0 rounded p-1 text-subtle hover:text-fg-strong disabled:opacity-50"
+                            aria-label="Reset {def.label} to default"
+                            title="Reset to default"
+                            disabled={rowDisabled}
+                            onclick={() => drafts.delete(def.id)}
+                          >
+                            <RotateCcw class="size-4" />
+                          </button>
+                        {/if}
+                      </div>
+
+                      <p
+                        id="{id}-help"
+                        class="text-xs md:text-right {error ? 'text-danger-fg' : 'text-subtle'}"
+                      >
+                        {error ?? hintOf(def)}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              {/each}
+                {/each}
+              </div>
             </div>
-          </div>
-        {/each}
-      </div>
-    {/if}
+          {/each}
+        </div>
+      {/if}
+    </details>
   {/if}
 </Card>

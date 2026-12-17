@@ -92,17 +92,17 @@
         {@const view = activityView(entry.action)}
         {@const server = global && entry.serverId ? servers.byId(entry.serverId) : undefined}
         <li class="flex items-start gap-3 px-4 sm:px-5 {global ? 'py-2' : 'py-3'}">
-          <span
-            class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg border {view.classes}"
-            title={view.label}
-          >
-            <view.icon class="size-3.5" />
+          <span class="mt-0.5 shrink-0 {view.classes}" title={view.label}>
+            <view.icon class="size-4" />
             <span class="sr-only">{view.label}:</span>
           </span>
           <div class="min-w-0 flex-1">
             <p class="text-sm break-words text-fg">{entry.summary}</p>
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
-              <span class="break-all">by <span class="text-muted">{entry.actor}</span></span>
+              <!-- "Noor left the game" already says who. -->
+              {#if !entry.summary.startsWith(`${entry.actor} `)}
+                <span class="break-all">by <span class="text-muted">{entry.actor}</span></span>
+              {/if}
               {#if server}
                 <a href={serverHref(server.id)} use:link class="badge max-w-48 hover:border-accent/50 hover:text-accent-fg">
                   <span class="truncate">{server.name}</span>

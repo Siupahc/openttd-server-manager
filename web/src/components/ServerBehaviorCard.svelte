@@ -39,7 +39,7 @@
     {
       key: 'publicStatus',
       label: 'Public status page',
-      hint: 'Share a read-only status page showing players, game date, and companies without requiring a login. No player IPs or admin controls are exposed.',
+      hint: "Share a read-only page with the server's name, description, address, map, game date, players and companies, without requiring a login. No player IPs or admin controls are exposed.",
     },
   ] as const;
 

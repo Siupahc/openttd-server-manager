@@ -1,24 +1,18 @@
 <script lang="ts">
-  import Cpu from '@lucide/svelte/icons/cpu';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Plus from '@lucide/svelte/icons/plus';
-  import Radio from '@lucide/svelte/icons/radio';
   import Server from '@lucide/svelte/icons/server';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import Users from '@lucide/svelte/icons/users';
   import { onMount } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
   import ActivityFeed from '../components/ActivityFeed.svelte';
   import PillGroup from '../components/PillGroup.svelte';
   import ServerCard from '../components/ServerCard.svelte';
   import ServerTable from '../components/ServerTable.svelte';
   import StatCard from '../components/StatCard.svelte';
-  import { formatLatency, formatVersion } from '../lib/format';
   import { link } from '../lib/router.svelte';
-  import { connectionView, openttdView } from '../lib/status';
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
-  import { ws } from '../lib/ws.svelte';
 
   onMount(() => system.load());
 
@@ -48,62 +42,37 @@
     }
   }
 
-  // The table needs room; narrow screens always get cards.
-  const wide = new MediaQuery('min-width: 48rem');
-  const showTable = $derived(layout === 'table' && wide.current);
+  // The table needs room of its own, whatever the sidebar leaves of the screen.
+  // Narrower lists always get cards.
+  const TABLE_MIN_REM = 56;
+  let listWidth = $state(0);
+  const wide = $derived(
+    listWidth >= TABLE_MIN_REM * parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+  const showTable = $derived(layout === 'table' && wide);
 
   const serversHint = $derived.by(() => {
     if (!servers.hydrated) return 'Waiting for live data';
+    if (servers.stale) return 'Last known state';
     if (servers.totalCount === 0) return 'No servers configured';
     return `${servers.runningCount} running of ${servers.totalCount}`;
-  });
-
-  const connection = $derived(connectionView(ws.status));
-  const connectionHint = $derived.by(() => {
-    if (!ws.isConnected) return 'Waiting for the backend';
-    const parts: string[] = [];
-    if (ws.serverVersion) parts.push(formatVersion(ws.serverVersion));
-    if (ws.latencyMs !== null) parts.push(formatLatency(ws.latencyMs));
-    return parts.join(' · ') || 'Connected';
-  });
-
-  const openttd = $derived(openttdView(system.info, system.error));
-  const openttdHint = $derived.by(() => {
-    if (system.error) return system.error.message;
-    if (!system.info) return 'Querying the manager';
-    if (!system.info.openttdAvailable) return system.info.openttdBin;
-    return system.info.openttdVersion || system.info.openttdBin;
   });
 </script>
 
 <div class="space-y-6">
-  <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  <div class="grid grid-cols-2 gap-4">
     <StatCard
       label="Active servers"
       value={servers.hydrated ? `${servers.runningCount} / ${servers.totalCount}` : '—'}
       hint={serversHint}
-      tone={servers.runningCount > 0 ? 'ok' : 'neutral'}
+      tone={servers.runningCount > 0 && !servers.stale ? 'ok' : 'neutral'}
       icon={Server}
     />
     <StatCard
       label="Online players"
       value={servers.hydrated ? String(servers.totalPlayers) : '—'}
-      hint="Across all servers"
+      hint={servers.stale ? 'Last known count' : 'On all servers'}
       icon={Users}
-    />
-    <StatCard
-      label="WebSocket"
-      value={connection.label}
-      hint={connectionHint}
-      tone={connection.tone}
-      icon={Radio}
-    />
-    <StatCard
-      label="OpenTTD binary"
-      value={openttd.label}
-      hint={openttdHint}
-      tone={openttd.tone}
-      icon={Cpu}
     />
   </div>
 
@@ -121,13 +90,13 @@
     </div>
   {/if}
 
-  <section class="space-y-4" aria-labelledby="servers-heading">
+  <section class="space-y-4" aria-labelledby="servers-heading" bind:clientWidth={listWidth}>
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 id="servers-heading" class="title text-lg font-semibold text-fg-strong signal:text-xl signal:font-bold">
         Servers
       </h2>
       <div class="flex flex-wrap items-center gap-2">
-        {#if wide.current && servers.totalCount > 0}
+        {#if wide && servers.totalCount > 0}
           <PillGroup label="Server layout" variant="segmented" options={LAYOUTS} value={layout} onselect={selectLayout} />
         {/if}
         <a href="/servers/new" use:link class="btn btn-primary">

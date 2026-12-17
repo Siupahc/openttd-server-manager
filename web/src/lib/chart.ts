@@ -10,21 +10,20 @@ export function formatGameDate(gameDate: string, withDay = true): string {
   return withDay ? `${day} ${name} ${year}` : `${name} ${year}`;
 }
 
-/** Rounds a step up to 1, 2, 2.5 or 5 times a power of ten. */
-function niceStep(rough: number, integer: boolean): number {
+/** Rounds a step up to 1, 2, 2.5 or 5 times a power of ten, as a whole number. */
+function niceStep(rough: number): number {
   const magnitude = 10 ** Math.floor(Math.log10(rough));
   const scaled = rough / magnitude;
   const factor = [1, 2, 2.5, 5, 10].find((candidate) => scaled <= candidate) ?? 10;
-  const step = factor * magnitude;
-  return integer ? Math.max(1, Math.ceil(step)) : step;
+  return Math.max(1, Math.ceil(factor * magnitude));
 }
 
-/** Evenly spaced round values covering all of `values` as well as zero. */
-export function niceTicks(values: readonly number[], integer: boolean, count = 4): number[] {
+/** Evenly spaced whole values covering all of `values` as well as zero. */
+export function niceTicks(values: readonly number[], count = 4): number[] {
   const low = Math.min(0, ...values);
   let high = Math.max(0, ...values);
-  if (high === low) high = low + (integer ? count : 1);
-  const step = niceStep((high - low) / count, integer);
+  if (high === low) high = low + count;
+  const step = niceStep((high - low) / count);
   const first = Math.floor(low / step);
   const last = Math.ceil(high / step);
   return Array.from({ length: last - first + 1 }, (_, index) => (first + index) * step);

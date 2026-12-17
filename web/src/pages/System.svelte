@@ -90,7 +90,7 @@
 
 <div class="space-y-6">
   <div class="grid items-start gap-6 xl:grid-cols-2">
-    <Card title="Runtime" description="GET /api/v1/system/info">
+    <Card title="Runtime" description="The manager and the OpenTTD build it uses by default">
       {#snippet actions()}
         <StatusPill tone={openttd.tone} label="OpenTTD: {openttd.label}" />
         <button type="button" class="btn btn-secondary" disabled={system.loading} onclick={refresh}>
@@ -122,7 +122,7 @@
       {/if}
     </Card>
 
-    <Card title="Live connection" description="WebSocket /api/ws">
+    <Card title="Live connection" description="Pushes server states, logs and players to this page">
       {#snippet actions()}
         <ConnectionBadge />
         {#if ws.status === 'disconnected'}

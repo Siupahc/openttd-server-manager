@@ -195,7 +195,7 @@
       bind:this={scroller}
       {@attach stickOnResize}
       onscroll={trackScroll}
-      class="h-96 overflow-y-auto py-2 text-sm sm:h-128"
+      class="log-view overflow-y-auto py-2 text-sm"
       role="log"
       aria-label="Chat of {server.name}"
       tabindex="0"
@@ -208,7 +208,7 @@
             : 'border-transparent'}"
         >
           <time
-            class="shrink-0 pt-0.5 font-mono text-xs text-faint select-none"
+            class="shrink-0 pt-0.5 font-mono text-xs text-subtle select-none"
             datetime={message.timestamp}
             title={formatDateTime(message.timestamp)}
           >
@@ -253,7 +253,7 @@
           </div>
         </div>
       {:else}
-        <div class="px-4 py-12 text-center text-sm text-faint">
+        <div class="px-4 py-12 text-center text-sm text-subtle">
           {#if session.messages === null && session.loading}
             <LoaderCircle class="mx-auto mb-2 size-6 animate-spin motion-reduce:animate-none" />
             Loading the chat…
@@ -381,7 +381,7 @@
           Click a player's name to whisper. Team chat between players stays private to their company.
         </p>
       {/if}
-      <span class="font-mono tabular-nums {tooLong ? 'text-danger-fg' : 'text-faint'}">
+      <span class="font-mono tabular-nums {tooLong ? 'text-danger-fg' : 'text-subtle'}">
         {bytes} / {MAX_CHAT_BYTES} bytes
       </span>
     </div>

@@ -26,7 +26,7 @@
     newGRFKey,
     parseParams,
   } from '../lib/newgrfs';
-  import { link } from '../lib/router.svelte';
+  import { link, router } from '../lib/router.svelte';
   import { servers } from '../lib/servers.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
@@ -72,6 +72,7 @@
   const savedSignature = $derived(signature(saved));
   const rows = $derived(draft?.rows ?? saved);
   const dirty = $derived(draft !== null);
+  $effect(() => router.guard(() => dirty));
   const outdated = $derived(draft !== null && draft.base !== savedSignature);
   const libraryKeys = $derived(library.data ? new Set(library.data.map(newGRFKey)) : null);
   const parsed = $derived(rows.map((row) => parseParams(row.paramsText)));

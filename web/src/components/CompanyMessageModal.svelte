@@ -3,6 +3,7 @@
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import SendHorizontal from '@lucide/svelte/icons/send-horizontal';
   import { MAX_CHAT_BYTES } from '../lib/chat.svelte';
+  import { showModal } from '../lib/dialog';
   import { utf8Length } from '../lib/format';
 
   interface Props {
@@ -24,12 +25,6 @@
   const bytes = $derived(utf8Length(message));
   const tooLong = $derived(bytes > MAX_CHAT_BYTES);
   const canSend = $derived(!busy && message !== '' && !tooLong);
-
-  /** A native modal dialog brings focus trapping and an inert background. */
-  function showModal(dialog: HTMLDialogElement): () => void {
-    dialog.showModal();
-    return () => dialog.close();
-  }
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
@@ -81,7 +76,7 @@
               Shown in the company chat to {online} online player{online === 1 ? '' : 's'}.
             </p>
           {/if}
-          <span class="font-mono tabular-nums {tooLong ? 'text-danger-fg' : 'text-faint'}">
+          <span class="font-mono tabular-nums {tooLong ? 'text-danger-fg' : 'text-subtle'}">
             {bytes} / {MAX_CHAT_BYTES} bytes
           </span>
         </div>

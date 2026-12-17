@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Search from '@lucide/svelte/icons/search';
   import type { ServerView } from '../lib/api';
+  import { router } from '../lib/router.svelte';
   import GuidedSettings from './GuidedSettings.svelte';
   import PillGroup from './PillGroup.svelte';
   import RawConfigEditor from './RawConfigEditor.svelte';
@@ -21,6 +23,15 @@
   let guidedDirty = $state(false);
   let rawDirty = $state(false);
   let versionDirty = $state(false);
+  let query = $state('');
+
+  /** A search hides the cards it does not match, but never unsaved edits. */
+  const VERSION_TERMS = 'openttd version release build vanilla jgrpp';
+  const showVersion = $derived(
+    mode === 'raw' || versionDirty || VERSION_TERMS.includes(query.trim().toLowerCase()),
+  );
+
+  $effect(() => router.guard(() => guidedDirty || rawDirty || versionDirty));
 
   function select(next: Mode): void {
     mode = next;
@@ -28,19 +39,24 @@
   }
 </script>
 
-<svelte:window
-  onbeforeunload={(event) => {
-    if (guidedDirty || rawDirty || versionDirty) event.preventDefault();
-  }}
-/>
-
 <div class="space-y-4">
-  <ServerVersionCard {server} ondirty={(dirty) => (versionDirty = dirty)} />
+  <div class="flex flex-wrap items-center gap-3">
+    <PillGroup label="Editing mode" variant="segmented" options={MODES} value={mode} onselect={select} />
+    {#if mode === 'guided'}
+      <label class="relative min-w-0 flex-1 basis-60">
+        <span class="sr-only">Search settings</span>
+        <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
+        <input type="search" class="input !pl-9" placeholder="Search settings…" bind:value={query} />
+      </label>
+    {/if}
+  </div>
 
-  <PillGroup label="Editing mode" variant="segmented" options={MODES} value={mode} onselect={select} />
+  <div hidden={!showVersion}>
+    <ServerVersionCard {server} ondirty={(dirty) => (versionDirty = dirty)} />
+  </div>
 
   <div hidden={mode !== 'guided'}>
-    <GuidedSettings {server} ondirty={(dirty) => (guidedDirty = dirty)} />
+    <GuidedSettings {server} bind:query ondirty={(dirty) => (guidedDirty = dirty)} />
   </div>
   {#if rawOpened}
     <div hidden={mode !== 'raw'}>

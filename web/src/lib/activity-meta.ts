@@ -32,12 +32,12 @@ export interface ActivityView {
   classes: string;
 }
 
-const EMERALD = 'tone-ok';
-const ROSE = 'tone-danger';
-const AMBER = 'tone-warn';
-const SKY = 'tone-info';
-const VIOLET = 'tone-special';
-const ZINC = 'border-line-strong bg-raised/60 text-muted';
+const EMERALD = 'text-ok-fg';
+const ROSE = 'text-danger-fg';
+const AMBER = 'text-warn-fg';
+const SKY = 'text-info-fg';
+const VIOLET = 'text-special-fg';
+const ZINC = 'text-muted';
 
 const VIEWS: Record<string, [IconComponent, string]> = {
   'server.created': [Plus, EMERALD],

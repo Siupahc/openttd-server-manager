@@ -5,6 +5,7 @@
   import type { ServerView } from '../lib/api';
   import { lifecycle } from '../lib/lifecycle.svelte';
   import { pendingLabel } from '../lib/settings-meta';
+  import DisconnectConfirm from './DisconnectConfirm.svelte';
 
   let { server }: { server: ServerView } = $props();
 
@@ -12,6 +13,13 @@
 
   const changes = $derived(server.runtime.pendingRestart);
   const pending = $derived(lifecycle.pending(server.id));
+
+  let confirming = $state(false);
+
+  function restart(): void {
+    if (server.runtime.playerCount > 0) confirming = true;
+    else void lifecycle.run(server, 'restart');
+  }
 </script>
 
 <div
@@ -43,7 +51,7 @@
     type="button"
     class="btn btn-secondary !border-warn/40 !text-warn-fg"
     disabled={pending !== undefined}
-    onclick={() => lifecycle.run(server, 'restart')}
+    onclick={restart}
   >
     {#if pending === 'restart'}
       <LoaderCircle class="size-4 animate-spin" />
@@ -54,3 +62,7 @@
     {/if}
   </button>
 </div>
+
+{#if confirming}
+  <DisconnectConfirm {server} action="restart" onclose={() => (confirming = false)} />
+{/if}

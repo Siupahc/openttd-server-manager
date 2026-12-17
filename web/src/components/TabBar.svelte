@@ -40,6 +40,8 @@
     const box = tab.getBoundingClientRect();
     if (box.left < bar.left) list.scrollLeft -= bar.left - box.left;
     else if (box.right > bar.right) list.scrollLeft += box.right - bar.right;
+    // Back and forward change the tab too: the focus follows it within the bar.
+    if (list.contains(document.activeElement)) tab.focus({ preventScroll: true });
   });
 
   /** Arrow keys move between tabs, as the ARIA tabs pattern expects. */
@@ -62,7 +64,7 @@
   bind:this={list}
   role="tablist"
   aria-label={label}
-  class="flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-line)]"
+  class="relative flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-line)]"
 >
   {#each tabs as tab, index (tab.value)}
     {@const selected = tab.value === value}

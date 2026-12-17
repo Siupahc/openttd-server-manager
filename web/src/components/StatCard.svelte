@@ -34,7 +34,7 @@
   </div>
   {#if chars}
     <p
-      class="mt-2 flex h-9 items-center gap-0.75 text-2xl tabular-nums pixel:gap-0 pixel:text-5xl {valueClasses[tone]}"
+      class="mt-2 flex h-9 items-center gap-0.75 text-lg tabular-nums sm:text-2xl pixel:gap-0 pixel:text-4xl pixel:sm:text-5xl {valueClasses[tone]}"
       aria-label={value}
     >
       {#each chars as char, index (index)}

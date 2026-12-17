@@ -69,10 +69,7 @@
 
   const shown = $derived(series.filter((entry) => !hidden.has(entry.id)));
   const ticks = $derived(
-    niceTicks(
-      shown.flatMap((entry) => entry.values.filter((value) => value !== null)),
-      !view.currency,
-    ),
+    niceTicks(shown.flatMap((entry) => entry.values.filter((value) => value !== null))),
   );
 
   const innerWidth = $derived(Math.max(1, width - MARGIN.left - MARGIN.right));
@@ -356,7 +353,7 @@
           title={visible ? 'Hide from the chart' : 'Show in the chart'}
           class="inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2.5 py-1 text-xs transition-colors {visible
             ? 'border-line-strong bg-raised/60 text-fg hover:border-line-hover'
-            : 'border-line text-faint line-through hover:text-muted'}"
+            : 'border-line text-subtle line-through hover:text-muted'}"
           onclick={() => toggle(entry.id)}
           onpointerenter={() => (highlighted = entry.id)}
           onpointerleave={() => (highlighted = null)}

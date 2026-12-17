@@ -2,6 +2,7 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { Snippet } from 'svelte';
+  import { showModal } from '../lib/dialog';
 
   interface Props {
     title: string;
@@ -24,12 +25,6 @@
   }: Props = $props();
 
   const id = $props.id();
-
-  /** A native modal dialog brings focus trapping and an inert background. */
-  function showModal(dialog: HTMLDialogElement): () => void {
-    dialog.showModal();
-    return () => dialog.close();
-  }
 </script>
 
 <dialog

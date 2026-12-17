@@ -1,8 +1,9 @@
 <script lang="ts">
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Plus from '@lucide/svelte/icons/plus';
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import Alert from '../components/Alert.svelte';
   import Card from '../components/Card.svelte';
@@ -139,7 +140,6 @@
   let submitting = $state(false);
   let submitted = $state(false);
   let failure = $state<string | null>(null);
-  let failureBox = $state<HTMLDivElement>();
   let touched = $state<Partial<Record<Field, boolean>>>({});
 
   // Settings already edited via the dedicated World Generation controls above.
@@ -238,6 +238,22 @@
     system.load();
     return versions.start();
   });
+
+  const entered = $derived(
+    JSON.stringify([
+      name, description, serverGameType, serverPassword, rconPassword, openttdVersion,
+      gamePort, maxClients, maxCompanies, minActiveClients,
+      landscape, townName, mapX, mapY, startingYear,
+      terrainType, customTerrainType, variety, smoothness, amountOfRivers,
+      numberTowns, customTownNumber, industryDensity, customIndustryNumber,
+      seaLevel, customSeaLevel, borderMode, waterBordersMask,
+      autosave, autoStart, autoRestart, loadLatestAutosave,
+      [...extraSettings],
+    ]),
+  );
+  const untouched = untrack(() => entered);
+  // While it is being created the server no longer depends on this page.
+  $effect(() => router.guard(() => !submitting && entered !== untouched));
 
   const portRange = $derived(system.info?.portRange ?? null);
   const portHint = $derived.by(() => {
@@ -376,8 +392,6 @@
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return;
       failure = error instanceof Error ? error.message : String(error);
-      await tick();
-      failureBox?.scrollIntoView({ block: 'nearest' });
     } finally {
       submitting = false;
     }
@@ -406,7 +420,7 @@
         id="description"
         label="Description"
         optional
-        hint="Only shown in this control panel."
+        hint="Shown in this control panel and on the public status page, if you enable it later."
         error={shown('description')}
         class="sm:col-span-2"
       >
@@ -457,8 +471,15 @@
             </span>
           </div>
         </FormField>
-        <a href="/system" use:link class="text-xs text-accent-fg underline underline-offset-2">
+        <!-- In a new tab, to keep this form. The list above follows installations live. -->
+        <a
+          href="/system"
+          target="_blank"
+          class="inline-flex items-center gap-1 text-xs text-accent-fg underline underline-offset-2"
+        >
           Install more versions
+          <ExternalLink class="size-3.5" />
+          <span class="sr-only">(opens in a new tab)</span>
         </a>
       </div>
 
@@ -794,24 +815,24 @@
     </div>
   </Card>
 
-  <div bind:this={failureBox}>
+  <div class="sticky bottom-3 z-20 space-y-3 rounded-xl border border-line-strong bg-surface/95 p-3 shadow-xl shadow-black/50 backdrop-blur">
     {#if failure}
       <Alert title="The server could not be created">{failure}</Alert>
-    {:else if submitted && (Object.keys(errors).length > 0 || invalidExtraSetting !== undefined)}
-      <Alert tone="warn">Fix the highlighted fields to continue.</Alert>
     {/if}
-  </div>
-
-  <div class="flex flex-wrap justify-end gap-2">
-    <a href="/" use:link class="btn btn-secondary">Cancel</a>
-    <button type="submit" class="btn btn-primary" disabled={submitting || catalogStale}>
-      {#if submitting}
-        <LoaderCircle class="size-4 animate-spin" />
-        Creating…
-      {:else}
-        <Plus class="size-4" />
-        Create Server
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      {#if submitted && (Object.keys(errors).length > 0 || invalidExtraSetting !== undefined)}
+        <p class="mr-auto px-1 text-sm text-danger-fg" role="alert">Fix the highlighted fields to continue.</p>
       {/if}
-    </button>
+      <a href="/" use:link class="btn btn-secondary">Cancel</a>
+      <button type="submit" class="btn btn-primary" disabled={submitting || catalogStale}>
+        {#if submitting}
+          <LoaderCircle class="size-4 animate-spin" />
+          Creating…
+        {:else}
+          <Plus class="size-4" />
+          Create Server
+        {/if}
+      </button>
+    </div>
   </div>
 </form>

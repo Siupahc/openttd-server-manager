@@ -104,6 +104,11 @@ class ServersStore {
     return this.#hydrated;
   }
 
+  /** Whether the connection is down, so that the states are only the last known ones. */
+  get stale(): boolean {
+    return this.#hydrated && !ws.isConnected;
+  }
+
   byId(id: string): ServerView | undefined {
     return this.#items.get(id);
   }
