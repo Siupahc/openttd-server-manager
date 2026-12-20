@@ -410,9 +410,14 @@ func (s *Store) Stat(canonicalPath string) (SaveFile, error) {
 // autosave directory when it detects a desync. They are not savegames to resume.
 const desyncDumpPrefix = "dmp_cmds_"
 
+// strayExitSave is where the manager up to 1.2.3 had the game saved before a
+// stop, although it looked for it among the autosaves.
+const strayExitSave = "exit.sav"
+
 // LatestAutosave returns the most recently modified autosave, ignoring JGRPP
 // desync dumps. Among autosaves with the same time the highest name wins,
-// comparing numbers by value. The boolean is false if there is no autosave.
+// comparing numbers by value. A strayExitSave newer than all of them counts as
+// the latest one. The boolean is false if there is no autosave.
 func (s *Store) LatestAutosave() (SaveFile, bool, error) {
 	root, err := os.OpenRoot(s.dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -430,6 +435,12 @@ func (s *Store) LatestAutosave() (SaveFile, bool, error) {
 	files = slices.DeleteFunc(files, func(f SaveFile) bool {
 		return strings.HasPrefix(strings.ToLower(f.Name), desyncDumpPrefix)
 	})
+	switch stray, err := s.Stat(strayExitSave); {
+	case err == nil:
+		files = append(files, stray)
+	case !errors.Is(err, ErrNotFound):
+		return SaveFile{}, false, fmt.Errorf("find latest autosave: %w", err)
+	}
 	if len(files) == 0 {
 		return SaveFile{}, false, nil
 	}

@@ -84,20 +84,25 @@ func TestConfigRoutes(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		query  string
-		flavor settings.Flavor
+		query string
+		build settings.Build
 	}{
-		{"", settings.FlavorVanilla}, {"?flavor=vanilla", settings.FlavorVanilla}, {"?flavor=jgrpp", settings.FlavorJGRPP},
+		{"", settings.Newest(settings.FlavorVanilla)},
+		{"?flavor=vanilla", settings.Newest(settings.FlavorVanilla)},
+		{"?flavor=jgrpp", settings.Newest(settings.FlavorJGRPP)},
+		{"?version=15.3", settings.BuildOf("15.3")},
+		{"?version=16.0", settings.BuildOf("16.0")},
+		{"?version=jgrpp-0.70.0", settings.BuildOf("jgrpp-0.70.0")},
+		{"?version=jgrpp-nightly", settings.Newest(settings.FlavorJGRPP)},
+		{"?version=", settings.Newest(settings.FlavorVanilla)},
 	} {
 		body := call(http.MethodGet, "/api/v1/settings/catalog"+tc.query, "", 200)
 		got := decode[SettingsCatalogResponse](t, body)
-		if got.Flavor != tc.flavor || len(got.Categories) != len(settings.CategoriesFor(tc.flavor)) ||
-			len(got.Catalog) != len(settings.CatalogFor(tc.flavor)) {
-			t.Errorf("catalog%s: flavor %q, %d categories, %d settings", tc.query, got.Flavor, len(got.Categories), len(got.Catalog))
+		sameIDs := slices.EqualFunc(got.Catalog, settings.CatalogFor(tc.build), func(a, b settings.SettingDef) bool { return a.ID == b.ID })
+		if got.Flavor != tc.build.Flavor() || got.Version != tc.build.Version() || !sameIDs ||
+			len(got.Categories) != len(settings.CategoriesFor(tc.build)) {
+			t.Errorf("catalog%s: %s %q, %d categories, %d settings", tc.query, got.Flavor, got.Version, len(got.Categories), len(got.Catalog))
 		}
-	}
-	if vanilla, jgrpp := len(settings.CatalogFor(settings.FlavorVanilla)), len(settings.CatalogFor(settings.FlavorJGRPP)); jgrpp <= vanilla {
-		t.Errorf("the JGRPP catalog has %d settings, vanilla %d", jgrpp, vanilla)
 	}
 	for _, query := range []string{"?flavor=openttd", "?flavor=JGRPP", "?flavor=jgrpp,vanilla", "?flavor=%20"} {
 		body := call(http.MethodGet, "/api/v1/settings/catalog"+query, "", 400)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -21,10 +22,10 @@ const (
 const (
 	// maxVersionLen is the longest accepted version string.
 	maxVersionLen = 40
-	// minMajor is the oldest major release offered by the catalog: older ones
-	// lack AdminJoinSecure and ini_version 7, which the manager relies on.
-	minMajor = "14"
-	// minJGRPP is the oldest JGRPP release offered by the catalog. 0.65.4 is
+	// minVanilla is the oldest supported vanilla release: older ones lack
+	// AdminJoinSecure, without which the manager cannot connect to them.
+	minVanilla = "15.0-beta1"
+	// minJGRPP is the oldest supported JGRPP release. 0.65.4 is
 	// the first one with sha256 digests on its GitHub assets, a dedicated linux
 	// build, AdminJoinSecure and ini_version 7.
 	minJGRPP = jgrppPrefix + "0.65.4"
@@ -34,6 +35,10 @@ const (
 	channelStable  = "stable"
 	channelTesting = "testing"
 )
+
+// brokenReleases are recent enough, but nobody can play on them: the server kicks
+// every player who founds a company. JGRPP 0.66.1 fixed it.
+var brokenReleases = []string{"jgrpp-0.66-rc1", "jgrpp-0.66.0"}
 
 var (
 	versionPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+(-[A-Za-z0-9.]+)?$`)
@@ -77,23 +82,43 @@ func channelOf(v string) string {
 	return channelStable
 }
 
-// supportedRelease reports whether a valid version is recent enough to be
-// managed.
-func supportedRelease(v string) bool {
+// CheckSupported reports whether a valid version can be managed: it is recent
+// enough and not broken. The error matches ErrInvalidVersion.
+func CheckSupported(v string) error {
+	oldest := minVanilla
 	if FlavorOf(v) == FlavorJGRPP {
-		return compareVersions(v, minJGRPP) >= 0
+		oldest = minJGRPP
 	}
-	major, _, _ := strings.Cut(v, ".")
-	return compareDigits(major, minMajor) >= 0
+	if Compare(v, oldest) < 0 {
+		return fmt.Errorf("%w: %s is too old, the manager needs %s or newer", ErrInvalidVersion, v, oldest)
+	}
+	if slices.Contains(brokenReleases, v) {
+		return fmt.Errorf("%w: %s is not supported, its servers kick every player who founds a company", ErrInvalidVersion, v)
+	}
+	return nil
 }
 
-// compareVersions orders two valid versions, older first. A final release is
-// newer than its release candidates, which are newer than its betas.
+// ReleaseOf returns the release that a build with a valid version comes from.
+// Pre-releases are releases of their own, while any other suffix marks a modified
+// build ("16.0-m") or a package ("16.0-1") of the release before it.
+func ReleaseOf(v string) string {
+	release, suffix, _ := strings.Cut(StripFlavor(v), "-")
+	if name, _ := splitSuffix(suffix); suffix == "" || suffixRank(name) > 0 {
+		return v
+	}
+	if FlavorOf(v) == FlavorJGRPP {
+		return jgrppPrefix + release
+	}
+	return release
+}
+
+// Compare orders two valid versions (see ValidateVersion), older first. A final
+// release is newer than its release candidates, which are newer than its betas.
 //
 // Versions of different flavors have no natural order, as their numbers are
 // unrelated. To keep sorting deterministic, every vanilla version is older than
 // every JGRPP version.
-func compareVersions(a, b string) int {
+func Compare(a, b string) int {
 	aFlavor, bFlavor := FlavorOf(a), FlavorOf(b)
 	if aFlavor != bFlavor {
 		if aFlavor == FlavorVanilla {

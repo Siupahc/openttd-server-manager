@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"openttd-server-manager/internal/openttd/versions"
 )
 
 // maxPublicHostBytes is the longest DNS name.
@@ -131,7 +133,7 @@ func (m *Manager) GetPublicStatus(id string) (PublicServerStatus, error) {
 		State:             i.state,
 		Paused:            i.live.paused,
 		OpenTTDVersion:    version,
-		Flavor:            string(flavorOrDefault(version, i.defaultFlavor)),
+		Flavor:            string(versions.FlavorOf(cmp.Or(version, i.defaultVersion))),
 		Wallclock:         i.config.Wallclock,
 		GameDate:          i.live.gameDate,
 		MapWidth:          i.live.mapWidth,

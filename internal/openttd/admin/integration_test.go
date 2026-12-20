@@ -1,6 +1,6 @@
 //go:build integration
 
-// Tests against a real OpenTTD 15.3 dedicated server.
+// Tests against a real OpenTTD dedicated server.
 //
 //	go test -tags integration -v ./internal/openttd/admin/
 //
@@ -280,7 +280,7 @@ func TestIntegrationOpenTTD(t *testing.T) {
 		w := c.Welcome()
 		t.Logf("protocol %d, welcome %+v, start date %s", c.ProtocolVersion(), w, FormatDate(w.StartDate))
 		t.Logf("supported frequencies %v", c.SupportedFrequencies())
-		if !strings.Contains(w.Version, "15.3") || !w.Dedicated {
+		if w.Version == "" || !w.Dedicated {
 			t.Fatalf("unexpected server: %+v", w)
 		}
 		if c.ProtocolVersion() != 3 {

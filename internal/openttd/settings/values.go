@@ -154,8 +154,34 @@ func hasOption(d SettingDef, value string) bool {
 	return slices.ContainsFunc(d.Options, func(o EnumOption) bool { return o.Value == value })
 }
 
+// loadedValue returns what OpenTTD makes of the unquoted value s of a
+// non-sensitive setting in a configuration file. A number beyond the limits,
+// such as one written for a release with wider ones, becomes the nearest limit.
+// Anything else that is not valid becomes the default.
+func loadedValue(d SettingDef, s string) any {
+	if v, ok := parseStored(d, s); ok {
+		return v
+	}
+	if n, err := strconv.Atoi(s); err == nil {
+		switch {
+		case d.Type == TypeInt && n < *d.Min && d.Step == nil:
+			return *d.Min
+		case d.Type == TypeInt && n > *d.Max:
+			return *d.Max
+		case d.ID == idMapX || d.ID == idMapY:
+			// The only numbers offered as options; see mapSizes.
+			first, last := d.Options[0].Value, d.Options[len(d.Options)-1].Value
+			if largest, _ := strconv.Atoi(last); n > largest {
+				return last
+			}
+			return first
+		}
+	}
+	return d.Default
+}
+
 // parseStored interprets the unquoted value of a non-sensitive setting as found
-// in a configuration file.
+// in a configuration file, and reports whether it is valid.
 func parseStored(d SettingDef, s string) (any, bool) {
 	switch d.Type {
 	case TypeBool:

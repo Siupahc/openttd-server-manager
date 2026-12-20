@@ -46,9 +46,9 @@ type instance struct {
 	dir       string
 	adminPort int
 	saves     *saves.Store
-	// defaultFlavor is the flavor of the default binary, which a server that is
-	// not pinned to a version runs. Immutable.
-	defaultFlavor versions.Flavor
+	// defaultVersion is the version of the default binary, which a server that is
+	// not pinned to a version runs; empty if unknown. Immutable.
+	defaultVersion string
 
 	logMu sync.Mutex // keeps log events in the order of their IDs
 	logs  *process.RingBuffer
@@ -255,6 +255,7 @@ func (i *instance) runtimeLocked() RuntimeState {
 }
 
 func (i *instance) viewLocked() ServerView {
+	version := i.effectiveVersionLocked()
 	return ServerView{
 		ID:                 i.rec.ID,
 		Name:               i.rec.Name,
@@ -265,7 +266,8 @@ func (i *instance) viewLocked() ServerView {
 		StartupSave:        i.rec.StartupSave,
 		LoadLatestAutosave: i.rec.LoadLatestAutosave,
 		OpenTTDVersion:     i.rec.OpenTTDVersion,
-		Flavor:             string(i.flavorLocked()),
+		EffectiveVersion:   version,
+		Flavor:             string(versions.FlavorOf(version)),
 		PublicStatus:       i.rec.PublicStatus,
 		PublicHost:         i.rec.PublicHost,
 		CreatedAt:          i.rec.CreatedAt,
@@ -275,28 +277,25 @@ func (i *instance) viewLocked() ServerView {
 	}
 }
 
-// flavorLocked returns the flavor of the version the server is pinned to, or of
-// the default binary if it is not pinned.
-func (i *instance) flavorLocked() versions.Flavor {
-	return flavorOrDefault(i.rec.OpenTTDVersion, i.defaultFlavor)
+// effectiveVersionLocked returns the version the server is pinned to, or that of
+// the default binary if it is not pinned; see Manager.effectiveVersion.
+func (i *instance) effectiveVersionLocked() string {
+	return cmp.Or(i.rec.OpenTTDVersion, i.defaultVersion)
 }
 
-// runningFlavor is the flavor of the process that runs: what it reports in its
-// welcome, else that of the pinned version or the default binary.
-func (i *instance) runningFlavor() versions.Flavor {
+// runningVersion is the version of the process that runs: what it reports in its
+// welcome, else the one a new process would have.
+func (i *instance) runningVersion() string {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.live.version != "" {
-		return versions.FlavorOf(i.live.version)
-	}
-	return i.flavorLocked()
+	return cmp.Or(i.live.version, i.effectiveVersionLocked())
 }
 
-// flavorOf is flavorLocked for callers that do not hold i.mu.
-func (i *instance) flavorOf() versions.Flavor {
+// effectiveVersion is effectiveVersionLocked for callers that do not hold i.mu.
+func (i *instance) effectiveVersion() string {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	return i.flavorLocked()
+	return i.effectiveVersionLocked()
 }
 
 func (i *instance) view() ServerView {

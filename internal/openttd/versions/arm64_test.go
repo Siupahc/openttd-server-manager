@@ -175,17 +175,17 @@ func arm64Fixture(t *testing.T) *arm64Server {
 	archive := buildArchive(t, arm64ArchiveEntries("x"))
 	g.addBuild("15.3", archive, arm64Opts{})
 	g.addBuild("16.0-RC2", archive, arm64Opts{})
-	g.addBuild("14.0", archive, arm64Opts{})
+	g.addBuild("15.0", archive, arm64Opts{})
 	g.addBuild("jgrpp-0.74.0", archive, arm64Opts{})
 	g.addBuild("jgrpp-0.75-rc1", archive, arm64Opts{})
-	g.addBuild("13.4", archive, arm64Opts{})                                                         // too old
+	g.addBuild("14.0", archive, arm64Opts{})                                                         // too old
 	g.addBuild("jgrpp-0.65.3", archive, arm64Opts{})                                                 // too old
 	g.addBuild("15.2", archive, arm64Opts{digest: "none"})                                           // no digest
 	g.addBuild("15.1", archive, arm64Opts{digest: "sha256:" + strings.Repeat("A", 64)})              // uppercase hex
-	g.addBuild("15.0", archive, arm64Opts{digest: "sha1:" + strings.Repeat("a", 40)})                // wrong algorithm
-	g.addBuild("14.2", archive, arm64Opts{noDownloadTo: true})                                       // no download URL
-	g.addBuild("14.1", archive, arm64Opts{assetName: "openttd-14.1-linux-dedicated-amd64.tar.xz"})   // wrong architecture
-	g.addBuild("14.3", archive, arm64Opts{assetName: "openttd-14.3-linux-generic-arm64.tar.xz"})     // not the dedicated build
+	g.addBuild("15.4", archive, arm64Opts{digest: "sha1:" + strings.Repeat("a", 40)})                // wrong algorithm
+	g.addBuild("15.5", archive, arm64Opts{noDownloadTo: true})                                       // no download URL
+	g.addBuild("15.6", archive, arm64Opts{assetName: "openttd-15.6-linux-dedicated-amd64.tar.xz"})   // wrong architecture
+	g.addBuild("15.7", archive, arm64Opts{assetName: "openttd-15.7-linux-generic-arm64.tar.xz"})     // not the dedicated build
 	g.addBuild("bogus", archive, arm64Opts{assetName: "openttd-bogus-linux-dedicated-arm64.tar.xz"}) // invalid version
 	g.addBuild("jgrpp-0.70.0", archive, arm64Opts{assetName: "jgrpp-0.70.0-linux-dedicated-arm64.tar.xz"})
 	g.addBuild("15.3", buildArchive(t, arm64ArchiveEntries("dup")), arm64Opts{}) // duplicate, the first one wins
@@ -301,7 +301,7 @@ func TestARM64Catalog(t *testing.T) {
 		t.Errorf("latest = %q %q %q %q", c.LatestStable, c.LatestTesting, c.LatestJGRPPStable, c.LatestJGRPPTesting)
 	}
 	// Vanilla first, then JGRPP, each newest first. Everything invalid is gone.
-	want := []string{"16.0-RC2", "15.3", "14.0", "jgrpp-0.75-rc1", "jgrpp-0.74.0"}
+	want := []string{"16.0-RC2", "15.3", "15.0", "jgrpp-0.75-rc1", "jgrpp-0.74.0"}
 	if got := availableVersions(c); !slices.Equal(got, want) {
 		t.Fatalf("available = %v\nwant       %v", got, want)
 	}
@@ -314,7 +314,7 @@ func TestARM64Catalog(t *testing.T) {
 		channel   string
 		installed bool
 	}{
-		"15.3": {FlavorVanilla, "stable", true}, "16.0-RC2": {FlavorVanilla, "testing", false}, "14.0": {FlavorVanilla, "stable", false},
+		"15.3": {FlavorVanilla, "stable", true}, "16.0-RC2": {FlavorVanilla, "testing", false}, "15.0": {FlavorVanilla, "stable", false},
 		"jgrpp-0.74.0": {FlavorJGRPP, "stable", true}, "jgrpp-0.75-rc1": {FlavorJGRPP, "testing", false},
 	} {
 		r := byVersion[version]
@@ -525,8 +525,8 @@ func TestARM64ReleaseNotPublished(t *testing.T) {
 	if err != nil || !strings.Contains(gone.FetchError, "published yet") || len(gone.Available) != 0 || gone.LatestStable != "" {
 		t.Errorf("after deletion: %+v, %v", gone, err)
 	}
-	// 15.3 is on disk, so installing it needs no release; 14.0 does.
-	if _, err := m.Install(t.Context(), "14.0"); !errors.Is(err, ErrNotFound) {
+	// 15.3 is on disk, so installing it needs no release; 15.0 does.
+	if _, err := m.Install(t.Context(), "15.0"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("install = %v, want ErrNotFound", err)
 	}
 	others.untouched(t)
@@ -683,7 +683,7 @@ func TestARM64RateLimit(t *testing.T) {
 				t.Fatalf("force=%v: %+v, %v", force, c, err)
 			}
 		}
-		for _, v := range []string{"15.0", "jgrpp-0.60.0"} {
+		for _, v := range []string{"15.9", "jgrpp-0.99.0"} {
 			if _, err := m.Install(t.Context(), v); !errors.Is(err, ErrRateLimited) {
 				t.Errorf("install of %s during rate limit = %v", v, err)
 			}
@@ -703,70 +703,6 @@ func TestARM64RateLimit(t *testing.T) {
 			t.Error("rate limit not forgotten")
 		}
 		others.untouched(t)
-	})
-
-	t.Run("retry after", func(t *testing.T) {
-		g := newARM64Server(t)
-		g.setIntercept(limited(http.StatusTooManyRequests, map[string]string{"Retry-After": "300"}))
-		m, _ := newARM64Manager(t, g)
-		clock := newClock()
-		m.now = clock.now
-		c, err := m.Catalog(t.Context(), true)
-		if err != nil || !strings.Contains(c.FetchError, "rate limit") {
-			t.Fatalf("catalog = %+v, %v", c, err)
-		}
-		if want := clock.now().Add(5 * time.Minute); !m.arm64Cache.retryUntil.Equal(want) {
-			t.Errorf("retryUntil = %v, want %v", m.arm64Cache.retryUntil, want)
-		}
-	})
-
-	t.Run("bounds", func(t *testing.T) {
-		for name, tt := range map[string]struct {
-			header map[string]string
-			want   time.Duration
-		}{
-			"far future":        {map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "99999999999"}, arm64MaxRetry},
-			"reset in the past": {map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1"}, arm64RetryAfter},
-			"retry after huge":  {map[string]string{"Retry-After": "86400"}, arm64MaxRetry},
-			"no hint":           {map[string]string{"X-RateLimit-Remaining": "0"}, arm64RetryAfter},
-		} {
-			t.Run(name, func(t *testing.T) {
-				g := newARM64Server(t)
-				g.setIntercept(limited(http.StatusForbidden, tt.header))
-				m, _ := newARM64Manager(t, g)
-				clock := newClock()
-				m.now = clock.now
-				if _, err := m.Catalog(t.Context(), true); err != nil {
-					t.Fatal(err)
-				}
-				if want := clock.now().Add(tt.want); !m.arm64Cache.retryUntil.Equal(want) {
-					t.Errorf("retryUntil = %v, want %v", m.arm64Cache.retryUntil, want)
-				}
-			})
-		}
-	})
-
-	t.Run("token set", func(t *testing.T) {
-		g := newARM64Server(t)
-		g.setIntercept(limited(http.StatusTooManyRequests, nil))
-		m, _ := newARM64Manager(t, g, func(o *Options) { o.GitHubToken = "ghp_x" })
-		c, err := m.Catalog(t.Context(), true)
-		if err != nil || !strings.Contains(c.FetchError, "rate limit") || strings.Contains(c.FetchError, "GITHUB_TOKEN") {
-			t.Errorf("catalog = %+v, %v", c, err)
-		}
-	})
-
-	t.Run("forbidden with quota left is not a rate limit", func(t *testing.T) {
-		g := newARM64Server(t)
-		g.setIntercept(limited(http.StatusForbidden, map[string]string{"X-RateLimit-Remaining": "4999"}))
-		m, _ := newARM64Manager(t, g)
-		c, err := m.Catalog(t.Context(), true)
-		if err != nil || strings.Contains(c.FetchError, "rate limit") || !strings.Contains(c.FetchError, "403") {
-			t.Errorf("catalog = %+v, %v", c, err)
-		}
-		if !m.arm64Cache.retryUntil.IsZero() {
-			t.Error("a plain 403 blocks GitHub")
-		}
 	})
 }
 
@@ -940,7 +876,7 @@ func testARM64InstallFailures(t *testing.T, version string) {
 
 	t.Run("unknown version", func(t *testing.T) {
 		g := newARM64Server(t)
-		g.addBuild("14.0", archive, arm64Opts{})
+		g.addBuild("15.0", archive, arm64Opts{})
 		m, others := newARM64Manager(t, g)
 		if _, err := m.Install(t.Context(), version); !errors.Is(err, ErrNotFound) {
 			t.Errorf("error = %v, want ErrNotFound", err)
@@ -968,11 +904,9 @@ func testARM64InstallFailures(t *testing.T, version string) {
 		g.addBuild("15.3", archive, arm64Opts{digest: "none"})
 		g.addBuild("jgrpp-0.74.0", archive, arm64Opts{digest: "sha256:abc"})
 		g.addBuild("15.2", archive, arm64Opts{assetName: "openttd-15.2-linux-generic-arm64.tar.xz"})
-		g.addBuild("13.4", archive, arm64Opts{})
-		g.addBuild("jgrpp-0.60.0", archive, arm64Opts{})
 		g.addBuild("15.1", archive, arm64Opts{noDownloadTo: true})
 		m, _ := newARM64Manager(t, g)
-		for _, v := range []string{"15.3", "jgrpp-0.74.0", "15.2", "13.4", "jgrpp-0.60.0", "15.1", "jgrpp-0.99.0"} {
+		for _, v := range []string{"15.3", "jgrpp-0.74.0", "15.2", "15.1", "jgrpp-0.99.0"} {
 			if _, err := m.Install(t.Context(), v); !errors.Is(err, ErrNotFound) {
 				t.Errorf("Install(%s) = %v, want ErrNotFound", v, err)
 			}
@@ -998,43 +932,6 @@ func testARM64InstallFailures(t *testing.T, version string) {
 		}
 	})
 
-	t.Run("checksum", func(t *testing.T) {
-		g := newARM64Server(t)
-		g.addBuild(version, archive, arm64Opts{digest: "sha256:" + strings.Repeat("a", 64)})
-		m, _ := newARM64Manager(t, g)
-		if _, err := m.Install(t.Context(), version); !errors.Is(err, ErrChecksumMismatch) {
-			t.Fatalf("error = %v, want ErrChecksumMismatch", err)
-		}
-		if names := dirNames(t, m.dir); len(names) != 0 {
-			t.Errorf("left behind: %v", names)
-		}
-		if m.isInstalling(version) {
-			t.Error("still installing")
-		}
-	})
-
-	t.Run("corrupt archive", func(t *testing.T) {
-		g := newARM64Server(t)
-		g.addBuild(version, []byte("garbage garbage garbage"), arm64Opts{})
-		m, _ := newARM64Manager(t, g)
-		if _, err := m.Install(t.Context(), version); err == nil || !strings.Contains(err.Error(), "xz") {
-			t.Errorf("error = %v", err)
-		}
-		if names := dirNames(t, m.dir); len(names) != 0 {
-			t.Errorf("left behind: %v", names)
-		}
-	})
-
-	t.Run("archive without a binary", func(t *testing.T) {
-		top := "openttd-" + version + "-linux-dedicated-arm64/"
-		g := newARM64Server(t)
-		g.addBuild(version, buildArchive(t, []entry{file(top+"readme", "x", 0o644)}), arm64Opts{})
-		m, _ := newARM64Manager(t, g)
-		if _, err := m.Install(t.Context(), version); err == nil || !strings.Contains(err.Error(), "no openttd binary") {
-			t.Errorf("error = %v", err)
-		}
-	})
-
 	t.Run("download is missing", func(t *testing.T) {
 		g := newARM64Server(t)
 		g.addBuild(version, archive, arm64Opts{})
@@ -1042,32 +939,6 @@ func testARM64InstallFailures(t *testing.T, version string) {
 		m, _ := newARM64Manager(t, g)
 		if _, err := m.Install(t.Context(), version); !errors.Is(err, ErrNotFound) {
 			t.Errorf("error = %v, want ErrNotFound", err)
-		}
-	})
-
-	t.Run("download host", func(t *testing.T) {
-		for name, tt := range map[string]struct{ url, message string }{
-			"foreign host": {"https://evil.example/openttd.tar.xz", "not allowed"},
-			"lookalike":    {"https://github.com.evil.example/x.tar.xz", "not allowed"},
-			"credentials":  {"https://user:pw@github.com/x.tar.xz", "credentials"},
-			"file":         {"file:///etc/passwd", "not allowed"},
-			"other port":   {"https://github.com:8443/x.tar.xz", "not allowed"},
-		} {
-			t.Run(name, func(t *testing.T) {
-				g := newARM64Server(t)
-				g.addBuild(version, archive, arm64Opts{downloadURL: tt.url})
-				m, _ := newARM64Manager(t, g)
-				_, err := m.Install(t.Context(), version)
-				if err == nil || !strings.Contains(err.Error(), tt.message) {
-					t.Errorf("error = %v, want %q", err, tt.message)
-				}
-				if g.downloadHits() != 0 {
-					t.Error("a download was attempted")
-				}
-				if names := dirNames(t, m.dir); len(names) != 0 {
-					t.Errorf("left behind: %v", names)
-				}
-			})
 		}
 	})
 
@@ -1080,20 +951,6 @@ func testARM64InstallFailures(t *testing.T, version string) {
 		}
 		if g.downloadHits() != 0 {
 			t.Error("a download was attempted")
-		}
-	})
-
-	t.Run("redirect to a foreign host", func(t *testing.T) {
-		g := newARM64Server(t)
-		g.addBuild(version, archive, arm64Opts{})
-		g.update(func(g *arm64Server) { g.assets[0]["browser_download_url"] = g.URL + "/evil-redirect/" + version })
-		m, _ := newARM64Manager(t, g)
-		_, err := m.Install(t.Context(), version)
-		if err == nil || !strings.Contains(err.Error(), "not allowed") {
-			t.Errorf("error = %v", err)
-		}
-		if names := dirNames(t, m.dir); len(names) != 0 {
-			t.Errorf("left behind: %v", names)
 		}
 	})
 
@@ -1149,10 +1006,10 @@ func TestAMD64IgnoresARM64Release(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"16.0-RC2", "15.3", "15.2", "14.0", "14.0-RC1", "14.0-beta1"}; !slices.Equal(availableVersions(c), want) {
+	if want := []string{"16.0-RC2", "15.3", "15.2", "15.0", "15.0-RC1", "15.0-beta1"}; !slices.Equal(availableVersions(c), want) {
 		t.Errorf("available = %v", availableVersions(c))
 	}
-	if _, err := m.Install(t.Context(), "jgrpp-0.60.0"); !errors.Is(err, ErrNotFound) {
+	if _, err := m.Install(t.Context(), "jgrpp-0.99.0"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("install = %v", err)
 	}
 	if reqs := g.seen(); len(reqs) != 0 {

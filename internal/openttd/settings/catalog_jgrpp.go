@@ -7,17 +7,16 @@ import (
 	"strconv"
 )
 
-// This file builds the catalog of JGR's Patch Pack 0.74.0 (FlavorJGRPP) from
-// the vanilla one:
+// This file builds the catalog of JGR's Patch Pack (FlavorJGRPP) from the lists
+// of vanilla settings, which describe OpenTTD 16.0:
 //
-//   - 3 vanilla settings do not exist there or are ignored (jgrppRemoved),
-//   - 33 vanilla settings have other limits, options, defaults or apply modes
+//   - settings that JGRPP does not have or ignores are left out (jgrppRemoved),
+//   - others have their own limits, options, defaults or apply modes
 //     (jgrppModified),
-//   - 129 settings are new: 128 in the tables of JGRPP (catalog_jgrpp_*.go and
-//     the lists below) plus misc.savegame_format.
+//   - the settings JGRPP added are in catalog_jgrpp_*.go and the lists below.
 //
-// 209 + 129 = 338 settings. Everything was checked against the JGRPP 0.74.0
-// sources (src/table/settings/*.ini and src/settings.cpp).
+// The result describes JGRPP 0.74.0 and additionally holds the settings only
+// older releases have; jgrppHistory tells the releases apart.
 
 var categoriesJGRPP = jgrppCategories()
 
@@ -33,14 +32,13 @@ func jgrppCategories() []CategoryInfo {
 	return out
 }
 
-// catalogJGRPP lists every editable non-client JGRPP 0.74.0 setting in display
-// order. It is never modified; see clone.
+// catalogJGRPP lists every editable non-client setting of JGRPP in display
+// order, including those only older releases have. It is never modified; see
+// clone.
 var catalogJGRPP = buildJGRPPCatalog()
 
 // jgrppRemoved are the vanilla settings JGRPP does not have, or does not honour.
 var jgrppRemoved = []string{
-	// Replaced by difficulty.train_flip_reverse_allowed.
-	"difficulty.line_reverse_mode",
 	// town_noise_population has three thresholds in JGRPP.
 	"economy.town_noise_population[3]",
 	// MakeNewgameSettingsLive() forces it on for every new game and the GUI hides
@@ -145,11 +143,6 @@ var jgrppModified = map[string]func(SettingDef) SettingDef{
 
 	"economy.town_cargo_scale":     compose(toLive, withRange(1, 5000)),
 	"economy.industry_cargo_scale": compose(toLive, withRange(5, 3000)),
-
-	"vehicle.max_trains":   maxOf(10000),
-	"vehicle.max_roadveh":  maxOf(10000),
-	"vehicle.max_aircraft": maxOf(10000),
-	"vehicle.max_ships":    maxOf(10000),
 
 	// Settings that were fixed for a game in vanilla and can change at any time.
 	"economy.inflation":                     toLive,
@@ -270,6 +263,9 @@ func jgrppAll(defs ...SettingDef) []SettingDef {
 var jgrppTime = jgrppAll(
 	integer(CategoryTime, "economy.day_length_factor", ApplyLive, 1, 1, 125,
 		"Economy speed reduction factor", "Stretches every economic period (town and industry cargo production, town growth, tree growth, maintenance, station ratings) by this factor and slows what depends on them. In calendar timekeeping it also stretches days, months and years, so vehicle introductions and seasons slow down too."),
+	choice(CategoryTime, "economy.tick_rate", ApplyLive, "0",
+		numbered("30 ms/tick (traditional)", "27 ms/tick (modern)"),
+		"Game tick rate", "Number of milliseconds per game tick."),
 	boolean(CategoryTime, "game_time.time_in_minutes", ApplyLive, false,
 		"Timetable times in minutes", "Show timetable times as hours and minutes instead of days (or seconds with wallclock timekeeping).").inSections("gui", "game_time"),
 	integer(CategoryTime, "game_time.ticks_per_minute", ApplyLive, 74, 1, 8192,

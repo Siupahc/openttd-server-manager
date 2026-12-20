@@ -17,12 +17,12 @@ export function formatConnectAddress(
   return `${host.includes(':') ? `[${host}]` : host}:${gamePort}`;
 }
 
-/** The release of the server, such as `JGRPP 0.74.0`: what runs now, else the pinned one. */
+/** The release of the server, such as `JGRPP 0.74.0`: what runs now, else what starts next time. */
 export function inviteVersion(server: ServerView): string {
   const running = server.runtime.state !== 'stopped' && server.runtime.state !== 'crashed';
   const reported = running ? server.runtime.openttdVersion : '';
-  const version = reported || server.openttdVersion;
-  return version ? formatVersionLabel(version, server.flavor) : '';
+  const version = reported || server.effectiveVersion;
+  return version ? formatVersionLabel(version) : '';
 }
 
 /** A block ready to paste into a chat. */

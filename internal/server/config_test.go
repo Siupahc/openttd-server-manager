@@ -332,6 +332,46 @@ func TestPatchSettingsLive(t *testing.T) {
 	}
 }
 
+// TestPatchSettingsOfNextRelease changes settings of a server that still runs
+// the release it had before its version was changed.
+func TestPatchSettingsOfNextRelease(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	v := h.create(t, CreateRequest{}, "")
+	console := h.useConsole(t, v.ID)
+	h.running(t, v.ID) // reports 15.3
+	h.pinRecord(t, v.ID, "16.0")
+
+	result, err := h.m.PatchSettings(ctx, v.ID, map[string]any{
+		"vehicle.max_trains": 8000, "vehicle.max_ships": 4000, "economy.town_min_distance": 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 15.3 allows 5000 vehicles of a type, and has no town_min_distance.
+	if !slices.Equal(result.AppliedLive, []string{"vehicle.max_ships"}) || result.LiveErrors != nil ||
+		!slices.Equal(result.PendingRestart, []string{"economy.town_min_distance", "vehicle.max_trains"}) {
+		t.Errorf("result = applied %v, errors %v, pending %v", result.AppliedLive, result.LiveErrors, result.PendingRestart)
+	}
+	if want := []string{"setting vehicle.max_ships 4000"}; !slices.Equal(console.history(), want) {
+		t.Errorf("commands = %q, want %q", console.history(), want)
+	}
+	if result.Settings.Version != "16.0" || result.Settings.Values["vehicle.max_trains"] != 8000 {
+		t.Errorf("settings of %q with %v trains", result.Settings.Version, result.Settings.Values["vehicle.max_trains"])
+	}
+
+	// Back on 15.3, its limits count, also for what was stored for 16.0.
+	h.pinRecord(t, v.ID, "15.3")
+	if _, err := h.m.PatchSettings(ctx, v.ID, map[string]any{"vehicle.max_trains": 8000}); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("8000 trains on 15.3 = %v", err)
+	}
+	got, err := h.m.GetSettings(v.ID)
+	if err != nil || got.Version != "15.3" || got.Values["vehicle.max_trains"] != 5000 {
+		t.Errorf("settings of %q with %v trains, %v", got.Version, got.Values["vehicle.max_trains"], err)
+	}
+}
+
 func TestPatchSettingsWhileStarting(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

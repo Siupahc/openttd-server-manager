@@ -34,7 +34,7 @@ type BansChangedData struct {
 	Bans []string `json:"bans"` // never nil
 }
 
-// consoleRefusals start the lines with which the OpenTTD 15.3 console turns a
+// consoleRefusals start the lines with which the OpenTTD console turns a
 // moderation command down. The generic refusalMarkers do not do here: moving a
 // client prints chat lines with player and company names.
 var consoleRefusals = []struct {
@@ -42,6 +42,7 @@ var consoleRefusals = []struct {
 	kind   error
 }{
 	{"Invalid client-id", ErrNotFound},
+	{"Invalid client ID", ErrNotFound}, // kick and ban before 15.0-beta3 and JGRPP 0.67.1
 	{"Client not found", ErrNotFound},
 	{"Company does not exist", ErrNotFound},
 	{"The given client-id is not a valid number", ErrInvalidInput},

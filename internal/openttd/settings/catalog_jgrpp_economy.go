@@ -1,6 +1,6 @@
 package settings
 
-// jgrppEconomy holds the 42 economy and town settings JGRPP added to
+// jgrppEconomy holds the economy and town settings JGRPP added to
 // CategoryEconomy (economy.day_length_factor is in CategoryTime, see jgrppTime).
 var jgrppEconomy = jgrppAll(
 	// Towns.
@@ -21,8 +21,6 @@ var jgrppEconomy = jgrppAll(
 		"Minimum contiguous land area for towns", "Towns can only be placed on contiguous land of at least this many tiles. 0 disables the check.").unit("tiles"),
 	integer(CategoryEconomy, "economy.min_city_land_area", ApplyLive, 75, 0, 400,
 		"Minimum contiguous land area for cities", "Cities can only be placed on contiguous land of at least this many tiles. 0 disables the check.").unit("tiles"),
-	integer(CategoryEconomy, "economy.town_min_distance", ApplyLive, 20, 10, 500,
-		"Minimum distance between towns", "Smallest distance between towns, for map generation and for random founding.").unit("tiles"),
 	integer(CategoryEconomy, "economy.town_growth_cargo_transported", ApplyLive, 0, 0, 100,
 		"Town growth depends on transported cargo", "Share of the town growth speed that depends on the part of the town's passengers and mail transported last month. It can only slow growth down.").unit("%"),
 	integer(CategoryEconomy, "economy.random_road_reconstruction", ApplyLive, 0, 0, 1000,
@@ -63,8 +61,6 @@ var jgrppEconomy = jgrppAll(
 	choice(CategoryEconomy, "economy.industry_cargo_scale_mode", ApplyLive, "0",
 		numbered("Normal", "Multiply by economy speed reduction factor"),
 		"Industry cargo production scaling mode", "Whether the cargo production scaling factor of industries is also multiplied by the economy speed reduction factor."),
-	integer(CategoryEconomy, "economy.cargo_aging_rate", ApplyNewGame, 100, 0, 250,
-		"Cargo payment aging rate", "How quickly cargo on a vehicle loses value over time. 0 means no decay.").unit("%"),
 	choice(CategoryEconomy, "economy.payment_algorithm", ApplyLive, "1",
 		numbered("Traditional", "Modern"),
 		"Cargo payment algorithm", "The algorithm that works out how much is paid for delivering cargo."),

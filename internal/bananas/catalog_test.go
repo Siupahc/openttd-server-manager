@@ -16,7 +16,7 @@ import (
 
 func TestContentTypes(t *testing.T) {
 	t.Parallel()
-	// The numbers are those of enum ContentType in OpenTTD 15.3.
+	// The numbers are those of enum ContentType in OpenTTD 16.0.
 	for want, typ := range map[uint8]ContentType{
 		1: TypeBaseGraphic, 2: TypeNewGRF, 3: TypeAI, 5: TypeScenario, 9: TypeGameScript,
 	} {
@@ -48,7 +48,7 @@ func TestContentTypes(t *testing.T) {
 
 func TestEncodeRequests(t *testing.T) {
 	t.Parallel()
-	want := "160000" + "02" + "ffffffff" + "01" + hex.EncodeToString([]byte("vanilla\x0015.3\x00"))
+	want := "160000" + "02" + "ffffffff" + "01" + hex.EncodeToString([]byte("vanilla\x0016.0\x00"))
 	if got := hex.EncodeToString(encodeInfoList(TypeNewGRF)); got != want {
 		t.Errorf("info list = %s, want %s", got, want)
 	}

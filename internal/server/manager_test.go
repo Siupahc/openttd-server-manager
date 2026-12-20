@@ -643,8 +643,8 @@ func TestLifecycleWithAdminBridge(t *testing.T) {
 	if r.State != StateStopped || r.PID != 0 || r.AdminConnected || r.StartedAt != nil || r.ExitCode == nil || *r.ExitCode != 0 || r.LastError != "" || r.PlayerCount != 0 {
 		t.Errorf("runtime after stop = %+v", r)
 	}
-	// Stop attempts saveBeforeQuit (starting with pwd) before sending quit.
-	if _, _, commands := second.history(); !slices.Equal(commands, []string{"pwd", "quit"}) {
+	// Stop saves the game before sending quit.
+	if _, _, commands := second.history(); !slices.Equal(commands, []string{`save "autosave/exit"`, "quit"}) {
 		t.Errorf("commands = %v", commands)
 	}
 	h.rec.awaitStates(t, v.ID, StateStarting, StateRunning, StateStopping, StateStopped)

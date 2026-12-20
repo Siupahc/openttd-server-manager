@@ -1,5 +1,5 @@
 // Package bananas is a client for BaNaNaS, the online content service of
-// OpenTTD. The catalog is read over the TCP content protocol of OpenTTD 15.3 and
+// OpenTTD. The catalog is read over the TCP content protocol of OpenTTD 16.0 and
 // files are fetched over HTTPS, the way the game itself does it.
 //
 // Everything the service sends was written by third parties: treat names,
@@ -25,11 +25,11 @@ var (
 	ErrUpstream = errors.New("bananas content service error")
 )
 
-// ContentType is a kind of content, numbered as OpenTTD 15.3 numbers it on the
+// ContentType is a kind of content, numbered as OpenTTD 16.0 numbers it on the
 // wire.
 type ContentType uint8
 
-// The content types of OpenTTD 15.3.
+// The content types of OpenTTD 16.0.
 const (
 	TypeBaseGraphic       ContentType = 1
 	TypeNewGRF            ContentType = 2

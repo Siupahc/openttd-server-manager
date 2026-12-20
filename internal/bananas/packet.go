@@ -13,7 +13,7 @@ import (
 
 // A packet is its total size (uint16, little endian, itself included), a type
 // byte and the payload. See src/network/core/tcp_content_type.h and
-// src/network/network_content.cpp of OpenTTD 15.3.
+// src/network/network_content.cpp of OpenTTD 16.0.
 const (
 	sizeFieldLen  = 2
 	headerLen     = sizeFieldLen + 1
@@ -34,7 +34,7 @@ const (
 	// of branch versions follows.
 	anyVersion     uint32 = 0xFFFFFFFF
 	branchName            = "vanilla"
-	openTTDVersion        = "15.3" // content incompatible with it is not listed
+	openTTDVersion        = "16.0" // content incompatible with it is not listed
 
 	invalidContentID uint32 = 0xFFFFFFFF
 )
@@ -47,7 +47,7 @@ func finishPacket(p []byte) []byte {
 	return p
 }
 
-// encodeInfoList asks for all content of a type that OpenTTD 15.3 can use.
+// encodeInfoList asks for all content of a type that OpenTTD 16.0 can use.
 func encodeInfoList(t ContentType) []byte {
 	p := append(newPacket(packetClientInfoList), byte(t))
 	p = binary.LittleEndian.AppendUint32(p, anyVersion)

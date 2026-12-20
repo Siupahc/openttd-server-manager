@@ -1,6 +1,6 @@
 //go:build integration
 
-// Tests of the manager against a real OpenTTD 15.3 dedicated server.
+// Tests of the manager against a real OpenTTD dedicated server.
 //
 //	go test -tags integration -v -run Integration ./internal/server/
 //
@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +47,19 @@ func itBinary(t *testing.T) (string, bool) {
 	}
 	runInContainer(t)
 	return "", false
+}
+
+// itVersion returns the release of the OpenTTD binary.
+func itVersion(t *testing.T, binary string) string {
+	t.Helper()
+	out, err := exec.Command(binary, "-h").CombinedOutput()
+	for line := range strings.Lines(string(out)) {
+		if version, ok := strings.CutPrefix(strings.TrimSpace(line), "OpenTTD "); ok {
+			return version
+		}
+	}
+	t.Fatalf("%s -h does not tell its version: %v: %s", binary, err, out)
+	return ""
 }
 
 func runInContainer(t *testing.T) {
@@ -89,6 +103,7 @@ func newRealHarness(t *testing.T, binary string) *harness {
 	t.Helper()
 	return newHarness(t, func(o *Options) {
 		o.Config.OpenTTDBin = binary
+		o.DefaultVersion = itVersion(t, binary)
 		o.AdminDialer = nil
 		o.Timing = Timing{MetricsInterval: 500 * time.Millisecond, RestartBackoff: []time.Duration{500 * time.Millisecond}}
 		o.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -141,7 +156,7 @@ func TestIntegrationLifecycle(t *testing.T) {
 	h.start(t, v.ID)
 	r := h.await(t, v.ID, "admin connection", func(r RuntimeState) bool { return r.State == StateRunning && r.AdminConnected })
 	t.Logf("runtime: %+v", r)
-	if r.OpenTTDVersion != "15.3" || r.MapWidth != 128 || r.MapHeight != 256 || r.Landscape != "arctic" ||
+	if r.OpenTTDVersion != h.opts.DefaultVersion || r.MapWidth != 128 || r.MapHeight != 256 || r.Landscape != "arctic" ||
 		!strings.HasPrefix(r.GameDate, "1962-") || r.PID <= 0 {
 		t.Fatalf("runtime does not match the configuration: %+v", r)
 	}
@@ -233,6 +248,15 @@ func TestIntegrationLifecycle(t *testing.T) {
 		t.Errorf("OpenTTD does not use the server directory for its data: %v", err)
 	}
 	h.rec.awaitStates(t, v.ID, StateStarting, StateRunning, StateStopping, StateStopped)
+
+	// The game was saved before the stop, and the next start resumes it.
+	if files, err := h.m.ListSaves(v.ID); err != nil || !slices.Contains(savePaths(files), exitSavePath) {
+		t.Fatalf("saves after the stop = %v, %v; want %s", savePaths(files), err, exitSavePath)
+	}
+	h.start(t, v.ID)
+	h.awaitLog(t, v.ID, SourceSystem, "Loading latest autosave: "+exitSavePath)
+	h.await(t, v.ID, "resumed", func(r RuntimeState) bool { return r.State == StateRunning && r.AdminConnected })
+	h.stop(t, v.ID)
 
 	if err := h.m.Delete(ctx, v.ID, false); err != nil {
 		t.Fatal(err)

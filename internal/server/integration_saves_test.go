@@ -45,10 +45,10 @@ func adminPassword(t *testing.T, dir string) string {
 	return password
 }
 
-// liveChanges changes every live setting of the catalog to another value.
-func liveChanges() map[string]any {
+// liveChanges changes every live setting of a release to another value.
+func liveChanges(version string) map[string]any {
 	patch := map[string]any{}
-	for _, d := range settings.Catalog() {
+	for _, d := range settings.CatalogFor(settings.BuildOf(version)) {
 		if d.ApplyMode != settings.ApplyLive {
 			continue
 		}
@@ -86,13 +86,15 @@ func TestIntegrationSettingsAndSaves(t *testing.T) {
 	managerLog := &lockedBuffer{}
 	h := newHarness(t, func(o *Options) {
 		o.Config.OpenTTDBin = binary
+		o.DefaultVersion = itVersion(t, binary)
 		o.AdminDialer = nil
 		o.Timing = Timing{}
+		o.LogCapacity = 5000 // every live setting leaves several lines
 		o.Logger = slog.New(slog.NewTextHandler(managerLog, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	})
 	ctx := context.Background()
 	connected := func(r RuntimeState) bool { return r.State == StateRunning && r.AdminConnected }
-	sized := func(w, height uint16) func(RuntimeState) bool {
+	sized := func(w, height uint32) func(RuntimeState) bool {
 		return func(r RuntimeState) bool { return connected(r) && r.MapWidth == w && r.MapHeight == height }
 	}
 	command := func(id, text string) string {
@@ -148,7 +150,7 @@ func TestIntegrationSettingsAndSaves(t *testing.T) {
 	h.await(t, v.ID, "running", sized(64, 64))
 
 	// Every live setting is accepted by the running server.
-	patch := liveChanges()
+	patch := liveChanges(h.opts.DefaultVersion)
 	result, err := h.m.PatchSettings(ctx, v.ID, patch)
 	if err != nil {
 		t.Fatalf("patch: %v", err)
@@ -179,12 +181,19 @@ func TestIntegrationSettingsAndSaves(t *testing.T) {
 		}
 	}
 	h.awaitLog(t, v.ID, SourceConsole, "setting network.rcon_password [redacted]")
+	// JGRPP takes the autosave interval live, vanilla only at the next start.
+	live, pending := []string{"network.server_password"}, []string{"gui.autosave_interval"}
+	if d, ok := settings.LookupFor(settings.BuildOf(h.opts.DefaultVersion), "gui.autosave_interval"); !ok {
+		t.Fatal("no gui.autosave_interval")
+	} else if d.ApplyMode == settings.ApplyLive {
+		live, pending = append(live, pending...), []string{}
+	}
 	result, err = h.m.PatchSettings(ctx, v.ID, map[string]any{"gui.autosave_interval": 60, "network.server_password": ""})
-	if err != nil || !slices.Equal(result.AppliedLive, []string{"network.server_password"}) || !slices.Equal(result.PendingRestart, []string{"gui.autosave_interval"}) {
+	if err != nil || !slices.Equal(result.AppliedLive, live) || !slices.Equal(result.PendingRestart, pending) {
 		t.Errorf("result = %+v, %v", result, err)
 	}
 	renamed, err := h.m.UpdateServer(ctx, v.ID, UpdateServerRequest{Name: ptr("Saves renamed")})
-	if err != nil || !slices.Equal(renamed.Runtime.PendingRestart, []string{"gui.autosave_interval"}) {
+	if err != nil || !slices.Equal(renamed.Runtime.PendingRestart, pending) {
 		t.Errorf("rename = %+v, %v", renamed.Runtime, err)
 	}
 	if got := command(v.ID, "setting network.server_name"); !strings.Contains(got, "'Saves renamed'") {
@@ -217,7 +226,7 @@ func TestIntegrationSettingsAndSaves(t *testing.T) {
 	}
 
 	home := i.dir + "/save/"
-	load := func(path string, w, height uint16) {
+	load := func(path string, w, height uint32) {
 		t.Helper()
 		before := h.view(t, v.ID).Runtime.PID
 		start := time.Now()
@@ -252,7 +261,7 @@ func TestIntegrationSettingsAndSaves(t *testing.T) {
 	t.Logf("admin connections lost over the loads: %d", lost)
 
 	// -g on start: explicit save, scenario, latest autosave.
-	restart := func(req UpdateServerRequest, note string, w, height uint16) {
+	restart := func(req UpdateServerRequest, note string, w, height uint32) {
 		t.Helper()
 		if _, err := h.m.UpdateServer(ctx, v.ID, req); err != nil {
 			t.Fatal(err)
@@ -266,18 +275,11 @@ func TestIntegrationSettingsAndSaves(t *testing.T) {
 			t.Errorf("pending after restart: %v", r.PendingRestart)
 		}
 	}
-	restart(UpdateServerRequest{StartupSave: ptr("Donor's 100% $1.sav")}, "Loading startup save: Donor's", 1024, 512)
+	restart(UpdateServerRequest{StartupSave: ptr("Donor's 100% $1.sav"), LoadLatestAutosave: ptr(false)}, "Loading startup save: Donor's", 1024, 512)
 	restart(UpdateServerRequest{StartupSave: ptr("own world.sav")}, "Loading startup save: own world.sav", 64, 64)
 	restart(UpdateServerRequest{StartupSave: ptr("scenario/Euro Scene.scn")}, "Loading startup save: scenario/", 1024, 512)
-	own, err = h.m.SaveNow(ctx, v.ID, "own world")
-	if err != nil {
-		t.Fatal(err)
-	}
-	small := h.writeSave(t, v.ID, "save/autosave/autosave1.sav", 0)
-	if err := os.WriteFile(small, read(v.ID, "typed save.sav"), 0o640); err != nil {
-		t.Fatal(err)
-	}
-	restart(UpdateServerRequest{LoadLatestAutosave: ptr(true)}, "Loading latest autosave: autosave/autosave1.sav", 64, 64)
+	// The game saved by the stop is the latest autosave, not the startup save.
+	restart(UpdateServerRequest{StartupSave: ptr("own world.sav"), LoadLatestAutosave: ptr(true)}, "Loading latest autosave: "+exitSavePath, 1024, 512)
 
 	// A damaged file passes the upload check; OpenTTD only notices when loading.
 	if _, err := h.m.UploadSave(ctx, v.ID, "damaged.sav", strings.NewReader("OTTXgarbage garbage garbage"), false); err != nil {

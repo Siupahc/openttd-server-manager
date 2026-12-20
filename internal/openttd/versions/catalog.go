@@ -164,11 +164,11 @@ func (m *Manager) Catalog(ctx context.Context, forceRefresh bool) (Catalog, erro
 	}
 
 	all := append(slices.Clone(releases.index), releases.latestStable, releases.latestTesting)
-	slices.SortFunc(all, func(a, b string) int { return compareVersions(b, a) })
+	slices.SortFunc(all, func(a, b string) int { return Compare(b, a) })
 	for _, version := range slices.Compact(all) {
 		// The vanilla server only knows vanilla versions; do not let a JGRPP
 		// one slip into its list.
-		if ValidateVersion(version) != nil || FlavorOf(version) != FlavorVanilla || !supportedRelease(version) {
+		if ValidateVersion(version) != nil || FlavorOf(version) != FlavorVanilla || CheckSupported(version) != nil {
 			continue
 		}
 		catalog.Available = append(catalog.Available, release(version, channelOf(version)))

@@ -91,10 +91,10 @@
 
   onMount(() => session.start());
 
-  // Pinning another version can switch the build, which has its own catalog.
-  $effect(() => session.syncFlavor(server.flavor));
+  // Every version has its own catalog.
+  $effect(() => session.syncVersion(server.effectiveVersion));
 
-  // A category of the previous build, such as "Time & Clocks", may be gone.
+  // A category of the previous version, such as "Time & Clocks", may be gone.
   $effect(() => {
     const known = session.data?.categories;
     if (known && category !== ALL && !known.some(({ id }) => id === category)) category = ALL;

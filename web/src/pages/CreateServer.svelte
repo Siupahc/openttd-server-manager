@@ -15,7 +15,6 @@
     ApiError,
     createServer,
     getSettingsCatalog,
-    type Flavor,
     type Landscape,
     type ServerGameType,
     type SettingCategory,
@@ -25,7 +24,7 @@
   } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { utf8Length } from '../lib/format';
-  import { validateSetting, type DraftValue } from '../lib/settings-meta';
+  import { ID_MINUTES_PER_YEAR, ID_TIMEKEEPING, validateSetting, type DraftValue } from '../lib/settings-meta';
   import { link, router, serverHref } from '../lib/router.svelte';
   import {
     amountOfRiversFor,
@@ -125,12 +124,11 @@
   const versionGone = $derived(
     openttdVersion !== '' && !installed.some((entry) => entry.version === openttdVersion),
   );
-  /** The build the server will run: the selected version's, else the default's. */
-  const selectedFlavor = $derived<Flavor>(
-    openttdVersion !== ''
-      ? flavorOf(openttdVersion)
-      : (versions.data?.defaultFlavor ?? 'vanilla'),
-  );
+  /** Whether it is settled what the default version is, even if that is "unknown". */
+  const versionsLoaded = $derived(versions.data !== null || versions.error !== null);
+  /** The release the server will run: the selected version, else the default one. */
+  const selectedVersion = $derived(openttdVersion || (versions.data?.defaultVersion ?? ''));
+  const selectedFlavor = $derived(flavorOf(selectedVersion));
   const jgrpp = $derived(selectedFlavor === 'jgrpp');
   const mapSizes = $derived(mapSizesFor(selectedFlavor));
   const mapBits = $derived(mapX + mapY);
@@ -166,21 +164,29 @@
   let catalogDefs = $state.raw<SettingDef[]>([]);
   let catalogLoading = $state(false);
   let catalogError = $state<string | null>(null);
-  /** The build the loaded catalog describes. */
-  let catalogFlavor = $state<Flavor | null>(null);
+  /** The version the loaded catalog describes. */
+  let catalogVersion = $state<string | null>(null);
   const extraSettings = new SvelteMap<string, DraftValue>();
   let lockedRulesCard = $state<NewGameSettingsCard>();
 
-  const lockedGameDefs = $derived(
-    catalogDefs.filter((def) => def.applyMode === 'new_game_only' && !DEDICATED_NEW_GAME_IDS.has(def.id)),
-  );
-  /** Edits made for the previous build must not be sent before the new catalog is known. */
-  const catalogStale = $derived(catalogFlavor !== selectedFlavor && catalogError === null);
+  /** The rules of a catalog that are fixed once the map has started and have no control above. */
+  function lockedRules(defs: SettingDef[]): SettingDef[] {
+    const locked = defs.filter((def) => def.applyMode === 'new_game_only' && !DEDICATED_NEW_GAME_IDS.has(def.id));
+    // JGRPP 0.69 locks the length of a year but not the timekeeping it depends on,
+    // without which it cannot be changed here.
+    return locked.some((def) => def.id === ID_TIMEKEEPING)
+      ? locked
+      : locked.filter((def) => def.id !== ID_MINUTES_PER_YEAR);
+  }
+
+  const lockedGameDefs = $derived(lockedRules(catalogDefs));
+  /** Edits made for the previous version must not be sent before the new catalog is known. */
+  const catalogStale = $derived(catalogVersion !== selectedVersion && catalogError === null);
 
   const invalidExtraSetting = $derived.by((): SettingDef | undefined => {
     for (const def of lockedGameDefs) {
       const draft = extraSettings.get(def.id);
-      if (draft !== undefined && validateSetting(def, draft, { flavor: catalogFlavor ?? undefined }) !== undefined) {
+      if (draft !== undefined && validateSetting(def, draft, { flavor: flavorOf(catalogVersion ?? '') }) !== undefined) {
         return def;
       }
     }
@@ -190,24 +196,24 @@
   /** Only the latest request may update the form: answers can arrive out of order. */
   let catalogRequest = 0;
 
-  async function loadCatalog(flavor: Flavor): Promise<void> {
+  async function loadCatalog(version: string): Promise<void> {
     const request = ++catalogRequest;
     catalogLoading = true;
     catalogError = null;
     try {
-      const response = await getSettingsCatalog(flavor);
+      const response = await getSettingsCatalog(version);
       if (request !== catalogRequest) return;
-      // Keep only the edits that still mean something for this build.
-      const defs = new Map(response.catalog.map((def) => [def.id, def]));
+      // Keep only the edits that still mean something for this version.
+      const defs = new Map(lockedRules(response.catalog).map((def) => [def.id, def]));
       for (const [id, draft] of [...extraSettings]) {
         const def = defs.get(id);
-        if (def?.applyMode !== 'new_game_only' || validateSetting(def, draft, { flavor }) !== undefined) {
+        if (!def || validateSetting(def, draft, { flavor: response.flavor }) !== undefined) {
           extraSettings.delete(id);
         }
       }
       catalogCategories = response.categories;
       catalogDefs = response.catalog;
-      catalogFlavor = flavor;
+      catalogVersion = version;
     } catch (error) {
       if (request !== catalogRequest) return;
       catalogCategories = [];
@@ -218,10 +224,10 @@
     }
   }
 
-  // The rules on offer depend on the build: load them again when it changes.
+  // The rules on offer depend on the version: load them again when it changes.
   $effect(() => {
-    const flavor = selectedFlavor;
-    untrack(() => void loadCatalog(flavor));
+    const version = selectedVersion;
+    if (versionsLoaded) untrack(() => void loadCatalog(version));
   });
 
   // Vanilla has smaller maps and fewer river densities than JGRPP.
@@ -780,11 +786,11 @@
     categories={catalogCategories}
     defs={lockedGameDefs}
     drafts={extraSettings}
-    loading={catalogLoading}
+    loading={catalogLoading || !versionsLoaded}
     loadError={catalogError}
     disabled={submitting}
     flavor={selectedFlavor}
-    onretry={() => void loadCatalog(selectedFlavor)}
+    onretry={() => void loadCatalog(selectedVersion)}
   />
 
   <Card title="Lifecycle">

@@ -1,6 +1,6 @@
 package settings
 
-// jgrppVehicles holds the 25 vehicle settings and the order setting JGRPP added.
+// jgrppVehicles holds the vehicle settings and the order setting JGRPP added.
 var jgrppVehicles = jgrppAll(
 	// Train braking and physics.
 	choice(CategoryVehicles, "vehicle.train_braking_model", ApplyLive, "0",
@@ -43,8 +43,6 @@ var jgrppVehicles = jgrppAll(
 		"Prevent road vehicles passing through each other when blocked", "Stop road vehicles from passing through other road vehicles when their path has been blocked for a long time."),
 	boolean(CategoryVehicles, "vehicle.ship_collision_avoidance", ApplyLive, true,
 		"Ships avoid collisions", "Ships try not to pass through each other. Works best when 90° turns are forbidden."),
-	boolean(CategoryVehicles, "vehicle.aircraft_range", ApplyNewGame, true,
-		"Enable aircraft maximum range", "Let NewGRFs limit the maximum range of aircraft."),
 
 	// Availability, reliability and breakdowns.
 	integer(CategoryVehicles, "vehicle.no_expire_vehicles_after", ApplyLive, 0, 0, 5000000,
@@ -64,15 +62,12 @@ var jgrppVehicles = jgrppAll(
 		"Only allow non-stop orders", "Only allow creating non-stop orders for trains and road vehicles."),
 )
 
-// jgrppDifficulty holds the 8 difficulty settings JGRPP added.
+// jgrppDifficulty holds the difficulty settings JGRPP added.
 var jgrppDifficulty = jgrppAll(
 	integer(CategoryDifficulty, "difficulty.vehicle_costs_in_depot", ApplyLive, 1, 1, 8,
 		"Running costs of vehicles in depot", "Running costs of vehicles waiting in a depot (not stopped), as 1/N of the normal costs. Higher means cheaper."),
 	integer(CategoryDifficulty, "difficulty.vehicle_costs_when_stopped", ApplyLive, 1, 1, 8,
 		"Running costs of stationary vehicles", "Running costs of vehicles standing still outside a depot, as 1/N of the normal costs. Higher means cheaper."),
-	choice(CategoryDifficulty, "difficulty.train_flip_reverse_allowed", ApplyLive, "all",
-		options("all", "All", "end of line only", "End of line only", "none", "None"),
-		"Allow trains to flip when reversing", "Where trains may flip to reverse direction. All lets them flip anywhere. End of line only keeps them from flipping in stations when a route forwards exists. None never lets them flip: they drive backwards, slowly if the rear vehicle has no cab."),
 	boolean(CategoryDifficulty, "difficulty.money_cheat_in_multiplayer", ApplyLive, false,
 		"Allow multiplayer clients to use the money cheat", "Let clients that are not administrators use the money cheat in multiplayer. The server administrator can always use it."),
 	boolean(CategoryDifficulty, "difficulty.rename_towns_in_multiplayer", ApplyLive, false,

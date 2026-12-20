@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -177,13 +178,12 @@ func (m *Manager) reportSaved(i *instance, line string) {
 		return
 	}
 	m.goBackground(func() {
-		if _, err := i.saves.Stat(path); err == nil {
-			i.mu.Lock()
-			x := i.run
-			i.mu.Unlock()
-			if _, err := m.awaitSave(m.ctx, i, x, path, time.Time{}); err != nil {
-				m.logger.Debug("await savegame", "serverId", i.id, "error", err)
-			}
+		i.mu.Lock()
+		x := i.run
+		i.mu.Unlock()
+		// JGRPP only creates the file once it is complete, so it may be missing yet.
+		if _, err := m.awaitSave(m.ctx, i, x, path, time.Time{}); err != nil {
+			m.logger.Debug("await savegame", "serverId", i.id, "error", err)
 		}
 		m.publishSaves(i)
 	})
@@ -230,12 +230,15 @@ func (m *Manager) SaveNow(ctx context.Context, id, name string) (saves.SaveFile,
 // saveFailure looks for a refusal in the output of "save". The success message
 // repeats the filename, which may contain anything.
 func saveFailure(lines []admin.RconLine) (string, bool) {
-	for _, l := range lines {
-		if strings.HasPrefix(l.Output, savedPrefix) {
-			return "", false
-		}
+	if saveConfirmed(lines) {
+		return "", false
 	}
 	return refusalLine(lines)
+}
+
+// saveConfirmed reports whether the output of "save" has the success message.
+func saveConfirmed(lines []admin.RconLine) bool {
+	return slices.ContainsFunc(lines, func(l admin.RconLine) bool { return strings.HasPrefix(l.Output, savedPrefix) })
 }
 
 // UploadSave stores an uploaded savegame (".sav") or scenario (".scn").
@@ -349,7 +352,7 @@ func (m *Manager) LoadSave(ctx context.Context, id, savePath string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkSaveFlavor(file, i.runningFlavor()); err != nil {
+	if err := checkSaveFlavor(file, versions.FlavorOf(i.runningVersion())); err != nil {
 		return err
 	}
 	m.systemLog(i, "Loading savegame: "+file.Path)

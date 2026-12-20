@@ -1,7 +1,7 @@
 package settings
 
-// catalogPathfinding holds all OpenTTD 15.3 pathfinding (pf.*) settings,
-// including YAPF routing penalties.
+// catalogPathfinding holds the pathfinding (pf.*) settings of OpenTTD, including
+// YAPF routing penalties.
 var catalogPathfinding = []SettingDef{
 	boolean(CategoryPathfinding, "pf.forbid_90_deg", ApplyLive, true,
 		"Forbid 90° turns", "Trains and ships may not make 90 degree turns."),
@@ -21,6 +21,8 @@ var catalogPathfinding = []SettingDef{
 		"Path retry interval", "Game ticks a train waits before trying to reserve a blocked path again.").unit("ticks"),
 	integer(CategoryPathfinding, "pf.yapf.max_search_nodes", ApplyLive, 10000, 500, 1000000,
 		"YAPF max search nodes", "Maximum number of nodes YAPF explores before giving up on a route."),
+	boolean(CategoryPathfinding, "pf.yapf.disable_node_optimization", ApplyLive, false,
+		"YAPF disable node optimization", "Search every track piece instead of skipping to the next junction. Slower; only useful to debug the pathfinder."),
 	integer(CategoryPathfinding, "pf.yapf.maximum_go_to_depot_penalty", ApplyLive, 2000, 0, 1000000,
 		"YAPF max depot search penalty", "Maximum pathfinding cost a vehicle will accept when looking for a nearby depot."),
 	integer(CategoryPathfinding, "pf.yapf.rail_crossing_penalty", ApplyLive, 300, 0, 1000000,

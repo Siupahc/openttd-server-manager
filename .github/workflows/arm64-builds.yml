@@ -15,7 +15,7 @@ name: ARM64 OpenTTD Builds
 # ubuntu-24.04-arm itself has glibc 2.39.
 #
 # Run it by hand to build specific versions or to rebuild existing ones:
-#   gh workflow run arm64-builds.yml -f versions=15.3,jgrpp-0.74.0 -f force_rebuild=true
+#   gh workflow run arm64-builds.yml -f versions=16.0,jgrpp-0.74.0 -f force_rebuild=true
 
 on:
   schedule:
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       versions:
-        description: "Comma-separated versions to build (e.g. 15.3,jgrpp-0.74.0). Empty: discover them."
+        description: "Comma-separated versions to build (e.g. 16.0,jgrpp-0.74.0). Empty: discover them."
         required: false
         default: ""
         type: string
@@ -94,7 +94,7 @@ jobs:
               v="$(echo "$v" | xargs)"
               [ -n "$v" ] || continue
               if ! [[ "$v" =~ $re ]]; then
-                echo "::error::invalid version '$v' (expected e.g. 15.3 or jgrpp-0.74.0)"
+                echo "::error::invalid version '$v' (expected e.g. 16.0 or jgrpp-0.74.0)"
                 exit 1
               fi
               candidates+=("$v")
@@ -105,12 +105,12 @@ jobs:
             bundled="$(sed -n 's/^ARG OPENTTD_VERSION=//p' Dockerfile | head -n 1)"
             [ -z "$bundled" ] || candidates+=("$bundled")
 
-            # Latest stable and testing OpenTTD, 14 and newer.
+            # Latest stable and testing OpenTTD, 15 and newer.
             latest="$(curl -fsSL --retry 3 https://cdn.openttd.org/openttd-releases/latest.yaml)"
             while read -r name v; do
               case "$name" in stable | testing) ;; *) continue ;; esac
               [[ "$v" =~ $re ]] || continue
-              [ "${v%%.*}" -ge 14 ] || continue
+              [ "${v%%.*}" -ge 15 ] || continue
               candidates+=("$v")
             done < <(awk '/^- version:/ { v = $3 } /^  name:/ { print $2, v }' <<< "$latest")
 

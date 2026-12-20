@@ -172,7 +172,7 @@ func cloneEntries(entries []Entry) []Entry {
 	return out
 }
 
-// List returns all content of a type that OpenTTD 15.3 can use, sorted by name,
+// List returns all content of a type that OpenTTD 16.0 can use, sorted by name,
 // along with the time it was fetched. The result is cached; forceRefresh fetches
 // it anew. contentType is a name such as "newgrf" or "scenario".
 func (c *Client) List(ctx context.Context, contentType string, forceRefresh bool) ([]Entry, time.Time, error) {

@@ -57,6 +57,9 @@ func (m *Manager) install(ctx context.Context, version string) (result Installed
 	case !errors.Is(err, ErrNotFound):
 		return InstalledVersion{}, err
 	}
+	if err := CheckSupported(version); err != nil {
+		return InstalledVersion{}, err
+	}
 
 	var src source
 	switch {

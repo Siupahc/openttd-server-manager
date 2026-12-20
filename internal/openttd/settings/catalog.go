@@ -33,11 +33,13 @@ var categories = []CategoryInfo{
 	{CategoryScripts, "AI & Game Scripts", "Multiplayer AI availability, vehicle restrictions and script resource limits."},
 }
 
-// catalog lists every editable non-client OpenTTD 15.3 setting in display
-// order (FlavorVanilla). Settings owned by the manager (ports, admin password
-// and admin port flags), client-only UI/audio/video/per-company settings and
-// settings OpenTTD does not load from config files (NotInConfig) are excluded.
-// It is never modified; see clone. catalogJGRPP is derived from it.
+// catalog lists every editable non-client setting of vanilla OpenTTD in display
+// order: those of 16.0, and those only older releases have. vanillaHistory says
+// which release has which, and what was different in the older ones. Settings
+// owned by the manager (ports, admin password and admin port flags), client-only
+// UI/audio/video/per-company settings and settings OpenTTD does not load from
+// config files (NotInConfig) are excluded. It is never modified; see clone.
+// catalogJGRPP is derived from it.
 var catalog = slices.Concat(
 	catalogCore,
 	catalogPathfinding,
@@ -147,6 +149,9 @@ var catalogCore = []SettingDef{
 	choice(CategoryWorld, "game_creation.tgen_smoothness", ApplyNewGame, "1",
 		numbered("Very Smooth", "Smooth", "Rough", "Very Rough"),
 		"Smoothness", "Roughness of terrain slopes generated on new maps."),
+	choice(CategoryWorld, "game_creation.average_height", ApplyNewGame, "0",
+		numbered("Automatic", "Lowlands", "Normal", "Plateaus"),
+		"Average height", "Average height of the land. Automatic uses Lowlands for sub-tropical, Normal for temperate and toyland, and Plateaus for sub-arctic."),
 	choice(CategoryWorld, "difficulty.quantity_sea_lakes", ApplyNewGame, "0",
 		numbered("Very low", "Low", "Medium", "High", "Custom"),
 		"Sea level", "Amount of sea and lakes on new maps."),
@@ -206,6 +211,9 @@ var catalogCore = []SettingDef{
 		"Subsidy duration", "Number of years a subsidy remains active once awarded. 0 disables new subsidies.").unit("years"),
 	boolean(CategoryDifficulty, "difficulty.line_reverse_mode", ApplyLive, false,
 		"Disallow train reversing in stations", "If enabled, trains will not reverse in non-terminus stations, even if there is a shorter path to their next destination when reversing."),
+	choice(CategoryDifficulty, "difficulty.train_flip_reverse_allowed", ApplyLive, "all",
+		options("all", "All", "end of line only", "End of line only", "none", "None"),
+		"Allow trains to flip when reversing", "Where trains may flip to reverse direction. All lets them flip anywhere. End of line only keeps them from flipping in stations when a route forwards exists. None never lets them flip: they drive backwards, slowly if the rear vehicle has no cab."),
 	integer(CategoryDifficulty, "difficulty.max_no_competitors", ApplyLive, 0, 0, 14,
 		"Maximum AI competitors", "Maximum number of AI-controlled competitor companies allowed in the game."),
 	integer(CategoryDifficulty, "difficulty.competitors_interval", ApplyLive, 10, 0, 500,
@@ -237,6 +245,8 @@ var catalogCore = []SettingDef{
 		"Town cargo production", "Scales the cargo produced by towns.").unit("%"),
 	integer(CategoryEconomy, "economy.industry_cargo_scale", ApplyNewGame, 100, 15, 300,
 		"Industry cargo production", "Scales the cargo produced by industries.").unit("%"),
+	integer(CategoryEconomy, "economy.cargo_aging_rate", ApplyNewGame, 100, 0, 250,
+		"Cargo payment aging rate", "How quickly cargo on a vehicle loses value over time. 0 means no decay.").unit("%"),
 	choice(CategoryEconomy, "economy.town_cargogen_mode", ApplyLive, "1",
 		numbered("Quadratic (original)", "Linear"),
 		"Town cargo generation", "How much cargo is produced by houses in towns, relative to the overall population of the town.{}Quadratic growth: A town twice the size generates four times as many passengers.{}Linear growth: A town twice the size generates twice the amount of passengers."),
@@ -244,6 +254,8 @@ var catalogCore = []SettingDef{
 		"Proportion of towns that will become cities", "Amount of towns which will become a city, thus a town which starts out larger and grows faster."),
 	integer(CategoryEconomy, "economy.initial_city_size", ApplyLive, 2, 1, 10,
 		"Initial city size multiplier", "Average size of cities relative to normal towns at start of the game."),
+	integer(CategoryEconomy, "economy.town_min_distance", ApplyLive, 20, 10, 500,
+		"Minimum distance between towns", "Smallest distance between towns, for map generation and for random founding.").unit("tiles"),
 	boolean(CategoryEconomy, "economy.give_money", ApplyLive, true,
 		"Money transfers", "Allow companies to give money to each other."),
 	boolean(CategoryEconomy, "economy.bribe", ApplyLive, true,
@@ -284,13 +296,13 @@ var catalogCore = []SettingDef{
 		"Noise population threshold (Permissive)", "Town population needed per extra unit of airport noise tolerance under permissive town councils."),
 
 	// CategoryVehicles.
-	integer(CategoryVehicles, "vehicle.max_trains", ApplyLive, 500, 0, 5000,
+	integer(CategoryVehicles, "vehicle.max_trains", ApplyLive, 500, 0, 10000,
 		"Maximum trains", "Trains each company may own."),
-	integer(CategoryVehicles, "vehicle.max_roadveh", ApplyLive, 500, 0, 5000,
+	integer(CategoryVehicles, "vehicle.max_roadveh", ApplyLive, 500, 0, 10000,
 		"Maximum road vehicles", "Road vehicles each company may own."),
-	integer(CategoryVehicles, "vehicle.max_aircraft", ApplyLive, 200, 0, 5000,
+	integer(CategoryVehicles, "vehicle.max_aircraft", ApplyLive, 200, 0, 10000,
 		"Maximum aircraft", "Aircraft each company may own."),
-	integer(CategoryVehicles, "vehicle.max_ships", ApplyLive, 300, 0, 5000,
+	integer(CategoryVehicles, "vehicle.max_ships", ApplyLive, 300, 0, 10000,
 		"Maximum ships", "Ships each company may own."),
 	integer(CategoryVehicles, "vehicle.max_train_length", ApplyLive, 7, 1, 64,
 		"Maximum train length", "Longest allowed train.").unit("tiles"),
@@ -310,6 +322,8 @@ var catalogCore = []SettingDef{
 	choice(CategoryVehicles, "vehicle.plane_speed", ApplyNewGame, "4",
 		options("1", "1/1 (Full speed)", "2", "1/2", "3", "1/3", "4", "1/4 (Default)"),
 		"Plane speed factor", "Set the relative speed of planes compared to other vehicle types, to reduce the amount of income of transport by aircraft."),
+	boolean(CategoryVehicles, "vehicle.aircraft_range", ApplyNewGame, true,
+		"Enable aircraft maximum range", "Let NewGRFs limit the maximum range of aircraft."),
 	integer(CategoryVehicles, "vehicle.freight_trains", ApplyNewGame, 1, 1, 255,
 		"Freight weight multiplier", "Multiplies cargo weight on freight trains to simulate heavy trains."),
 	boolean(CategoryVehicles, "vehicle.never_expire_vehicles", ApplyNewGame, false,
@@ -573,69 +587,3 @@ func (d SettingDef) clone() SettingDef {
 	d.iniSections = slices.Clone(d.iniSections)
 	return d
 }
-
-// flavorOrVanilla maps the empty flavor to FlavorVanilla.
-func flavorOrVanilla(flavor Flavor) Flavor {
-	if flavor == "" {
-		return FlavorVanilla
-	}
-	return flavor
-}
-
-// catalogOf returns the settings of flavor, which is not to be modified, and
-// whether the flavor exists.
-func catalogOf(flavor Flavor) ([]SettingDef, bool) {
-	switch flavorOrVanilla(flavor) {
-	case FlavorVanilla:
-		return catalog, true
-	case FlavorJGRPP:
-		return catalogJGRPP, true
-	}
-	return nil, false
-}
-
-// CategoriesFor returns the setting categories of flavor in display order, or
-// nil for an unknown flavor. The empty flavor is FlavorVanilla.
-func CategoriesFor(flavor Flavor) []CategoryInfo {
-	switch flavorOrVanilla(flavor) {
-	case FlavorVanilla:
-		return slices.Clone(categories)
-	case FlavorJGRPP:
-		return slices.Clone(categoriesJGRPP)
-	}
-	return nil
-}
-
-// CatalogFor returns every editable setting of flavor in display order, or nil
-// for an unknown flavor. The result is a copy.
-func CatalogFor(flavor Flavor) []SettingDef {
-	source, ok := catalogOf(flavor)
-	if !ok {
-		return nil
-	}
-	defs := make([]SettingDef, len(source))
-	for i, d := range source {
-		defs[i] = d.clone()
-	}
-	return defs
-}
-
-// LookupFor returns the setting of flavor with the given "<section>.<key>" ID.
-func LookupFor(flavor Flavor, id string) (SettingDef, bool) {
-	source, _ := catalogOf(flavor)
-	i := slices.IndexFunc(source, func(d SettingDef) bool { return d.ID == id })
-	if i < 0 {
-		return SettingDef{}, false
-	}
-	return source[i].clone(), true
-}
-
-// Categories returns the setting categories of FlavorVanilla in display order.
-func Categories() []CategoryInfo { return CategoriesFor(FlavorVanilla) }
-
-// Catalog returns every editable FlavorVanilla setting in display order. The
-// result is a copy.
-func Catalog() []SettingDef { return CatalogFor(FlavorVanilla) }
-
-// Lookup returns the FlavorVanilla setting with the given "<section>.<key>" ID.
-func Lookup(id string) (SettingDef, bool) { return LookupFor(FlavorVanilla, id) }

@@ -667,6 +667,8 @@ func TestKickMoveAndReset(t *testing.T) {
 		want            error
 		run             func() error
 	}{
+		{"kick", "Invalid client ID.", ErrNotFound, func() error { return h.m.KickPlayer(ctx, id, 5, "") }},
+		{"ban", "Invalid client ID.", ErrNotFound, func() error { _, err := h.m.BanPlayer(ctx, id, 5, ""); return err }},
 		{"kick", "You can not kick yourself!", ErrConflict, func() error { return h.m.KickPlayer(ctx, id, 5, "") }},
 		{"move", "Invalid client-id, check the command 'clients' for valid client-id's.", ErrNotFound, func() error { return h.m.MovePlayer(ctx, id, 5, 0) }},
 		{"move", "Company does not exist. Company-id must be between 1 and 15.", ErrNotFound, func() error { return h.m.MovePlayer(ctx, id, 5, 3) }},

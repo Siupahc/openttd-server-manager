@@ -41,9 +41,25 @@ func contents(c *ini.ServerConfigs) string {
 	return c.Main.String() + "\x00" + c.Private.String() + "\x00" + c.Secrets.String()
 }
 
+// The functions below work on the newest vanilla release.
+
+func vanillaCategories() []CategoryInfo { return CategoriesFor(Newest(FlavorVanilla)) }
+
+func vanillaCatalog() []SettingDef { return CatalogFor(Newest(FlavorVanilla)) }
+
+func vanillaLookup(id string) (SettingDef, bool) { return LookupFor(Newest(FlavorVanilla), id) }
+
+func vanillaSnapshot(configs *ini.ServerConfigs) Snapshot {
+	return ReadSnapshotFor(Newest(FlavorVanilla), configs)
+}
+
+func vanillaPatch(configs *ini.ServerConfigs, patch map[string]any) ([]Change, error) {
+	return ApplyPatchFor(Newest(FlavorVanilla), configs, patch)
+}
+
 func mustApply(t *testing.T, configs *ini.ServerConfigs, patch map[string]any) []Change {
 	t.Helper()
-	changes, err := ApplyPatch(configs, patch)
+	changes, err := vanillaPatch(configs, patch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +105,7 @@ func otherValue(d SettingDef) any {
 
 func TestCatalogIntegrity(t *testing.T) {
 	var categoryIDs []string
-	for _, c := range Categories() {
+	for _, c := range vanillaCategories() {
 		categoryIDs = append(categoryIDs, c.ID)
 		if c.Label == "" || c.Description == "" {
 			t.Errorf("category %s lacks a label or description", c.ID)
@@ -105,7 +121,7 @@ func TestCatalogIntegrity(t *testing.T) {
 
 	seen := map[string]bool{}
 	previousCategory := 0
-	for _, d := range Catalog() {
+	for _, d := range vanillaCatalog() {
 		if seen[d.ID] {
 			t.Errorf("%s is listed twice", d.ID)
 		}
@@ -152,7 +168,7 @@ func TestCatalogIntegrity(t *testing.T) {
 		case TypeEnum:
 			values := map[string]bool{}
 			for _, o := range d.Options {
-				if o.Label == "" || o.Value == "" || strings.ContainsAny(o.Value, " \"") || values[o.Value] {
+				if o.Label == "" || o.Value == "" || strings.Contains(o.Value, `"`) || strings.TrimSpace(o.Value) != o.Value || values[o.Value] {
 					t.Errorf("%s: bad option %+v", d.ID, o)
 				}
 				values[o.Value] = true
@@ -174,13 +190,13 @@ func TestCatalogIntegrity(t *testing.T) {
 			t.Errorf("%s: default %#v: got %#v, %v", d.ID, d.Default, v, err)
 		}
 
-		got, ok := Lookup(d.ID)
+		got, ok := vanillaLookup(d.ID)
 		if !ok || got.ID != d.ID {
 			t.Errorf("Lookup(%s) failed", d.ID)
 		}
 	}
 	for _, id := range managerOwned {
-		if _, ok := Lookup(id); ok {
+		if _, ok := vanillaLookup(id); ok {
 			t.Errorf("Lookup(%s) found a manager-owned setting", id)
 		}
 	}
@@ -205,14 +221,14 @@ func TestApplyModes(t *testing.T) {
 		"station.never_expire_airports": ApplyNewGame,
 	}
 	for id, mode := range want {
-		if d, ok := Lookup(id); !ok || d.ApplyMode != mode {
+		if d, ok := vanillaLookup(id); !ok || d.ApplyMode != mode {
 			t.Errorf("%s: apply mode %q (found %v), want %q", id, d.ApplyMode, ok, mode)
 		}
 	}
 }
 
 func TestResultsAreCopies(t *testing.T) {
-	before, err := json.Marshal([]any{Categories(), Catalog()})
+	before, err := json.Marshal([]any{vanillaCategories(), vanillaCatalog()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,20 +242,20 @@ func TestResultsAreCopies(t *testing.T) {
 			d.Options[0] = EnumOption{"x", "x"}
 		}
 	}
-	Categories()[0].ID = "x"
-	defs := Catalog()
+	vanillaCategories()[0].ID = "x"
+	defs := vanillaCatalog()
 	for _, d := range defs {
 		mutate(d)
 	}
 	defs[0].ID = "x"
 	for _, id := range []string{"difficulty.max_loan", "game_creation.landscape"} {
-		d, _ := Lookup(id)
+		d, _ := vanillaLookup(id)
 		mutate(d)
 	}
 	for _, c := range mustApply(t, newConfigs(t), map[string]any{"difficulty.max_loan": 10000, "game_creation.landscape": "arctic"}) {
 		mutate(c.Def)
 	}
-	after, err := json.Marshal([]any{Categories(), Catalog()})
+	after, err := json.Marshal([]any{vanillaCategories(), vanillaCatalog()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +265,7 @@ func TestResultsAreCopies(t *testing.T) {
 }
 
 func TestJSONShape(t *testing.T) {
-	d, _ := Lookup("difficulty.max_loan")
+	d, _ := vanillaLookup("difficulty.max_loan")
 	data, err := json.Marshal(d)
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +279,7 @@ func TestJSONShape(t *testing.T) {
 
 func TestReadSnapshot(t *testing.T) {
 	configs := newConfigs(t)
-	s := ReadSnapshot(configs)
+	s := vanillaSnapshot(configs)
 	want := map[string]any{
 		"network.server_name":      "Test Server",
 		"network.server_game_type": "local",
@@ -282,12 +298,12 @@ func TestReadSnapshot(t *testing.T) {
 	if got := s.SecretsSet; !maps.Equal(got, map[string]bool{"network.server_password": false, "network.rcon_password": false}) {
 		t.Errorf("SecretsSet = %v", got)
 	}
-	if len(s.Values)+len(s.SecretsSet) != len(Catalog()) {
-		t.Errorf("snapshot covers %d settings, catalog has %d", len(s.Values)+len(s.SecretsSet), len(Catalog()))
+	if len(s.Values)+len(s.SecretsSet) != len(vanillaCatalog()) {
+		t.Errorf("snapshot covers %d settings, catalog has %d", len(s.Values)+len(s.SecretsSet), len(vanillaCatalog()))
 	}
 
 	mustApply(t, configs, map[string]any{"network.server_password": "hunter2-very-secret"})
-	s = ReadSnapshot(configs)
+	s = vanillaSnapshot(configs)
 	if !s.SecretsSet["network.server_password"] || s.SecretsSet["network.rcon_password"] {
 		t.Errorf("SecretsSet = %v", s.SecretsSet)
 	}
@@ -314,7 +330,12 @@ func TestReadSnapshotParsing(t *testing.T) {
 		{"difficulty.disasters", "yes", false},
 		{"network.max_clients", `"40"`, 40},
 		{"network.max_clients", "many", 25},
-		{"network.max_clients", "1000", 25},
+		{"network.max_clients", "1000", 255}, // numbers are clamped
+		{"network.max_clients", "0", 2},
+		{"network.max_clients", "-1", 2},
+		{"construction.map_height_limit", "5", 15},
+		{"construction.map_height_limit", "0", 0},
+		{"vehicle.max_trains", "10001", 10000},
 		{"network.max_clients", "", 25},
 		{"difficulty.max_loan", "0", 0},
 		{"difficulty.max_loan", "5000", 300000},
@@ -323,12 +344,15 @@ func TestReadSnapshotParsing(t *testing.T) {
 		{"game_creation.landscape", "9", "temperate"},
 		{"vehicle.road_side", "0", "left"},
 		{"game_creation.map_x", "10", "10"},
-		{"game_creation.map_x", "1", "8"},
+		{"game_creation.map_x", "1", "6"},
+		{"game_creation.map_x", "14", "12"}, // made for JGRPP
+		{"game_creation.map_x", "big", "8"},
+		{"game_creation.tree_placer", "3", "2"}, // an option of JGRPP
 		{"network.server_name", `"  spaced  "`, "  spaced  "},
 		{"network.server_name", `""`, "Unnamed Server"},
 	}
 	for _, tt := range tests {
-		d, ok := Lookup(tt.id)
+		d, ok := vanillaLookup(tt.id)
 		if !ok {
 			t.Fatalf("unknown %s", tt.id)
 		}
@@ -336,13 +360,13 @@ func TestReadSnapshotParsing(t *testing.T) {
 		if err := fileOf(configs, d.File).Set(d.Section, d.Key, tt.raw); err != nil {
 			t.Fatal(err)
 		}
-		if got := ReadSnapshot(configs).Values[tt.id]; got != tt.want {
+		if got := vanillaSnapshot(configs).Values[tt.id]; got != tt.want {
 			t.Errorf("%s = %q: got %#v, want %#v", tt.id, tt.raw, got, tt.want)
 		}
 	}
 
 	for _, configs := range []*ini.ServerConfigs{nil, {}} {
-		if got := ReadSnapshot(configs).Values["network.max_clients"]; got != 25 {
+		if got := vanillaSnapshot(configs).Values["network.max_clients"]; got != 25 {
 			t.Errorf("empty configs: max_clients = %#v", got)
 		}
 	}
@@ -353,13 +377,13 @@ func TestApplyPatchRoundTrip(t *testing.T) {
 	// Start from OpenTTD's defaults, so that every other value is a change.
 	configs.Main, configs.Private, configs.Secrets = ini.New(), ini.New(), ini.New()
 	patch := map[string]any{}
-	for _, d := range Catalog() {
+	for _, d := range vanillaCatalog() {
 		patch[d.ID] = otherValue(d)
 	}
 	changes := mustApply(t, configs, patch)
 
 	var allIDs []string
-	for _, d := range Catalog() {
+	for _, d := range vanillaCatalog() {
 		allIDs = append(allIDs, d.ID)
 	}
 	if got := changeIDs(changes); !slices.Equal(got, allIDs) {
@@ -383,8 +407,8 @@ func TestApplyPatchRoundTrip(t *testing.T) {
 		return parsed
 	}
 	reloaded := &ini.ServerConfigs{Main: reload(configs.Main), Private: reload(configs.Private), Secrets: reload(configs.Secrets)}
-	snapshot := ReadSnapshot(reloaded)
-	for _, d := range Catalog() {
+	snapshot := vanillaSnapshot(reloaded)
+	for _, d := range vanillaCatalog() {
 		if d.Sensitive {
 			if !snapshot.SecretsSet[d.ID] {
 				t.Errorf("%s is not set", d.ID)
@@ -441,7 +465,7 @@ func TestApplyPatchNumbers(t *testing.T) {
 			t.Errorf("%T %v: changes = %v", v, v, changes)
 		}
 	}
-	if got := ReadSnapshot(configs).Values["network.max_clients"]; got != 45 {
+	if got := vanillaSnapshot(configs).Values["network.max_clients"]; got != 45 {
 		t.Errorf("max_clients = %v", got)
 	}
 
@@ -454,13 +478,13 @@ func TestApplyPatchNumbers(t *testing.T) {
 		t.Errorf("map_height_limit = 0: changes = %v", changes)
 	}
 	for _, bad := range []int{-1, 1, 14, 256} {
-		if _, err := ApplyPatch(configs, map[string]any{"construction.map_height_limit": bad}); !errors.Is(err, ErrInvalidSetting) {
+		if _, err := vanillaPatch(configs, map[string]any{"construction.map_height_limit": bad}); !errors.Is(err, ErrInvalidSetting) {
 			t.Errorf("map_height_limit = %d: err = %v, want ErrInvalidSetting", bad, err)
 		}
 	}
 
 	// economy.minutes_per_calendar_year can only differ from 12 in Wallclock mode.
-	if _, err := ApplyPatch(configs, map[string]any{"economy.minutes_per_calendar_year": 0}); !errors.Is(err, ErrInvalidSetting) {
+	if _, err := vanillaPatch(configs, map[string]any{"economy.minutes_per_calendar_year": 0}); !errors.Is(err, ErrInvalidSetting) {
 		t.Errorf("minutes_per_calendar_year=0 in calendar mode: err = %v, want ErrInvalidSetting", err)
 	}
 	if changes := mustApply(t, configs, map[string]any{
@@ -469,7 +493,7 @@ func TestApplyPatchNumbers(t *testing.T) {
 	}); len(changes) != 2 {
 		t.Errorf("wallclock + minutes_per_calendar_year=0: changes = %v", changes)
 	}
-	if _, err := ApplyPatch(configs, map[string]any{
+	if _, err := vanillaPatch(configs, map[string]any{
 		"economy.timekeeping_units":         "0",
 		"economy.minutes_per_calendar_year": 30,
 	}); !errors.Is(err, ErrInvalidSetting) {
@@ -477,15 +501,15 @@ func TestApplyPatchNumbers(t *testing.T) {
 	}
 
 	// construction.freeform_edges (not game_creation.freeform_edges).
-	if _, ok := Lookup("game_creation.freeform_edges"); ok {
+	if _, ok := vanillaLookup("game_creation.freeform_edges"); ok {
 		t.Error("game_creation.freeform_edges must not exist; OpenTTD uses construction.freeform_edges")
 	}
-	if _, ok := Lookup("construction.freeform_edges"); !ok {
+	if _, ok := vanillaLookup("construction.freeform_edges"); !ok {
 		t.Error("construction.freeform_edges missing from catalog")
 	}
 	// Client-only settings must not appear in the server catalog.
 	for _, clientOnly := range []string{"network.use_relay_service", "game_creation.water_border_presets"} {
-		if _, ok := Lookup(clientOnly); ok {
+		if _, ok := vanillaLookup(clientOnly); ok {
 			t.Errorf("%s is client-only and must not be in the server catalog", clientOnly)
 		}
 	}
@@ -545,7 +569,7 @@ func TestApplyPatchRejects(t *testing.T) {
 	for _, tt := range tests {
 		configs := newConfigs(t)
 		before := contents(configs)
-		changes, err := ApplyPatch(configs, map[string]any{tt.id: tt.value})
+		changes, err := vanillaPatch(configs, map[string]any{tt.id: tt.value})
 		if !errors.Is(err, ErrInvalidSetting) {
 			t.Errorf("%s = %#v: error = %v", tt.id, tt.value, err)
 			continue
@@ -563,7 +587,7 @@ func TestApplyPatchAllOrNothing(t *testing.T) {
 	configs := newConfigs(t)
 	before := contents(configs)
 	secret := "TOPSECRET-" + strings.Repeat("z", 40)
-	changes, err := ApplyPatch(configs, map[string]any{
+	changes, err := vanillaPatch(configs, map[string]any{
 		"network.server_name":     "Renamed",
 		"network.max_clients":     40,
 		"network.max_companies":   99,
@@ -587,7 +611,7 @@ func TestApplyPatchAllOrNothing(t *testing.T) {
 	}
 
 	for _, incomplete := range []*ini.ServerConfigs{nil, {Main: ini.New()}} {
-		if _, err := ApplyPatch(incomplete, map[string]any{"network.max_clients": 40}); err == nil {
+		if _, err := vanillaPatch(incomplete, map[string]any{"network.max_clients": 40}); err == nil {
 			t.Error("incomplete configs were accepted")
 		}
 	}
@@ -632,7 +656,7 @@ func TestPasswordSetAndClear(t *testing.T) {
 	if len(changes) != 1 || !changes[0].Cleared || changes[0].INIValue != "" || changes[0].RconCommand != "setting network.server_password *" {
 		t.Fatalf("clearing: %v", changes)
 	}
-	if ReadSnapshot(configs).SecretsSet["network.server_password"] {
+	if vanillaSnapshot(configs).SecretsSet["network.server_password"] {
 		t.Error("password still set")
 	}
 }

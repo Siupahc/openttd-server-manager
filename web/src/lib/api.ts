@@ -382,7 +382,12 @@ export interface ServerView {
   loadLatestAutosave: boolean;
   /** Pinned OpenTTD version; empty runs the default system binary. */
   openttdVersion: string;
-  /** The build this server runs: the pinned version's, else the default's. */
+  /**
+   * The release of the next start, which decides the settings: the pinned one, else
+   * the default binary's. Empty if that is unknown.
+   */
+  effectiveVersion: string;
+  /** The build of `effectiveVersion`. */
   flavor: Flavor;
   /** Whether the read-only status page at `/status/<id>` needs no login. */
   publicStatus: boolean;
@@ -664,18 +669,22 @@ export interface SettingDef {
   maxBytes?: number;
   options?: SettingEnumOption[];
   sensitive?: boolean;
-  /** Only exists in JGRPP. */
+  /** No vanilla release has it. */
   jgrppOnly?: boolean;
 }
 
 export interface SettingsCatalogResponse {
   flavor: Flavor;
+  /** The release the catalog describes; empty for the newest one of `flavor`. */
+  version: string;
   categories: SettingCategory[];
   catalog: SettingDef[];
 }
 
 export interface SettingsResponse {
   flavor: Flavor;
+  /** The release the catalog describes: `ServerView.effectiveVersion`. */
+  version: string;
   categories: SettingCategory[];
   catalog: SettingDef[];
   /** Current values, passwords excluded. */
@@ -699,8 +708,9 @@ export interface RawConfigResponse {
   content: string;
 }
 
-export function getSettingsCatalog(flavor?: Flavor): Promise<SettingsCatalogResponse> {
-  const query = flavor ? `?flavor=${encodeURIComponent(flavor)}` : '';
+/** The settings of a release; without a version, those of the newest vanilla one. */
+export function getSettingsCatalog(version: string): Promise<SettingsCatalogResponse> {
+  const query = version ? `?version=${encodeURIComponent(version)}` : '';
   return apiFetch<SettingsCatalogResponse>(`/api/v1/settings/catalog${query}`);
 }
 

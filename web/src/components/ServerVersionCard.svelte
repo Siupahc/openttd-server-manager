@@ -2,7 +2,7 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import Save from '@lucide/svelte/icons/save';
   import { onMount } from 'svelte';
-  import type { Flavor, ServerView } from '../lib/api';
+  import type { ServerView } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { link } from '../lib/router.svelte';
   import { saveMetadata } from '../lib/server-actions';
@@ -41,12 +41,14 @@
   /** The selection is not among the listed installations. */
   const unlisted = $derived(selected !== '' && !installed.some((entry) => entry.version === selected));
   const missing = $derived(unlisted && versions.data !== null);
-  /** The build the selection would run; `server.flavor` is the one running now. */
-  const selectedFlavor = $derived<Flavor>(
-    selected !== '' ? flavorOf(selected) : (versions.data?.defaultFlavor ?? server.flavor),
+  /** The release the selection would run; `server.effectiveVersion` is the saved one. */
+  const selectedVersion = $derived(
+    selected !== '' ? selected : (versions.data?.defaultVersion ?? (pinned === '' ? server.effectiveVersion : '')),
   );
-  const flavorChange = $derived(dirty && selectedFlavor !== server.flavor);
-  const toVanilla = $derived(flavorChange && server.flavor === 'jgrpp' && selectedFlavor === 'vanilla');
+  const selectedFlavor = $derived(flavorOf(selectedVersion));
+  /** Every release has its own settings. */
+  const releaseChange = $derived(dirty && selectedVersion !== server.effectiveVersion);
+  const toVanilla = $derived(releaseChange && server.flavor === 'jgrpp' && selectedFlavor === 'vanilla');
 
   onMount(() => versions.start());
 
@@ -63,12 +65,12 @@
     saving = true;
     failure = null;
     try {
-      const changesFlavor = flavorChange;
+      const changesRelease = releaseChange;
       await saveMetadata(server.id, { openttdVersion: selected });
       draft = null;
       const details = [
         isActive(server.runtime.state) ? 'Restart the server to switch.' : '',
-        changesFlavor ? 'The guided settings now follow the new build.' : '',
+        changesRelease ? 'The guided settings now follow the new version.' : '',
       ].filter(Boolean);
       toasts.success('OpenTTD version saved', details.length > 0 ? details.join(' ') : undefined);
     } catch (error) {
@@ -132,11 +134,10 @@
         Savegames created by JGRPP cannot be loaded by Vanilla OpenTTD. Also clear any JGRPP-only startup save.
       </Alert>
     {/if}
-    {#if flavorChange}
+    {#if releaseChange}
       <p class="text-xs text-subtle">
-        The guided settings catalog will update to match {selectedFlavor === 'jgrpp'
-          ? 'JGRPP'
-          : 'Vanilla OpenTTD'} once saved.
+        The guided settings will update to match {formatVersionLabel(selectedVersion)} once saved. Settings it does not
+        have stay in the configuration files, without effect.
       </p>
     {/if}
 

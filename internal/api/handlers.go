@@ -139,7 +139,7 @@ func (p *openttdProbe) check(ctx context.Context) (available bool, version strin
 }
 
 // ProbeOpenTTDVersion runs the OpenTTD binary bin and returns its release, such
-// as "15.3".
+// as "16.0".
 func ProbeOpenTTDVersion(ctx context.Context, bin string) (string, error) {
 	path, err := exec.LookPath(bin)
 	if err != nil {

@@ -23,8 +23,9 @@ const (
 	quitCommand = "quit"
 	// exitSaveStem and exitSavePath name the automatic save written before a
 	// clean stop or container shutdown, matching OpenTTD's own exit.sav naming.
-	exitSaveStem = "exit"
-	exitSavePath = "autosave/exit.sav"
+	// "save" takes a path relative to save/, wherever "cd" has moved the console.
+	exitSaveStem = "autosave/exit"
+	exitSavePath = exitSaveStem + ".sav"
 )
 
 // debugLine matches OpenTTD's debug output, "[date] dbg: [net:3] ...", which it
@@ -411,11 +412,6 @@ func (m *Manager) saveBeforeQuit(ctx context.Context, i *instance, x *execution,
 	saveCtx, cancel := context.WithTimeout(ctx, m.timing.SaveOnStopTimeout)
 	defer cancel()
 
-	if err := m.changeDirectory(saveCtx, i, client, autosaveDir); err != nil {
-		m.logger.Warn("save before stopping: change console directory", "serverId", i.id, "error", err)
-		return
-	}
-
 	since := time.Now()
 	lines, err := m.consoleCommand(saveCtx, i, client, "save "+consoleQuote(exitSaveStem))
 	if err != nil {
@@ -423,9 +419,10 @@ func (m *Manager) saveBeforeQuit(ctx context.Context, i *instance, x *execution,
 		m.systemLog(i, "Warning: could not save game before stopping: "+err.Error())
 		return
 	}
-	if line, failed := saveFailure(lines); failed {
-		m.logger.Warn("save before stopping refused", "serverId", i.id, "output", line)
-		m.systemLog(i, "Warning: could not save game before stopping: "+line)
+	if !saveConfirmed(lines) {
+		// Nothing is being written, so waiting would only delay the stop.
+		m.logger.Warn("save before stopping not confirmed", "serverId", i.id)
+		m.systemLog(i, "Warning: could not save game before stopping: OpenTTD did not confirm it")
 		return
 	}
 	if _, err := m.awaitSave(saveCtx, i, x, exitSavePath, since); err != nil {

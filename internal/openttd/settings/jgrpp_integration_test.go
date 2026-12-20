@@ -26,6 +26,7 @@ package settings
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -36,12 +37,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,39 +54,22 @@ const (
 	defaultJGRPPContainerBin = "/data/shared/openttd/jgrpp-0.74.0/openttd"
 
 	idSavegameFormat = "misc.savegame_format"
-	idMinutesPerYear = "economy.minutes_per_calendar_year"
 	idSettingsPasswd = "network.settings_password"
 	idTrainFlip      = "difficulty.train_flip_reverse_allowed"
 )
 
-// jgrppSettingLine matches what IConsoleGetSetting prints:
-//
-//	Current value for 'x' is: '1' (min: [(0) ]0, max: 5, def: 1)   numbers
-//	Current value for 'x' is: '1' (def: 1)                         enums that are not a range
-//	Current value for 'x' is: 'text'                                strings and passwords
-var jgrppSettingLine = regexp.MustCompile(`Current value for '([^']+)' is: '(.*)'(?: \((?:min: (\(0\) )?(-?\d+), max: (-?\d+), )?def: (-?\d+)\))?$`)
-
-// jgrppNotLive are the ApplyNewGame settings of JGRPP that the console lets one
-// change during a network game, without any effect on that game. They are those
-// of notLive, except game_creation.min_river_length and
-// game_creation.river_route_random, which JGRPP refuses like any other setting
-// of a new game, and game_creation.tree_placer, which it accepts.
-var jgrppNotLive = append(slices.DeleteFunc(slices.Clone(notLive), func(id string) bool {
-	return id == "game_creation.min_river_length" || id == "game_creation.river_route_random"
-}), "game_creation.tree_placer")
-
-var jgrppPortSeq atomic.Int32
-
-// jgrppServer is a running JGRPP dedicated server.
-type jgrppServer struct {
+// testServer is a running dedicated server.
+type testServer struct {
 	*server
 	// size and head look at a file below the working directory of the server.
 	size func(rel string) (int64, error)
 	head func(rel string, n int) ([]byte, error)
+	// stop quits the server, which otherwise happens at the end of the test.
+	stop func()
 }
 
-// jgrppTarget says how to start JGRPP on this machine.
-type jgrppTarget struct {
+// testTarget says how to start a server on this machine.
+type testTarget struct {
 	mode  string // "direct", "wsl" or "docker"
 	bin   string
 	image string
@@ -95,42 +77,50 @@ type jgrppTarget struct {
 	tarball string
 }
 
-func jgrppEnvTarget(t *testing.T) jgrppTarget {
+// binaryTarget starts the Linux binary bin, through WSL if the tests run on
+// Windows. The test is skipped if that is not possible.
+func binaryTarget(t *testing.T, bin string) testTarget {
 	t.Helper()
-	if bin := os.Getenv("JGRPP_TEST_BIN"); bin != "" {
-		switch runtime.GOOS {
-		case "linux":
-			if _, err := os.Stat(bin); err != nil {
-				t.Skipf("JGRPP_TEST_BIN %s is not available: %v", bin, err)
-			}
-			return jgrppTarget{mode: "direct", bin: bin}
-		case "windows":
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, "wsl", "sh", "-c", `test -x "$JGRPP_BIN"`)
-			cmd.Env = jgrppWSLEnv(map[string]string{"JGRPP_BIN": bin})
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Skipf("JGRPP_TEST_BIN %s is not an executable of WSL: %v: %s", bin, err, out)
-			}
-			return jgrppTarget{mode: "wsl", bin: bin}
-		default:
-			t.Skipf("JGRPP_TEST_BIN is not supported on %s", runtime.GOOS)
+	switch runtime.GOOS {
+	case "linux":
+		if _, err := os.Stat(bin); err != nil {
+			t.Skipf("%s is not available: %v", bin, err)
 		}
+		return testTarget{mode: "direct", bin: bin}
+	case "windows":
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "wsl", "sh", "-c", `test -x "$SERVER_BIN"`)
+		cmd.Env = wslEnv(map[string]string{"SERVER_BIN": bin})
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Skipf("%s is not an executable of WSL: %v: %s", bin, err, out)
+		}
+		return testTarget{mode: "wsl", bin: bin}
 	}
+	t.Skipf("binaries cannot be tested on %s", runtime.GOOS)
+	return testTarget{}
+}
 
-	image := os.Getenv("OPENTTD_JGRPP_IMAGE")
-	if image == "" {
-		image = os.Getenv("OPENTTD_TEST_IMAGE")
-	}
-	if image == "" {
-		image = defaultImage
-	}
+// requireImage skips the test if Docker or the image is not available.
+func requireImage(t *testing.T, image string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).CombinedOutput(); err != nil {
 		t.Skipf("docker image %s is not available: %v: %s", image, err, out)
 	}
-	target := jgrppTarget{mode: "docker", image: image, tarball: os.Getenv("JGRPP_TEST_TARBALL")}
+}
+
+func jgrppTarget(t *testing.T) testTarget {
+	t.Helper()
+	if bin := os.Getenv("JGRPP_TEST_BIN"); bin != "" {
+		return binaryTarget(t, bin)
+	}
+	image := cmp.Or(os.Getenv("OPENTTD_JGRPP_IMAGE"), os.Getenv("OPENTTD_TEST_IMAGE"), defaultImage)
+	requireImage(t, image)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	target := testTarget{mode: "docker", image: image, tarball: os.Getenv("JGRPP_TEST_TARBALL")}
 	if target.tarball != "" {
 		if _, err := os.Stat(target.tarball); err != nil {
 			t.Skipf("JGRPP_TEST_TARBALL %s is not available: %v", target.tarball, err)
@@ -148,9 +138,9 @@ func jgrppEnvTarget(t *testing.T) jgrppTarget {
 	return target
 }
 
-// jgrppWSLEnv is the environment of a wsl command that passes vars on to the
+// wslEnv is the environment of a wsl command that passes vars on to the
 // Linux side, which wsl.exe only does for the names listed in WSLENV.
-func jgrppWSLEnv(vars map[string]string) []string {
+func wslEnv(vars map[string]string) []string {
 	var env []string
 	names := []string{}
 	for _, kv := range os.Environ() {
@@ -235,17 +225,23 @@ func decompressXZTar(t *testing.T, archivePath string) string {
 
 // startJGRPP runs a JGRPP dedicated server with the given configs and returns
 // once its first map is running.
-func startJGRPP(t *testing.T, configs *ini.ServerConfigs) *jgrppServer {
+func startJGRPP(t *testing.T, configs *ini.ServerConfigs) *testServer {
 	t.Helper()
-	target := jgrppEnvTarget(t)
-	id := "ottd-jgrpp-it-" + randomHex(t, 6)
+	return startTarget(t, jgrppTarget(t), configs)
+}
+
+// startTarget runs a dedicated server with the given configs and returns once
+// its first map is running.
+func startTarget(t *testing.T, target testTarget, configs *ini.ServerConfigs) *testServer {
+	t.Helper()
+	id := "ottd-settings-it-" + randomHex(t, 6)
 	files := map[string]*ini.File{"openttd": configs.Main, "private": configs.Private, "secrets": configs.Secrets}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	var (
 		cmd       *exec.Cmd
 		forceKill func()
-		js        = &jgrppServer{}
+		ts        = &testServer{}
 	)
 	switch target.mode {
 	case "direct":
@@ -262,14 +258,14 @@ func startJGRPP(t *testing.T, configs *ini.ServerConfigs) *jgrppServer {
 		cmd = exec.CommandContext(ctx, target.bin, "-D", "-x", "-c", filepath.Join(dir, "openttd.cfg"), "-d", "net=3")
 		cmd.Dir = dir
 		forceKill = cancel
-		js.size = func(rel string) (int64, error) {
+		ts.size = func(rel string) (int64, error) {
 			info, err := os.Stat(filepath.Join(dir, rel))
 			if err != nil {
 				return 0, err
 			}
 			return info.Size(), nil
 		}
-		js.head = func(rel string, n int) ([]byte, error) {
+		ts.head = func(rel string, n int) ([]byte, error) {
 			f, err := os.Open(filepath.Join(dir, rel))
 			if err != nil {
 				return nil, err
@@ -285,22 +281,22 @@ func startJGRPP(t *testing.T, configs *ini.ServerConfigs) *jgrppServer {
 		// wsl.exe hands a command line to a shell of the distribution, which expands
 		// every $variable of it, so the script is a file (/mnt/c/...) that reads
 		// its variables from the environment.
-		const script = `trap 'rm -rf "$JGRPP_DIR"' EXIT
-mkdir -p "$JGRPP_DIR/save" && cd "$JGRPP_DIR" &&
+		const script = `trap 'rm -rf "$SERVER_DIR"' EXIT
+mkdir -p "$SERVER_DIR/save" && cd "$SERVER_DIR" &&
 for f in openttd private secrets; do eval "printf %s \"\$CFG_$f\"" | base64 -d > $f.cfg; done &&
 chmod 600 secrets.cfg &&
-"$JGRPP_BIN" -D -x -c "$JGRPP_DIR/openttd.cfg" -d net=3 2>&1
+"$SERVER_BIN" -D -x -c "$SERVER_DIR/openttd.cfg" -d net=3 2>&1
 `
-		scriptPath := filepath.Join(t.TempDir(), "jgrpp.sh")
+		scriptPath := filepath.Join(t.TempDir(), "server.sh")
 		if err := os.WriteFile(scriptPath, []byte(script), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		vars := map[string]string{"JGRPP_BIN": target.bin, "JGRPP_DIR": dir}
+		vars := map[string]string{"SERVER_BIN": target.bin, "SERVER_DIR": dir}
 		for name, f := range files {
 			vars["CFG_"+name] = base64.StdEncoding.EncodeToString(f.Bytes())
 		}
 		cmd = exec.CommandContext(ctx, "wsl", "sh", wslPath(scriptPath))
-		cmd.Env = jgrppWSLEnv(vars)
+		cmd.Env = wslEnv(vars)
 		forceKill = func() {
 			cancel()
 			out, err := exec.Command("wsl", "sh", "-c", "pkill -f "+id+"; rm -rf "+dir).CombinedOutput()
@@ -312,14 +308,14 @@ chmod 600 secrets.cfg &&
 			out, err := exec.Command("wsl", "sh", "-c", command).Output()
 			return string(out), err
 		}
-		js.size = func(rel string) (int64, error) {
+		ts.size = func(rel string) (int64, error) {
 			out, err := sh("stat -c %s " + dir + "/" + rel)
 			if err != nil {
 				return 0, err
 			}
 			return strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 		}
-		js.head = func(rel string, n int) ([]byte, error) {
+		ts.head = func(rel string, n int) ([]byte, error) {
 			out, err := sh(fmt.Sprintf("head -c %d %s/%s | base64 -w0", n, dir, rel))
 			if err != nil {
 				return nil, err
@@ -329,17 +325,17 @@ chmod 600 secrets.cfg &&
 
 	default: // docker
 		script := "mkdir -p /tmp/srv && cd /tmp/srv &&\n"
-		args := []string{"run", "--rm", "-i", "--name", id, "--network", "none", "--entrypoint", "/bin/sh", "-e", "JGRPP_BIN=" + target.bin}
+		args := []string{"run", "--rm", "-i", "--name", id, "--network", "none", "--entrypoint", "/bin/sh", "-e", "SERVER_BIN=" + target.bin}
 		if target.tarball != "" {
 			tarPath := decompressXZTar(t, target.tarball)
-			// OpenGFX comes from the image, where OpenTTD 15.3 looks for it.
+			// OpenGFX comes from the image, where its own OpenTTD looks for it.
 			script += `mkdir -p /tmp/jgrpp && tar -xf /jgrpp.tar -C /tmp/jgrpp --strip-components=1 &&
 mkdir -p /tmp/jgrpp/baseset && ln -sf /usr/share/games/openttd/baseset/* /tmp/jgrpp/baseset/ &&
 `
 			args = append(args, "-v", tarPath+":/jgrpp.tar:ro")
 		}
 		script += `for f in openttd private secrets; do eval "printf %s \"\$CFG_$f\"" | base64 -d > $f.cfg; done &&
-exec "$JGRPP_BIN" -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
+exec "$SERVER_BIN" -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
 		for name, f := range files {
 			args = append(args, "-e", "CFG_"+name+"="+base64.StdEncoding.EncodeToString(f.Bytes()))
 		}
@@ -353,14 +349,14 @@ exec "$JGRPP_BIN" -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
 			out, err := exec.Command("docker", "exec", id, "sh", "-c", command).Output()
 			return string(out), err
 		}
-		js.size = func(rel string) (int64, error) {
+		ts.size = func(rel string) (int64, error) {
 			out, err := sh("stat -c %s /tmp/srv/" + rel)
 			if err != nil {
 				return 0, err
 			}
 			return strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 		}
-		js.head = func(rel string, n int) ([]byte, error) {
+		ts.head = func(rel string, n int) ([]byte, error) {
 			out, err := sh(fmt.Sprintf("head -c %d /tmp/srv/%s | base64 -w0", n, rel))
 			if err != nil {
 				return nil, err
@@ -377,12 +373,12 @@ exec "$JGRPP_BIN" -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = cmd.Stdout // OpenTTD writes its debug output there
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start server: %v", err)
 	}
 	s := &server{t: t, name: id, stdin: stdin, lines: make(chan string, 10000)}
-	js.server = s
+	ts.server = s
 	go func() {
 		defer close(s.lines)
 		scanner := bufio.NewScanner(stdout)
@@ -391,7 +387,8 @@ exec "$JGRPP_BIN" -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
 			s.lines <- strings.TrimRight(scanner.Text(), "\r")
 		}
 	}()
-	t.Cleanup(func() {
+	// Tests that start several servers one after the other stop them early.
+	ts.stop = sync.OnceFunc(func() {
 		defer cancel()
 		// Best effort: the server is killed below either way.
 		_, _ = io.WriteString(stdin, "quit\n")
@@ -404,335 +401,28 @@ exec "$JGRPP_BIN" -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
 		}()
 		select {
 		case <-done:
-			if target.mode == "wsl" {
-				// The trap of the script removed the directory.
-				return
-			}
-		case <-time.After(30 * time.Second):
+			// In WSL, the trap of the script removed the directory.
+		case <-time.After(60 * time.Second):
 			forceKill()
 			t.Errorf("server did not quit")
 		}
 	})
+	t.Cleanup(ts.stop)
 
 	s.waitFor(mapReady)
 	time.Sleep(settle)
-	return js
+	return ts
 }
 
-// queryJGRPP reads settings with the console command "setting" or
-// "setting_newgame".
-func (s *server) queryJGRPP(command string, ids ...string) map[string]settingInfo {
-	s.t.Helper()
-	commands := make([]string, len(ids))
-	for i, id := range ids {
-		commands[i] = command + " " + id
-	}
-	output := s.run(commands...)
-	result := map[string]settingInfo{}
-	for _, line := range output {
-		if m := jgrppSettingLine.FindStringSubmatch(line); m != nil {
-			result[m[1]] = settingInfo{value: m[2], zeroIsSpecial: m[3] != "", min: m[4], max: m[5], def: m[6]}
-		}
-	}
-	for _, id := range ids {
-		if _, ok := result[id]; !ok {
-			s.t.Errorf("JGRPP does not know %s (%s):\n%s", id, command, strings.Join(output, "\n"))
-		}
-	}
-	return result
-}
-
-// jgrppConsoleDefs are the settings of the JGRPP catalog that the console
-// commands "setting" and "setting_newgame" know. misc.savegame_format lives in
-// _misc_settings, which they do not search.
-func jgrppConsoleDefs() []SettingDef {
-	var defs []SettingDef
-	for _, d := range CatalogFor(FlavorJGRPP) {
-		if d.ID != idSavegameFormat {
-			defs = append(defs, d)
-		}
-	}
-	return defs
-}
-
-func jgrppConsoleIDs() []string {
-	var ids []string
-	for _, d := range jgrppConsoleDefs() {
-		ids = append(ids, d.ID)
-	}
-	return ids
-}
-
-// jgrppConfigs generates configs for a small map, with ports that no other
-// server of the tests uses, as the tests share the network of the machine.
+// jgrppConfigs generates configs for the newest JGRPP release.
 func jgrppConfigs(t *testing.T) *ini.ServerConfigs {
 	t.Helper()
-	n := int(jgrppPortSeq.Add(1))
-	configs, err := ini.GenerateServerConfigs(ini.ServerConfigParams{
-		Flavor: ini.FlavorJGRPP, ServerName: "JGRPP Integration", GamePort: 33979 + n, AdminPort: 34979 + n,
-		AdminPassword: "integration-admin", MapX: 6, MapY: 6,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return configs
+	return testConfigs(t, newestJGRPP)
 }
 
-// jgrppTestPatch changes every setting of the JGRPP catalog to a value other
-// than its default.
-func jgrppTestPatch() map[string]any {
-	patch := map[string]any{}
-	for _, d := range CatalogFor(FlavorJGRPP) {
-		patch[d.ID] = otherValue(d)
-	}
-	patch["network.server_name"] = `Say "hi" \o/ #1; a=b`
-	patch["network.server_password"] = `"quoted" pw`
-	patch["network.rcon_password"] = `r c#;\"on`
-	patch[idSettingsPasswd] = `s e#t;\"gs`
-	patch["network.restart_game_year"] = 3000
-	patch["game_time.time_in_minutes"] = true
-	patch["game_time.ticks_per_minute"] = 100
-	patch["game_time.clock_offset"] = 42
-	patch[idTrainFlip] = "end of line only"
-	patch["difficulty.vehicle_breakdowns"] = "64"
-	patch["economy.town_growth_rate"] = "-2"
-	patch["linkgraph.distribution_pax"] = "20"
-	patch[idSavegameFormat] = "zstd"
-	// jgrppConfigs already holds the first non-default map size.
-	patch["game_creation.map_x"], patch["game_creation.map_y"] = "7", "7"
-	// The generated configs hold the manager's default of 15, not the one of the
-	// catalog (16), which otherValue would turn into 15.
-	patch["game_creation.water_borders"] = 7
-	return patch
-}
-
-// jgrppApplyAll applies a patch that changes every setting of the catalog.
-func jgrppApplyAll(t *testing.T, configs *ini.ServerConfigs, patch map[string]any) []Change {
-	t.Helper()
-	changes := mustApplyFor(t, FlavorJGRPP, configs, patch)
-	if len(changes) != len(CatalogFor(FlavorJGRPP)) {
-		var missing []string
-		for _, d := range CatalogFor(FlavorJGRPP) {
-			if !slices.Contains(changeIDs(changes), d.ID) {
-				missing = append(missing, fmt.Sprintf("%s (patch %v, default %v)", d.ID, patch[d.ID], d.Default))
-			}
-		}
-		t.Fatalf("%d of %d settings changed, not %v", len(changes), len(CatalogFor(FlavorJGRPP)), missing)
-	}
-	return changes
-}
-
-// quoteArg quotes a console argument that has blanks.
-func quoteArg(v string) string {
-	if v == "" || strings.ContainsAny(v, " \t") {
-		return `"` + v + `"`
-	}
-	return v
-}
-
-func TestJGRPPCatalogDefinitions(t *testing.T) {
+func TestJGRPPMatchesCatalog(t *testing.T) {
 	t.Parallel()
-	configs := jgrppConfigs(t)
-	// The range of minutes_per_calendar_year depends on the running game.
-	mustApplyFor(t, FlavorJGRPP, configs, map[string]any{"economy.timekeeping_units": "1"})
-	s := startJGRPP(t, configs)
-	defs := jgrppConsoleDefs()
-	if len(defs) != 337 {
-		t.Fatalf("%d settings are visible in the console, want 337", len(defs))
-	}
-	info := s.queryJGRPP("setting", jgrppConsoleIDs()...)
-
-	for _, d := range defs {
-		got, ok := info[d.ID]
-		if !ok {
-			continue
-		}
-		hasRange := got.min != "" && got.max != ""
-		switch d.Type {
-		case TypeBool:
-			def := "0"
-			if d.Default.(bool) {
-				def = "1"
-			}
-			if got.min != "0" || got.max != "1" || got.def != def {
-				t.Errorf("%s: JGRPP says min %s max %s def %s, want a boolean with default %s", d.ID, got.min, got.max, got.def, def)
-			}
-		case TypeInt:
-			if !hasRange {
-				t.Errorf("%s: JGRPP reports no range for an integer: %+v", d.ID, got)
-				continue
-			}
-			min := got.min
-			switch {
-			case d.ID == idMinutesPerYear:
-				// JGRPP accepts 0 to 10080 and the catalog 0 or 12 to 10080 (see
-				// jgrppModified), because ChangeMinutesPerYear() changes 1 to 11.
-				if min != "0" {
-					t.Errorf("%s: JGRPP says min %s, want 0", d.ID, min)
-				}
-				min = strconv.Itoa(*d.Min)
-			case got.zeroIsSpecial:
-				if d.Step != nil && min != strconv.Itoa(*d.Step) {
-					t.Errorf("%s: smallest non-zero value is %s, step is %d", d.ID, min, *d.Step)
-				}
-				if d.Step != nil {
-					min = "0"
-				}
-			}
-			if min != strconv.Itoa(*d.Min) || got.max != strconv.Itoa(*d.Max) || got.def != plain(d.Default) {
-				t.Errorf("%s: JGRPP says min %s max %s def %s, catalog has %d %d %v", d.ID, min, got.max, got.def, *d.Min, *d.Max, d.Default)
-			}
-		case TypeEnum:
-			def, err := strconv.Atoi(got.def)
-			if err != nil {
-				t.Errorf("%s: no default reported: %+v", d.ID, got)
-				continue
-			}
-			first, numeric := strconv.Atoi(d.Options[0].Value)
-			wantMin, wantMax := first, first+len(d.Options)-1
-			wantDef := strconv.Itoa(def)
-			if numeric != nil {
-				wantMin, wantMax = 0, len(d.Options)-1
-				if def < len(d.Options) {
-					wantDef = d.Options[def].Value
-				}
-			}
-			if d.ID == "game_creation.town_name" {
-				wantMax = 255 // room for NewGRF town names
-			}
-			// Enums with gaps (such as difficulty.vehicle_breakdowns, whose values
-			// are 0, 64, 1 and 2) have no range in the console.
-			if hasRange && (got.min != strconv.Itoa(wantMin) || got.max != strconv.Itoa(wantMax)) {
-				t.Errorf("%s: JGRPP says min %s max %s, want %d %d", d.ID, got.min, got.max, wantMin, wantMax)
-			}
-			if !hasRange {
-				t.Logf("%s: no range in the console (def %s), %d options", d.ID, got.def, len(d.Options))
-			}
-			if d.Default != wantDef {
-				t.Errorf("%s: JGRPP says def %s (%s), catalog has %v", d.ID, got.def, wantDef, d.Default)
-			}
-		default:
-			if got.min != "" || got.def != "" {
-				t.Errorf("%s: JGRPP says it is a number: %+v", d.ID, got)
-			}
-		}
-	}
-
-	// Every enum spelling and both ends of every range are understood.
-	type probe struct{ id, value string }
-	var probes []probe
-	for _, d := range defs {
-		var values []string
-		switch d.Type {
-		case TypeEnum:
-			for _, o := range d.Options {
-				values = append(values, o.Value)
-			}
-		case TypeInt:
-			values = []string{strconv.Itoa(*d.Max), strconv.Itoa(*d.Min)}
-			if d.AllowZero {
-				values = append(values, "0")
-			}
-		}
-		for _, v := range values {
-			probes = append(probes, probe{d.ID, v})
-		}
-	}
-	for chunk := range slices.Chunk(probes, 100) {
-		var commands []string
-		for _, p := range chunk {
-			commands = append(commands, "setting_newgame "+p.id+" "+quoteArg(p.value), "setting_newgame "+p.id)
-		}
-		output := s.run(commands...)
-		var values []settingInfo
-		for _, line := range output {
-			if m := jgrppSettingLine.FindStringSubmatch(line); m != nil {
-				values = append(values, settingInfo{value: m[2]})
-			}
-		}
-		if len(values) != len(chunk) {
-			t.Errorf("%d answers for %d settings:\n%s", len(values), len(chunk), strings.Join(output, "\n"))
-			continue
-		}
-		for i, p := range chunk {
-			if values[i].value != p.value {
-				t.Errorf("%s: set %q, JGRPP has %q", p.id, p.value, values[i].value)
-			}
-		}
-	}
-}
-
-func TestJGRPPLoadsPatchedConfigs(t *testing.T) {
-	t.Parallel()
-	configs := jgrppConfigs(t)
-	patch := jgrppTestPatch()
-	catalog := CatalogFor(FlavorJGRPP)
-	if len(catalog) != 338 {
-		t.Fatalf("%d settings in the catalog, want 338", len(catalog))
-	}
-	jgrppApplyAll(t, configs, patch)
-	if v, _ := configs.Main.Get("version", "ini_version"); v != "8" {
-		t.Fatalf("ini_version = %q, want 8", v)
-	}
-	s := startJGRPP(t, configs)
-	info := s.queryJGRPP("setting", jgrppConsoleIDs()...)
-	loaded := 0
-	for _, d := range jgrppConsoleDefs() {
-		if want := plain(mustNormalize(t, d, patch[d.ID])); info[d.ID].value != want {
-			t.Errorf("%s (%s): JGRPP loaded %q, want %q", d.ID, d.File, info[d.ID].value, want)
-		} else {
-			loaded++
-		}
-	}
-	t.Logf("JGRPP loaded %d of %d console-visible settings", loaded, len(jgrppConsoleDefs()))
-}
-
-func TestJGRPPLiveChanges(t *testing.T) {
-	t.Parallel()
-	configs := jgrppConfigs(t)
-	s := startJGRPP(t, configs)
-	before := s.queryJGRPP("setting", jgrppConsoleIDs()...)
-
-	patch := jgrppTestPatch()
-	changes := jgrppApplyAll(t, configs, patch)
-	rejected := map[string]bool{}
-	var sent []Change
-	// The changes are in catalog order, which puts economy.timekeeping_units
-	// before economy.minutes_per_calendar_year.
-	for _, c := range changes {
-		if c.Def.ID == idSavegameFormat {
-			continue // not a console setting; it needs a restart anyway
-		}
-		command := c.RconCommand
-		if c.Def.ApplyMode != ApplyLive {
-			command = consoleCommand(c.Def, mustNormalize(t, c.Def, patch[c.Def.ID]))
-		}
-		output := strings.Join(s.run(command), "\n")
-		rejected[c.Def.ID] = strings.Contains(output, "not available during network games")
-		for _, complaint := range []string{"not a valid value", "unknown setting", "Usage:", "not found", "out of range", "Invalid"} {
-			if strings.Contains(output, complaint) {
-				t.Errorf("%s: %q was refused:\n%s", c.Def.ID, command, output)
-			}
-		}
-		sent = append(sent, c)
-	}
-	time.Sleep(settle)
-	after := s.queryJGRPP("setting", jgrppConsoleIDs()...)
-
-	for _, c := range sent {
-		id := c.Def.ID
-		want := plain(mustNormalize(t, c.Def, patch[id]))
-		wantRejected := c.Def.ApplyMode == ApplyNewGame && !slices.Contains(jgrppNotLive, id)
-		if wantRejected {
-			want = before[id].value
-		}
-		if rejected[id] != wantRejected {
-			t.Errorf("%s (%s): rejected during a network game = %v", id, c.Def.ApplyMode, rejected[id])
-		}
-		if after[id].value != want {
-			t.Errorf("%s (%s): value %q, want %q", id, c.Def.ApplyMode, after[id].value, want)
-		}
-	}
+	checkRelease(t, newestJGRPP, jgrppTarget(t))
 }
 
 func TestJGRPPConsoleQuotingAndPasswords(t *testing.T) {
@@ -741,12 +431,12 @@ func TestJGRPPConsoleQuotingAndPasswords(t *testing.T) {
 	s := startJGRPP(t, configs)
 	apply := func(id, value string) {
 		t.Helper()
-		for _, c := range mustApplyFor(t, FlavorJGRPP, configs, map[string]any{id: value}) {
+		for _, c := range mustApplyFor(t, newestJGRPP, configs, map[string]any{id: value}) {
 			s.run(c.RconCommand)
 		}
-		d, _ := LookupFor(FlavorJGRPP, id)
+		d, _ := LookupFor(newestJGRPP, id)
 		want := plain(mustNormalize(t, d, value))
-		if got := s.queryJGRPP("setting", id)[id].value; got != want {
+		if got := s.query("setting", id)[id].value; got != want {
 			t.Errorf("%s: JGRPP has %q, want %q", id, got, want)
 		}
 	}
@@ -772,7 +462,7 @@ func TestJGRPPConsoleQuotingAndPasswords(t *testing.T) {
 func TestJGRPPZstdSavegameHeader(t *testing.T) {
 	t.Parallel()
 	configs := jgrppConfigs(t)
-	mustApplyFor(t, FlavorJGRPP, configs, map[string]any{idSavegameFormat: "zstd"})
+	mustApplyFor(t, newestJGRPP, configs, map[string]any{idSavegameFormat: "zstd"})
 	if got, _ := configs.Main.Get("misc", "savegame_format"); got != "zstd" {
 		t.Fatalf("[misc] savegame_format = %q", got)
 	}

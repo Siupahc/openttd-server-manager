@@ -169,7 +169,8 @@ type Options struct {
 	Versions *versions.Manager
 	// DefaultVersion is the version the default binary (Config.OpenTTDBin)
 	// reports, as probed by the caller; empty if unknown. It decides the flavor
-	// of the servers that are not pinned to a version, vanilla if empty.
+	// and the settings of the servers that are not pinned to a version, which are
+	// those of the newest vanilla release if empty.
 	DefaultVersion string
 	// MaxSaveUploadBytes is the largest savegame that can be uploaded to a
 	// server; zero or less selects saves.DefaultMaxUploadBytes.
@@ -192,9 +193,9 @@ type Manager struct {
 	newgrfs     *newgrf.Store     // may be nil
 	backups     *backup.Store     // may be nil
 	versions    *versions.Manager // may be nil
-	// defaultFlavor is the flavor of the default binary.
-	defaultFlavor versions.Flavor
-	maxSaveUpload int64
+	// defaultVersion is the version of the default binary; empty if unknown.
+	defaultVersion string
+	maxSaveUpload  int64
 
 	// versionMu keeps servers from being pinned to a version (read lock) while
 	// it is checked and removed. It is taken before the locks of instances.
@@ -249,25 +250,25 @@ func NewManager(opts Options) (*Manager, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
-		bus:           opts.Bus,
-		logger:        opts.Logger.With("component", "server-manager"),
-		store:         store{db: opts.DB},
-		serversDir:    serversDir,
-		binary:        binary,
-		games:         portRange{opts.Config.PortRangeStart, opts.Config.PortRangeEnd},
-		admins:        portRange{AdminPortRangeStart, AdminPortRangeEnd},
-		timing:        opts.Timing.withDefaults(),
-		logCapacity:   opts.LogCapacity,
-		dial:          opts.AdminDialer,
-		activity:      opts.Activity,
-		newgrfs:       opts.NewGRFs,
-		backups:       opts.Backups,
-		versions:      opts.Versions,
-		defaultFlavor: flavorOrDefault(opts.DefaultVersion, versions.FlavorVanilla),
-		maxSaveUpload: opts.MaxSaveUploadBytes,
-		ctx:           ctx,
-		cancel:        cancel,
-		servers:       make(map[string]*instance),
+		bus:            opts.Bus,
+		logger:         opts.Logger.With("component", "server-manager"),
+		store:          store{db: opts.DB},
+		serversDir:     serversDir,
+		binary:         binary,
+		games:          portRange{opts.Config.PortRangeStart, opts.Config.PortRangeEnd},
+		admins:         portRange{AdminPortRangeStart, AdminPortRangeEnd},
+		timing:         opts.Timing.withDefaults(),
+		logCapacity:    opts.LogCapacity,
+		dial:           opts.AdminDialer,
+		activity:       opts.Activity,
+		newgrfs:        opts.NewGRFs,
+		backups:        opts.Backups,
+		versions:       opts.Versions,
+		defaultVersion: opts.DefaultVersion,
+		maxSaveUpload:  opts.MaxSaveUploadBytes,
+		ctx:            ctx,
+		cancel:         cancel,
+		servers:        make(map[string]*instance),
 	}, nil
 }
 
@@ -330,15 +331,15 @@ func (m *Manager) newInstance(rec record, dir string, summary ConfigSummary) (*i
 		return nil, fmt.Errorf("server %s: %w", rec.ID, err)
 	}
 	return &instance{
-		saves:         store,
-		id:            rec.ID,
-		dir:           dir,
-		adminPort:     rec.AdminPort,
-		defaultFlavor: m.defaultFlavor,
-		logs:          process.NewRingBuffer(m.logCapacity),
-		rec:           rec,
-		config:        summary,
-		state:         StateStopped,
+		saves:          store,
+		id:             rec.ID,
+		dir:            dir,
+		adminPort:      rec.AdminPort,
+		defaultVersion: m.defaultVersion,
+		logs:           process.NewRingBuffer(m.logCapacity),
+		rec:            rec,
+		config:         summary,
+		state:          StateStopped,
 	}, nil
 }
 
@@ -475,9 +476,9 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 	if err != nil {
 		return ServerView{}, fmt.Errorf("create server: %w", err)
 	}
-	flavor := toSettingsFlavor(m.flavorForVersion(req.OpenTTDVersion))
+	build := settings.BuildOf(m.effectiveVersion(req.OpenTTDVersion))
 	configs, err := ini.GenerateServerConfigs(ini.ServerConfigParams{
-		Flavor:               string(flavor),
+		Flavor:               string(build.Flavor()),
 		ServerName:           req.Name,
 		GamePort:             gamePort,
 		AdminPort:            adminPort,
@@ -513,7 +514,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 		return ServerView{}, fmt.Errorf("create server: %w", err)
 	}
 	if len(req.Settings) > 0 {
-		if _, err := settings.ApplyPatchFor(flavor, configs, req.Settings); err != nil {
+		if _, err := settings.ApplyPatchFor(build, configs, req.Settings); err != nil {
 			return ServerView{}, settingsError(err)
 		}
 	}

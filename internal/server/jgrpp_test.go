@@ -34,30 +34,38 @@ func withDefaultVersion(version string) func(*Options) {
 // in the savegame version.
 const jgrppSave = "OTTX\x80\x01\x00\x00data\x00\x00YZ"
 
-func TestFlavorHelpers(t *testing.T) {
+func TestEffectiveVersion(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		def, version string
-		want         versions.Flavor
-		settings     settings.Flavor
+		def, pin, want string
+		flavor         settings.Flavor
 	}{
-		{"", "", versions.FlavorVanilla, settings.FlavorVanilla},
-		{"15.3", "", versions.FlavorVanilla, settings.FlavorVanilla},
-		{jgrppVersion, "", versions.FlavorJGRPP, settings.FlavorJGRPP},
-		{jgrppVersion, "15.3", versions.FlavorVanilla, settings.FlavorVanilla},
-		{"15.3", jgrppVersion, versions.FlavorJGRPP, settings.FlavorJGRPP},
-		{"", jgrppVersion, versions.FlavorJGRPP, settings.FlavorJGRPP},
+		{"", "", "", settings.FlavorVanilla},
+		{"16.0", "", "16.0", settings.FlavorVanilla},
+		{jgrppVersion, "", jgrppVersion, settings.FlavorJGRPP},
+		{jgrppVersion, "15.3", "15.3", settings.FlavorVanilla},
+		{"16.0", "15.3", "15.3", settings.FlavorVanilla},
+		{"16.0", jgrppVersion, jgrppVersion, settings.FlavorJGRPP},
+		{"", jgrppVersion, jgrppVersion, settings.FlavorJGRPP},
 	} {
 		h := newHarness(t, withDefaultVersion(tc.def))
-		if got := h.m.flavorForVersion(tc.version); got != tc.want {
-			t.Errorf("default %q, version %q: flavor = %q, want %q", tc.def, tc.version, got, tc.want)
+		if got := h.m.effectiveVersion(tc.pin); got != tc.want {
+			t.Errorf("default %q, pin %q: version = %q, want %q", tc.def, tc.pin, got, tc.want)
 		}
-		if got := toSettingsFlavor(tc.want); got != tc.settings {
-			t.Errorf("toSettingsFlavor(%q) = %q, want %q", tc.want, got, tc.settings)
+		v := h.create(t, CreateRequest{}, "")
+		h.pinRecord(t, v.ID, tc.pin)
+		if got := h.view(t, v.ID); got.EffectiveVersion != tc.want || got.Flavor != string(tc.flavor) {
+			t.Errorf("default %q, pin %q: view has %q (%s), want %q (%s)", tc.def, tc.pin, got.EffectiveVersion, got.Flavor, tc.want, tc.flavor)
 		}
-	}
-	if got := flavorOrDefault("", ""); got != versions.FlavorVanilla {
-		t.Errorf("empty default = %q", got)
+		got, err := h.m.GetSettings(v.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := settings.CatalogFor(settings.BuildOf(tc.want))
+		if got.Version != tc.want || got.Flavor != tc.flavor || len(got.Catalog) != len(want) {
+			t.Errorf("default %q, pin %q: %d settings of %q (%s), want %d of %q (%s)",
+				tc.def, tc.pin, len(got.Catalog), got.Version, got.Flavor, len(want), tc.want, tc.flavor)
+		}
 	}
 }
 
@@ -111,7 +119,7 @@ func TestServerFlavorInViews(t *testing.T) {
 // in its range other than its default.
 func jgrppOnlySetting(t *testing.T) (settings.SettingDef, int) {
 	t.Helper()
-	for _, d := range settings.CatalogFor(settings.FlavorJGRPP) {
+	for _, d := range settings.CatalogFor(settings.BuildOf(jgrppVersion)) {
 		if d.JGRPPOnly && d.Type == settings.TypeInt && d.Min != nil && d.Max != nil && d.Section != "" && d.Key != "" {
 			if v := int(*d.Min); v != toInt(d.Default) {
 				return d, v
@@ -196,7 +204,7 @@ func TestJGRPPServerSettings(t *testing.T) {
 		if !found || toInt(got.Values[only.ID]) != onlyValue {
 			t.Errorf("JGRPP settings missing: found %v, value %v", found, got.Values[only.ID])
 		}
-		if len(got.Categories) != len(settings.CategoriesFor(settings.FlavorJGRPP)) {
+		if len(got.Categories) != len(settings.CategoriesFor(settings.BuildOf(jgrppVersion))) {
 			t.Errorf("categories = %d", len(got.Categories))
 		}
 
@@ -287,15 +295,15 @@ func TestSaveFlavorGuards(t *testing.T) {
 	h.pinRecord(t, v.ID, "")
 	i, _ := h.m.lookup(v.ID)
 	i.mu.Lock()
-	i.defaultFlavor = versions.FlavorJGRPP
+	i.defaultVersion = jgrppVersion
 	i.mu.Unlock()
-	h.m.defaultFlavor = versions.FlavorJGRPP
+	h.m.defaultVersion = jgrppVersion
 	if _, err := h.m.UpdateServer(ctx, v.ID, UpdateServerRequest{StartupSave: ptr("jgr.sav")}); err != nil {
 		t.Errorf("JGRPP startup save on a JGRPP server: %v", err)
 	}
-	h.m.defaultFlavor = versions.FlavorVanilla
+	h.m.defaultVersion = ""
 	i.mu.Lock()
-	i.defaultFlavor = versions.FlavorVanilla
+	i.defaultVersion = ""
 	i.mu.Unlock()
 	if _, err := h.m.UpdateServer(ctx, v.ID, UpdateServerRequest{StartupSave: ptr("jgr.sav"), OpenTTDVersion: ptr("")}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("JGRPP startup save with the default version = %v", err)

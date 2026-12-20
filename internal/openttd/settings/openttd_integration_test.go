@@ -1,26 +1,25 @@
 //go:build integration
 
-// Tests of the catalog against a real OpenTTD 15.3 dedicated server in Docker.
+// Tests of the newest vanilla catalog against a real OpenTTD 16.0 dedicated
+// server.
 //
-//	go test -tags integration -v ./internal/openttd/settings/
+//	go test -tags integration -v ./internal/openttd/settings/ -run TestOpenTTD
 //
-// The image is OPENTTD_TEST_IMAGE, by default the one "docker compose build"
-// produces. The tests are skipped if Docker or the image is not available.
+// The server is the Linux binary OPENTTD_TEST_BIN, which needs OpenGFX in
+// baseset/ next to it, and runs directly on Linux or through "wsl" on Windows.
+// Without it, a container of OPENTTD_TEST_IMAGE is used, by default the image
+// "docker compose build" produces. The tests are skipped if neither is available.
+//
+// See releases_integration_test.go for the tests of all releases.
 package settings
 
 import (
-	"bufio"
-	"context"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/hex"
+	"cmp"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,29 +29,23 @@ import (
 
 const (
 	defaultImage = "openttd-server-manager-openttd-manager:latest"
-	mapReady     = "Map generated, starting game"
+	// imageBin is the OpenTTD binary of the image.
+	imageBin = "/usr/local/bin/openttd"
+	mapReady = "Map generated, starting game"
 	// settle is how long a running server gets to execute queued commands or to
 	// switch games.
 	settle = 2 * time.Second
 )
 
-// notLive are the settings of a new game that OpenTTD nevertheless lets one
-// change while a network game is running, without any effect on that game.
-var notLive = []string{
-	"game_creation.map_x",
-	"game_creation.map_y",
-	"game_creation.starting_year",
-	"game_creation.oil_refinery_limit",
-	"game_creation.heightmap_rotation",
-	"game_creation.water_borders",
-	"game_creation.custom_town_number",
-	"game_creation.custom_industry_number",
-	"game_creation.custom_sea_level",
-	"game_creation.min_river_length",
-	"game_creation.river_route_random",
-}
-
-var settingLine = regexp.MustCompile(`Current value for '([^']+)' is '(.*)'(?: \(min: (\(0\) )?(-?\d+), max: (\d+), def: (-?\d+)\))?\.$`)
+// settingLine matches what the console commands "setting" and "setting_newgame"
+// print. The wording varies with the flavor and the age of a release:
+//
+//	Current value for 'x' is '1' (min: 0, max: 5, def: 1).          vanilla
+//	Current value for 'x' is '1' (min: 0, max: 5).                  before 15.0-beta3
+//	Current value for 'x' is: '1' (min: (0) 10, max: 50, def: 20)   JGRPP
+//	Current value for 'x' is: '1' (def: 1)                          JGRPP, enums with gaps
+//	Current value for 'x' is 'text'.                                strings and passwords
+var settingLine = regexp.MustCompile(`Current value for '([^']+)' is:? '(.*)'(?: \((?:min: (\(0\) )?(-?\d+), max: (-?\d+))?(?:, )?(?:def: (-?\d+))?\))?\.?$`)
 
 type settingInfo struct {
 	value         string
@@ -68,85 +61,22 @@ type server struct {
 	seq   int
 }
 
-func testImage(t *testing.T) string {
+// vanillaTarget says how to start the newest vanilla release on this machine.
+func vanillaTarget(t *testing.T) testTarget {
 	t.Helper()
-	image := os.Getenv("OPENTTD_TEST_IMAGE")
-	if image == "" {
-		image = defaultImage
+	if bin := os.Getenv("OPENTTD_TEST_BIN"); bin != "" {
+		return binaryTarget(t, bin)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).CombinedOutput(); err != nil {
-		t.Skipf("docker image %s is not available: %v: %s", image, err, out)
-	}
-	return image
+	image := cmp.Or(os.Getenv("OPENTTD_TEST_IMAGE"), defaultImage)
+	requireImage(t, image)
+	return testTarget{mode: "docker", image: image, bin: imageBin}
 }
 
-// startServer runs a dedicated server with the given configs, without network
-// access, and returns once its first map is running.
-func startServer(t *testing.T, configs *ini.ServerConfigs) *server {
+// startServer runs a server of the newest vanilla release with the given configs
+// and returns once its first map is running.
+func startServer(t *testing.T, configs *ini.ServerConfigs) *testServer {
 	t.Helper()
-	image := testImage(t)
-
-	suffix := make([]byte, 6)
-	if _, err := rand.Read(suffix); err != nil {
-		t.Fatal(err)
-	}
-	s := &server{t: t, name: "ottd-settings-it-" + hex.EncodeToString(suffix), lines: make(chan string, 10000)}
-
-	const script = `mkdir -p /tmp/srv && cd /tmp/srv &&
-for f in openttd private secrets; do eval "printf %s \"\$CFG_$f\"" | base64 -d > $f.cfg; done &&
-exec /usr/local/bin/openttd -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
-	args := []string{"run", "--rm", "-i", "--name", s.name, "--network", "none", "--entrypoint", "/bin/sh"}
-	for name, f := range map[string]*ini.File{"openttd": configs.Main, "private": configs.Private, "secrets": configs.Secrets} {
-		args = append(args, "-e", "CFG_"+name+"="+base64.StdEncoding.EncodeToString(f.Bytes()))
-	}
-	args = append(args, image, "-c", strings.ReplaceAll(script, "\r", ""))
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start server: %v", err)
-	}
-	s.stdin = stdin
-	go func() {
-		defer close(s.lines)
-		scanner := bufio.NewScanner(stdout)
-		for scanner.Scan() {
-			s.lines <- strings.TrimRight(scanner.Text(), "\r")
-		}
-	}()
-	t.Cleanup(func() {
-		defer cancel()
-		// Best effort: the container is force-removed below either way.
-		_, _ = io.WriteString(stdin, "quit\n")
-		_ = stdin.Close()
-		done := make(chan error, 1)
-		go func() {
-			for range s.lines {
-			}
-			done <- cmd.Wait()
-		}()
-		select {
-		case <-done:
-		case <-time.After(30 * time.Second):
-			out, err := exec.Command("docker", "rm", "-f", s.name).CombinedOutput()
-			t.Errorf("server did not quit; removed container: %s %v", out, err)
-		}
-	})
-
-	s.waitFor(mapReady)
-	time.Sleep(settle)
-	return s
+	return startTarget(t, vanillaTarget(t), configs)
 }
 
 // waitFor returns the output up to and excluding the first line containing text.
@@ -157,7 +87,7 @@ exec /usr/local/bin/openttd -D -x -c /tmp/srv/openttd.cfg -d net=3 2>&1`
 func (s *server) waitFor(text string) []string {
 	s.t.Helper()
 	var seen []string
-	timeout := time.After(60 * time.Second)
+	timeout := time.After(3 * time.Minute)
 	nudge := time.NewTicker(100 * time.Millisecond)
 	defer nudge.Stop()
 	for {
@@ -210,154 +140,20 @@ func (s *server) query(command string, ids ...string) map[string]settingInfo {
 	}
 	for _, id := range ids {
 		if _, ok := result[id]; !ok {
-			s.t.Errorf("OpenTTD does not know %s:\n%s", id, strings.Join(output, "\n"))
+			s.t.Errorf("OpenTTD does not know %s (%s)", id, command)
 		}
 	}
 	return result
 }
 
-func catalogIDs() []string {
-	var ids []string
-	for _, d := range Catalog() {
-		ids = append(ids, d.ID)
-	}
-	return ids
-}
-
 func baseConfigs(t *testing.T) *ini.ServerConfigs {
 	t.Helper()
-	configs, err := ini.GenerateServerConfigs(ini.ServerConfigParams{
-		ServerName: "Settings Integration", GamePort: 3979, AdminPort: 14000, AdminPassword: "integration-admin",
-		MapX: 6, MapY: 6,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return configs
+	return testConfigs(t, Newest(FlavorVanilla))
 }
 
-// testPatch changes every setting of the catalog to a value other than its
-// default.
-func testPatch() map[string]any {
-	patch := map[string]any{}
-	for _, d := range Catalog() {
-		patch[d.ID] = otherValue(d)
-	}
-	patch["network.server_name"] = `Say "hi" \o/ #1; a=b`
-	patch["network.server_password"] = `"quoted" pw`
-	patch["network.rcon_password"] = `r c#;\"on`
-	patch["network.restart_game_year"] = 3000
-	// baseConfigs already holds the first non-default map size.
-	patch["game_creation.map_x"], patch["game_creation.map_y"] = "7", "7"
-	// baseConfigs holds the manager's default of 15, not OpenTTD's default (16),
-	// which otherValue would turn into 15.
-	patch["game_creation.water_borders"] = 7
-	return patch
-}
-
-func TestOpenTTDCatalogDefinitions(t *testing.T) {
+func TestOpenTTDMatchesCatalog(t *testing.T) {
 	t.Parallel()
-	configs := baseConfigs(t)
-	// The range of minutes_per_calendar_year depends on the running game.
-	mustApply(t, configs, map[string]any{"economy.timekeeping_units": "1"})
-	s := startServer(t, configs)
-	info := s.query("setting", catalogIDs()...)
-
-	for _, d := range Catalog() {
-		got := info[d.ID]
-		switch d.Type {
-		case TypeBool:
-			def := "0"
-			if d.Default.(bool) {
-				def = "1"
-			}
-			if got.min != "0" || got.max != "1" || got.def != def {
-				t.Errorf("%s: OpenTTD says min %s max %s def %s, want a boolean with default %s", d.ID, got.min, got.max, got.def, def)
-			}
-		case TypeInt:
-			min := got.min
-			if got.zeroIsSpecial {
-				if d.Step != nil && min != strconv.Itoa(*d.Step) {
-					t.Errorf("%s: smallest non-zero value is %s, step is %d", d.ID, min, *d.Step)
-				}
-				if d.Step != nil {
-					min = "0"
-				}
-			}
-			if min != strconv.Itoa(*d.Min) || got.max != strconv.Itoa(*d.Max) || got.def != plain(d.Default) {
-				t.Errorf("%s: OpenTTD says min %s max %s def %s, catalog has %d %d %v", d.ID, min, got.max, got.def, *d.Min, *d.Max, d.Default)
-			}
-		case TypeEnum:
-			def, err := strconv.Atoi(got.def)
-			if err != nil {
-				t.Errorf("%s: no default reported", d.ID)
-				continue
-			}
-			first, named := strconv.Atoi(d.Options[0].Value)
-			wantMin, wantMax := first, first+len(d.Options)-1
-			wantDef := strconv.Itoa(def)
-			if named != nil {
-				wantMin, wantMax = 0, len(d.Options)-1
-				if def < len(d.Options) {
-					wantDef = d.Options[def].Value
-				}
-			}
-			if d.ID == "game_creation.town_name" {
-				wantMax = 255 // room for NewGRF town names
-			}
-			if got.min != strconv.Itoa(wantMin) || got.max != strconv.Itoa(wantMax) || d.Default != wantDef {
-				t.Errorf("%s: OpenTTD says min %s max %s def %s, want %d %d and default %v", d.ID, got.min, got.max, got.def, wantMin, wantMax, d.Default)
-			}
-		default:
-			if got.min != "" {
-				t.Errorf("%s: OpenTTD says it is a number", d.ID)
-			}
-		}
-	}
-
-	// Every enum spelling and both ends of every range are understood.
-	for _, d := range Catalog() {
-		if d.ID == "construction.map_height_limit" {
-			// OpenTTD 15.3's CheckMaxHeightLevel pre-check rejects changes whenever
-			// _game_mode == GM_NORMAL, even for setting_newgame. Its range is checked
-			// above and its config-file loading in TestOpenTTDLoadsPatchedConfigs.
-			continue
-		}
-		var values []string
-		switch d.Type {
-		case TypeEnum:
-			for _, o := range d.Options {
-				values = append(values, o.Value)
-			}
-		case TypeInt:
-			values = []string{strconv.Itoa(*d.Max), strconv.Itoa(*d.Min)}
-			if d.AllowZero {
-				values = append(values, "0")
-			}
-		}
-		for _, v := range values {
-			output := s.run("setting_newgame " + d.ID + " " + v)
-			if got := s.query("setting_newgame", d.ID)[d.ID].value; got != v {
-				t.Errorf("%s: set %q, OpenTTD has %q %v", d.ID, v, got, output)
-			}
-		}
-	}
-}
-
-func TestOpenTTDLoadsPatchedConfigs(t *testing.T) {
-	t.Parallel()
-	configs := baseConfigs(t)
-	patch := testPatch()
-	if changes := mustApply(t, configs, patch); len(changes) != len(Catalog()) {
-		t.Fatalf("%d of %d settings changed", len(changes), len(Catalog()))
-	}
-	s := startServer(t, configs)
-	info := s.query("setting", catalogIDs()...)
-	for _, d := range Catalog() {
-		if want := plain(mustNormalize(t, d, patch[d.ID])); info[d.ID].value != want {
-			t.Errorf("%s (%s): OpenTTD loaded %q, want %q", d.ID, d.File, info[d.ID].value, want)
-		}
-	}
+	checkRelease(t, Newest(FlavorVanilla), vanillaTarget(t))
 }
 
 func mustNormalize(t *testing.T, d SettingDef, v any) any {
@@ -369,50 +165,6 @@ func mustNormalize(t *testing.T, d SettingDef, v any) any {
 	return n
 }
 
-func TestOpenTTDLiveChanges(t *testing.T) {
-	t.Parallel()
-	configs := baseConfigs(t)
-	s := startServer(t, configs)
-	before := s.query("setting", catalogIDs()...)
-
-	patch := testPatch()
-	changes := mustApply(t, configs, patch)
-	if len(changes) != len(Catalog()) {
-		t.Fatalf("%d of %d settings changed", len(changes), len(Catalog()))
-	}
-	rejected := map[string]bool{}
-	for _, c := range changes {
-		command := c.RconCommand
-		if c.Def.ApplyMode != ApplyLive {
-			command = "setting " + c.Def.ID + " " + c.INIValue
-		}
-		output := strings.Join(s.run(command), "\n")
-		rejected[c.Def.ID] = strings.Contains(output, "not available during network games")
-		for _, complaint := range []string{"not a valid value", "unknown setting", "Usage:", "not found"} {
-			if strings.Contains(output, complaint) {
-				t.Errorf("%s: %q was refused:\n%s", c.Def.ID, command, output)
-			}
-		}
-	}
-	time.Sleep(settle)
-	after := s.query("setting", catalogIDs()...)
-
-	for _, c := range changes {
-		id := c.Def.ID
-		want := plain(mustNormalize(t, c.Def, patch[id]))
-		wantRejected := c.Def.ApplyMode == ApplyNewGame && !slices.Contains(notLive, id)
-		if wantRejected {
-			want = before[id].value
-		}
-		if rejected[id] != wantRejected {
-			t.Errorf("%s (%s): rejected during a network game = %v", id, c.Def.ApplyMode, rejected[id])
-		}
-		if after[id].value != want {
-			t.Errorf("%s (%s): value %q, want %q", id, c.Def.ApplyMode, after[id].value, want)
-		}
-	}
-}
-
 func TestOpenTTDConsoleQuoting(t *testing.T) {
 	t.Parallel()
 	configs := baseConfigs(t)
@@ -422,7 +174,7 @@ func TestOpenTTDConsoleQuoting(t *testing.T) {
 		for _, c := range mustApply(t, configs, map[string]any{id: value}) {
 			s.run(c.RconCommand)
 		}
-		d, _ := Lookup(id)
+		d, _ := vanillaLookup(id)
 		want := plain(mustNormalize(t, d, value))
 		if got := s.query("setting", id)[id].value; got != want {
 			t.Errorf("%s: OpenTTD has %q, want %q", id, got, want)
@@ -447,9 +199,9 @@ func TestOpenTTDConsoleQuoting(t *testing.T) {
 func TestOpenTTDNewGameSettings(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, baseConfigs(t))
-	patch := testPatch()
+	patch := testPatch(Newest(FlavorVanilla))
 	var ids []string
-	for _, d := range Catalog() {
+	for _, d := range vanillaCatalog() {
 		switch {
 		case d.ApplyMode != ApplyNewGame:
 		case d.ID == "game_creation.map_x" || d.ID == "game_creation.map_y" || d.ID == "game_creation.heightmap_rotation": // SettingFlag::NotInSave
@@ -464,7 +216,7 @@ func TestOpenTTDNewGameSettings(t *testing.T) {
 	s.run("save original")
 	time.Sleep(settle)
 	for _, id := range ids {
-		d, _ := Lookup(id)
+		d, _ := vanillaLookup(id)
 		s.run("setting_newgame " + id + " " + plain(mustNormalize(t, d, patch[id])))
 	}
 	s.run("load original.sav")
@@ -481,7 +233,7 @@ func TestOpenTTDNewGameSettings(t *testing.T) {
 	time.Sleep(settle)
 	fresh := s.query("setting", ids...)
 	for _, id := range ids {
-		d, _ := Lookup(id)
+		d, _ := vanillaLookup(id)
 		if want := plain(mustNormalize(t, d, patch[id])); fresh[id].value != want {
 			t.Errorf("%s: new game has %q, want %q", id, fresh[id].value, want)
 		}
@@ -495,17 +247,14 @@ func TestOpenTTDAutosaveIntervalNeedsRestart(t *testing.T) {
 	if testing.Short() {
 		t.Skip("takes over a minute")
 	}
-	start := func(minutes int) *server {
+	start := func(minutes int) *testServer {
 		configs := baseConfigs(t)
 		mustApply(t, configs, map[string]any{"gui.autosave_interval": minutes})
 		return startServer(t, configs)
 	}
-	autosaves := func(s *server) string {
-		out, err := exec.Command("docker", "exec", s.name, "sh", "-c", "ls /tmp/srv/save/autosave 2>/dev/null || true").CombinedOutput()
-		if err != nil {
-			t.Fatalf("list autosaves: %v: %s", err, out)
-		}
-		return strings.TrimSpace(string(out))
+	autosaved := func(s *testServer) bool {
+		size, err := s.size("save/autosave/autosave0.sav")
+		return err == nil && size > 0
 	}
 
 	changed := start(0)
@@ -516,11 +265,11 @@ func TestOpenTTDAutosaveIntervalNeedsRestart(t *testing.T) {
 	configured := start(1)
 
 	time.Sleep(80 * time.Second)
-	if autosaves(configured) == "" {
+	if !autosaved(configured) {
 		t.Fatal("a server configured with a 1 minute interval did not autosave")
 	}
-	if got := autosaves(changed); got != "" {
-		t.Errorf("the live change took effect, gui.autosave_interval could be ApplyLive: %s", got)
+	if autosaved(changed) {
+		t.Error("the live change took effect, gui.autosave_interval could be ApplyLive")
 	}
 }
 

@@ -67,14 +67,15 @@ func releaseServer(t *testing.T, content []byte) string {
 }
 
 // newM5Harness is newM4Harness with a version manager. The releases it installs
-// run the fake OpenTTD of the test binary.
+// run the fake OpenTTD of the test binary, through a script: compressing the
+// binary itself takes a minute with the race detector.
 func newM5Harness(t *testing.T) (*harness, *versions.Manager) {
 	t.Helper()
-	binary, err := os.ReadFile(os.Args[0])
+	binary, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	url := releaseServer(t, binary)
+	url := releaseServer(t, fmt.Appendf(nil, "#!/bin/sh\nexec '%s' \"$@\"\n", binary))
 	var releases *versions.Manager
 	h := newHarness(t, func(o *Options) {
 		releases, err = versions.NewManager(versions.Options{
@@ -99,9 +100,9 @@ func (h *harness) install(t *testing.T, ctx context.Context) {
 	if err != nil || installed.Version != testRelease {
 		t.Fatalf("install = %+v, %v", installed, err)
 	}
-	// Windows only starts files with an executable extension.
+	// Windows does not run scripts, and only starts files with an executable extension.
 	if runtime.GOOS == "windows" {
-		content, err := os.ReadFile(installed.BinaryPath)
+		content, err := os.ReadFile(os.Args[0])
 		if err != nil {
 			t.Fatal(err)
 		}

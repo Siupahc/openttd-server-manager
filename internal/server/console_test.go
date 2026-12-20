@@ -125,7 +125,8 @@ func (c *fakeConsole) runLocked(command string) ([]admin.RconLine, error) {
 		}
 		c.cwd = next
 	case "save":
-		path := filepath.Join(c.cwd, arg+".sav")
+		// Like OpenTTD, which always saves below save/: "cd" only matters to "load".
+		path := filepath.Join(c.root, "save", arg+".sav")
 		first, delay := completeSave, c.slowSaves
 		if delay > 0 {
 			first = partialSave

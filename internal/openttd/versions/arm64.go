@@ -262,7 +262,7 @@ func (m *Manager) parseARM64Release(rel githubRelease) (arm64Fetched, error) {
 		return arm64Fetched{}, fmt.Errorf("parse arm64 release: %w", errNoBuild)
 	}
 
-	newestFirst := func(a, b jgrppReleaseEntry) int { return compareVersions(b.version, a.version) }
+	newestFirst := func(a, b jgrppReleaseEntry) int { return Compare(b.version, a.version) }
 	slices.SortFunc(fetched.vanilla, newestFirst)
 	slices.SortFunc(fetched.jgrpp, newestFirst)
 	fetched.latestStable, fetched.latestTesting = latestOf(fetched.vanilla)
@@ -283,7 +283,7 @@ func latestOf(list []jgrppReleaseEntry) (stable, testing string) {
 			newestTesting = r.version
 		}
 	}
-	if newestTesting != "" && (stable == "" || compareVersions(newestTesting, stable) > 0) {
+	if newestTesting != "" && (stable == "" || Compare(newestTesting, stable) > 0) {
 		testing = newestTesting
 	}
 	return stable, testing
@@ -296,8 +296,8 @@ func arm64Archive(a githubAsset) (string, jgrppAsset, error) {
 	if err := ValidateVersion(version); err != nil {
 		return "", jgrppAsset{}, err
 	}
-	if !supportedRelease(version) {
-		return "", jgrppAsset{}, fmt.Errorf("%s is too old", version)
+	if err := CheckSupported(version); err != nil {
+		return "", jgrppAsset{}, err
 	}
 	sum, ok := strings.CutPrefix(a.Digest, digestPrefix)
 	if !ok || !sha256Pattern.MatchString(sum) {

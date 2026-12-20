@@ -13,8 +13,10 @@ const maxRawConfigBodyBytes = 1 << 20
 
 // SettingsCatalogResponse is the body of GET /api/v1/settings/catalog.
 type SettingsCatalogResponse struct {
-	// Flavor is the variant of OpenTTD the catalog describes.
+	// Flavor and Version are the release the catalog describes; an empty Version
+	// is the newest one of Flavor.
 	Flavor     settings.Flavor         `json:"flavor"`
+	Version    string                  `json:"version"`
 	Categories []settings.CategoryInfo `json:"categories"`
 	Catalog    []settings.SettingDef   `json:"catalog"`
 }
@@ -44,23 +46,26 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, view)
 }
 
-// handleGetSettingsCatalog serves the catalog of the vanilla settings, or with
-// ?flavor=jgrpp that of JGRPP.
+// handleGetSettingsCatalog serves the settings of the release ?version= names,
+// such as 15.3 or jgrpp-0.74.0; see settings.BuildOf for others. Without it, they
+// are those of the newest vanilla release, or with ?flavor=jgrpp of the newest
+// JGRPP one.
 func (s *Server) handleGetSettingsCatalog(w http.ResponseWriter, r *http.Request) {
-	var flavor settings.Flavor
-	switch r.URL.Query().Get("flavor") {
-	case "", string(settings.FlavorVanilla):
-		flavor = settings.FlavorVanilla
-	case string(settings.FlavorJGRPP):
-		flavor = settings.FlavorJGRPP
-	default:
-		WriteError(w, http.StatusBadRequest, CodeInvalidInput, "flavor must be vanilla or jgrpp")
-		return
+	query := r.URL.Query()
+	build := settings.BuildOf(query.Get("version"))
+	if !query.Has("version") {
+		flavor := settings.Flavor(query.Get("flavor"))
+		if flavor != "" && flavor != settings.FlavorVanilla && flavor != settings.FlavorJGRPP {
+			WriteError(w, http.StatusBadRequest, CodeInvalidInput, "flavor must be vanilla or jgrpp")
+			return
+		}
+		build = settings.Newest(flavor)
 	}
 	WriteJSON(w, http.StatusOK, SettingsCatalogResponse{
-		Flavor:     flavor,
-		Categories: settings.CategoriesFor(flavor),
-		Catalog:    settings.CatalogFor(flavor),
+		Flavor:     build.Flavor(),
+		Version:    build.Version(),
+		Categories: settings.CategoriesFor(build),
+		Catalog:    settings.CatalogFor(build),
 	})
 }
 

@@ -285,15 +285,15 @@ func TestChannelOf(t *testing.T) {
 	}
 }
 
-func TestSupportedRelease(t *testing.T) {
+func TestCheckSupported(t *testing.T) {
 	for v, want := range map[string]bool{
-		"14.0": true, "15.3": true, "16.0-RC2": true, "100.0": true, "13.4": false, "9.0": false, "1.10.3": false,
-		"jgrpp-0.65.4": true, "jgrpp-0.65.5": true, "jgrpp-0.66.0": true, "jgrpp-0.74.0": true, "jgrpp-1.0": true,
-		"jgrpp-0.66-rc1": true, "jgrpp-0.65.3": false, "jgrpp-0.65.0": false, "jgrpp-0.64.0": false, "jgrpp-0.10.0": false,
+		"15.0-beta1": true, "15.3": true, "16.0-RC2": true, "100.0": true, "14.1": false, "13.4": false, "9.0": false, "1.10.3": false,
+		"jgrpp-0.65.4": true, "jgrpp-0.65.5": true, "jgrpp-0.66.1": true, "jgrpp-0.74.0": true, "jgrpp-1.0": true,
+		"jgrpp-0.66-rc1": false, "jgrpp-0.66.0": false, "jgrpp-0.65.3": false, "jgrpp-0.65.0": false, "jgrpp-0.64.0": false, "jgrpp-0.10.0": false,
 		"jgrpp-0.65.4-rc1": false,
 	} {
-		if got := supportedRelease(v); got != want {
-			t.Errorf("supportedRelease(%q) = %v, want %v", v, got, want)
+		if err := CheckSupported(v); (err == nil) != want || err != nil && !errors.Is(err, ErrInvalidVersion) {
+			t.Errorf("CheckSupported(%q) = %v, want supported %v", v, err, want)
 		}
 	}
 }
@@ -303,16 +303,16 @@ func TestCompareJGRPPVersions(t *testing.T) {
 		"jgrpp-0.66.1", "jgrpp-0.67.0", "jgrpp-0.74.0", "jgrpp-0.100.0", "jgrpp-1.0.0"}
 	got := slices.Clone(want)
 	slices.Reverse(got)
-	slices.SortFunc(got, compareVersions)
+	slices.SortFunc(got, Compare)
 	if !slices.Equal(got, want) {
 		t.Errorf("sorted = %v, want %v", got, want)
 	}
 	for _, p := range [][2]string{{"jgrpp-0.66-rc1", "jgrpp-0.66.0"}, {"jgrpp-0.66.0", "jgrpp-0.74.0"}} {
-		if compareVersions(p[0], p[1]) >= 0 || compareVersions(p[1], p[0]) <= 0 {
+		if Compare(p[0], p[1]) >= 0 || Compare(p[1], p[0]) <= 0 {
 			t.Errorf("%s should be older than %s", p[0], p[1])
 		}
 	}
-	if compareVersions("jgrpp-0.74.0", "jgrpp-0.74.0") != 0 || compareVersions("jgrpp-0.74", "jgrpp-0.74.0") == 1 {
+	if Compare("jgrpp-0.74.0", "jgrpp-0.74.0") != 0 || Compare("jgrpp-0.74", "jgrpp-0.74.0") == 1 {
 		t.Error("equal versions are not equal")
 	}
 }
@@ -322,13 +322,13 @@ func TestCompareAcrossFlavors(t *testing.T) {
 	// numbers say, and the order is a total one.
 	for _, vanilla := range []string{"1.0", "9.0", "15.3", "16.0-RC2", "100.0"} {
 		for _, jgrpp := range []string{"jgrpp-0.1.0", "jgrpp-0.65.4", "jgrpp-0.74.0", "jgrpp-1.0"} {
-			if compareVersions(vanilla, jgrpp) != -1 || compareVersions(jgrpp, vanilla) != 1 {
-				t.Errorf("%s vs %s: %d, %d", vanilla, jgrpp, compareVersions(vanilla, jgrpp), compareVersions(jgrpp, vanilla))
+			if Compare(vanilla, jgrpp) != -1 || Compare(jgrpp, vanilla) != 1 {
+				t.Errorf("%s vs %s: %d, %d", vanilla, jgrpp, Compare(vanilla, jgrpp), Compare(jgrpp, vanilla))
 			}
 		}
 	}
 	mixed := []string{"jgrpp-0.74.0", "15.3", "jgrpp-0.66-rc1", "14.0", "16.0-RC2"}
-	slices.SortFunc(mixed, compareVersions)
+	slices.SortFunc(mixed, Compare)
 	if want := []string{"14.0", "15.3", "16.0-RC2", "jgrpp-0.66-rc1", "jgrpp-0.74.0"}; !slices.Equal(mixed, want) {
 		t.Errorf("sorted = %v, want %v", mixed, want)
 	}
@@ -405,7 +405,7 @@ func TestJGRPPCatalog(t *testing.T) {
 		t.Errorf("jgrpp latest = %q, %q", c.LatestJGRPPStable, c.LatestJGRPPTesting)
 	}
 	// Vanilla first, then JGRPP, each newest first.
-	want := []string{"16.0-RC2", "15.3", "15.2", "14.0", "14.0-RC1", "14.0-beta1",
+	want := []string{"16.0-RC2", "15.3", "15.2", "15.0", "15.0-RC1", "15.0-beta1",
 		"jgrpp-0.75.0-rc1", "jgrpp-0.74.0", "jgrpp-0.73.0", "jgrpp-0.68.0-pre", "jgrpp-0.65.4"}
 	if got := availableVersions(c); !slices.Equal(got, want) {
 		t.Fatalf("available = %v\nwant       %v", got, want)
@@ -589,7 +589,7 @@ func TestJGRPPErrorsAreIsolated(t *testing.T) {
 		if c.FetchError != "" || c.CheckedAt == "" || c.LatestStable != "15.3" || c.LatestTesting != "16.0-RC2" {
 			t.Errorf("vanilla affected: %+v", c)
 		}
-		if want := []string{"16.0-RC2", "15.3", "15.2", "14.0", "14.0-RC1", "14.0-beta1"}; !slices.Equal(availableVersions(c), want) {
+		if want := []string{"16.0-RC2", "15.3", "15.2", "15.0", "15.0-RC1", "15.0-beta1"}; !slices.Equal(availableVersions(c), want) {
 			t.Errorf("available = %v", availableVersions(c))
 		}
 		if !strings.Contains(c.JGRPPFetchError, "502") || c.JGRPPCheckedAt != "" || c.LatestJGRPPStable != "" {
@@ -732,7 +732,7 @@ func TestJGRPPRateLimit(t *testing.T) {
 				t.Fatalf("force=%v: %+v, %v", force, c, err)
 			}
 		}
-		if _, err := m.Install(t.Context(), "jgrpp-0.60.0"); !errors.Is(err, ErrRateLimited) {
+		if _, err := m.Install(t.Context(), "jgrpp-0.99.0"); !errors.Is(err, ErrRateLimited) {
 			t.Errorf("install during rate limit = %v", err)
 		}
 		if gh.apiHits() != hits {
@@ -977,10 +977,9 @@ func TestJGRPPInstallFailures(t *testing.T) {
 		gh.addRelease("jgrpp-0.74.0", archive, jgrppOpts{digest: "none"})
 		gh.addRelease("jgrpp-0.73.0", archive, jgrppOpts{digest: "sha256:abc"})
 		gh.addRelease("jgrpp-0.72.0", archive, jgrppOpts{assetName: "openttd-jgrpp-0.72.0-linux-generic-amd64.tar.xz"})
-		gh.addRelease("jgrpp-0.60.0", archive, jgrppOpts{})
 		gh.addRelease("jgrpp-0.80.0", archive, jgrppOpts{draft: true})
 		m := newJGRPPManager(t, gh, nil)
-		for _, v := range []string{"jgrpp-0.74.0", "jgrpp-0.73.0", "jgrpp-0.72.0", "jgrpp-0.60.0", "jgrpp-0.80.0", "jgrpp-0.99.0"} {
+		for _, v := range []string{"jgrpp-0.74.0", "jgrpp-0.73.0", "jgrpp-0.72.0", "jgrpp-0.80.0", "jgrpp-0.99.0"} {
 			if _, err := m.Install(t.Context(), v); !errors.Is(err, ErrNotFound) {
 				t.Errorf("Install(%s) = %v, want ErrNotFound", v, err)
 			}

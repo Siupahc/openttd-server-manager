@@ -219,7 +219,7 @@ func TestCompareVersions(t *testing.T) {
 		"14.0", "14.1", "14.2", "14.10", "15.0-beta1", "15.0", "15.3", "16.0-RC2", "100.0"}
 	got := slices.Clone(want)
 	slices.Reverse(got)
-	slices.SortFunc(got, compareVersions)
+	slices.SortFunc(got, Compare)
 	if !slices.Equal(got, want) {
 		t.Errorf("sorted = %v, want %v", got, want)
 	}
@@ -248,9 +248,10 @@ const latestYAMLUnindented = `latest:
 const indexHTML = `<html><body><a href="../">../</a>
 <a href="1.10.3/">1.10.3/</a>
 <a href="13.4/">13.4/</a>
-<a href="14.0/">14.0/</a>
-<a href="14.0-RC1/">14.0-RC1/</a>
-<a href="14.0-beta1/">14.0-beta1/</a>
+<a href="14.1/">14.1/</a>
+<a href="15.0/">15.0/</a>
+<a href="15.0-RC1/">15.0-RC1/</a>
+<a href="15.0-beta1/">15.0-beta1/</a>
 <a href="15.3/">15.3/</a>
 <a href="/openttd-releases/15.2/">15.2/</a>
 <a href="latest.yaml">latest.yaml</a>
@@ -270,7 +271,7 @@ func TestCatalog(t *testing.T) {
 	server.set("/", indexHTML)
 	m := newTestManager(t, server)
 	fakeInstall(t, m, "15.3")
-	fakeInstall(t, m, "14.0")
+	fakeInstall(t, m, "15.0")
 	if err := os.MkdirAll(filepath.Join(m.dir, "15.2"), 0o755); err != nil { // incomplete
 		t.Fatal(err)
 	}
@@ -283,7 +284,7 @@ func TestCatalog(t *testing.T) {
 		!c.SupportedPlatform || c.Platform != "linux/amd64" || c.FetchError != "" || c.CheckedAt == "" {
 		t.Errorf("catalog = %+v", c)
 	}
-	want := []string{"16.0-RC2", "15.3", "15.2", "14.0", "14.0-RC1", "14.0-beta1"}
+	want := []string{"16.0-RC2", "15.3", "15.2", "15.0", "15.0-RC1", "15.0-beta1"}
 	if got := availableVersions(c); !slices.Equal(got, want) {
 		t.Fatalf("available = %v, want %v", got, want)
 	}
@@ -296,7 +297,7 @@ func TestCatalog(t *testing.T) {
 	if c.Available[2].Installed {
 		t.Error("incomplete installation reported as installed")
 	}
-	if len(c.Installed) != 2 || c.Installed[0].Version != "15.3" || c.Installed[1].Version != "14.0" {
+	if len(c.Installed) != 2 || c.Installed[0].Version != "15.3" || c.Installed[1].Version != "15.0" {
 		t.Errorf("installed = %+v", c.Installed)
 	}
 
@@ -513,6 +514,38 @@ func TestInstallFailures(t *testing.T) {
 				t.Error("version still marked as installing")
 			}
 		})
+	}
+}
+
+// TestInstallTooOld checks that nothing is asked about a release the manager
+// cannot handle, wherever it would come from.
+func TestInstallTooOld(t *testing.T) {
+	for _, arch := range []string{"amd64", "arm64"} {
+		server, gh, arm := newCDN(t), newGitHub(t), newARM64Server(t)
+		m := newTestManager(t, server, func(o *Options) {
+			o.GOARCH = arch
+			o.JGRPPBaseURL, o.ARM64BaseURL, o.AllowInsecureDownloadHosts = gh.apiURL(), arm.apiURL(), true
+		})
+		for _, v := range []string{"14.1", "jgrpp-0.65.3"} {
+			if _, err := m.Install(t.Context(), v); !errors.Is(err, ErrInvalidVersion) || !strings.Contains(err.Error(), "too old") {
+				t.Errorf("%s on %s: %v, want ErrInvalidVersion", v, arch, err)
+			}
+		}
+		if n := int(server.hits.Load()) + len(gh.seen()) + len(arm.seen()); n != 0 {
+			t.Errorf("%s: %d requests", arch, n)
+		}
+	}
+}
+
+func TestReleaseOf(t *testing.T) {
+	for v, want := range map[string]string{
+		"16.0": "16.0", "16.0-m": "16.0", "16.0-1": "16.0", "15.3-gabcdef0": "15.3",
+		"16.0-beta1": "16.0-beta1", "16.0-RC2": "16.0-RC2",
+		"jgrpp-0.72.0": "jgrpp-0.72.0", "jgrpp-0.72.0-m": "jgrpp-0.72.0", "jgrpp-0.66-rc1": "jgrpp-0.66-rc1",
+	} {
+		if got := ReleaseOf(v); got != want {
+			t.Errorf("ReleaseOf(%q) = %q, want %q", v, got, want)
+		}
 	}
 }
 

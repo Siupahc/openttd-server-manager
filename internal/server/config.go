@@ -15,6 +15,7 @@ import (
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/ini"
 	"openttd-server-manager/internal/openttd/settings"
+	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/saves"
 )
 
@@ -69,9 +70,12 @@ func (r UpdateServerRequest) fields() []string {
 
 // SettingsResponse is the settings catalog together with the values of a server.
 type SettingsResponse struct {
-	// Flavor tells which catalog Categories and Catalog are: the one of the
-	// OpenTTD the server runs or will run.
+	// Flavor and Version tell whose settings Categories, Catalog and Values are:
+	// those of ServerView.Flavor and ServerView.EffectiveVersion, the release the
+	// server starts next time. An empty Version, or one that is not a release,
+	// stands for the newest release of Flavor.
 	Flavor         settings.Flavor         `json:"flavor"`
+	Version        string                  `json:"version"`
 	Categories     []settings.CategoryInfo `json:"categories"`
 	Catalog        []settings.SettingDef   `json:"catalog"`
 	Values         map[string]any          `json:"values"`     // without passwords
@@ -239,13 +243,16 @@ func (m *Manager) applyChanges(ctx context.Context, i *instance, changes []setti
 	if x == nil {
 		return applied, nil
 	}
+	running := settings.BuildOf(i.runningVersion())
 	// The files are written already: finish the job even if the caller left.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.timing.CommandTimeout)
 	defer cancel()
 	var waiting []string
 	for _, c := range changes {
 		id := c.Def.ID
-		if c.Def.ApplyMode != settings.ApplyLive || client == nil {
+		// The process may still be of another release than the one the change was
+		// made for, if the version of the server was changed meanwhile.
+		if client == nil || !c.LiveIn(running) {
 			waiting = append(waiting, id)
 			continue
 		}
@@ -266,8 +273,8 @@ func (m *Manager) applyChanges(ctx context.Context, i *instance, changes []setti
 	return applied, failed
 }
 
-func serverName(flavor settings.Flavor, configs *ini.ServerConfigs) string {
-	name, _ := settings.ReadSnapshotFor(flavor, configs).Values[settingServerName].(string)
+func serverName(build settings.Build, configs *ini.ServerConfigs) string {
+	name, _ := settings.ReadSnapshotFor(build, configs).Values[settingServerName].(string)
 	return name
 }
 
@@ -290,7 +297,7 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 	previousVersion := rec.OpenTTDVersion
 	// The settings of the version the server has now; a pin changed by this
 	// request only takes effect on the next start.
-	flavor := toSettingsFlavor(m.flavorForVersion(rec.OpenTTDVersion))
+	build := settings.BuildOf(m.effectiveVersion(rec.OpenTTDVersion))
 	var configs, previous *ini.ServerConfigs
 	var changes []settings.Change
 	if req.Name != nil {
@@ -304,10 +311,10 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 		if configs, err = loadConfigs(i.dir); err != nil {
 			return ServerView{}, fmt.Errorf("update server %s: %w", id, err)
 		}
-		if changes, err = settings.ApplyPatchFor(flavor, configs, map[string]any{settingServerName: name}); err != nil {
+		if changes, err = settings.ApplyPatchFor(build, configs, map[string]any{settingServerName: name}); err != nil {
 			return ServerView{}, settingsError(err)
 		}
-		rec.Name = serverName(flavor, configs)
+		rec.Name = serverName(build, configs)
 		if len(changes) == 0 {
 			configs = nil
 		}
@@ -340,11 +347,11 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 			}
 			// The save has to suit the version the server starts with, which this
 			// request may change too.
-			effective := rec.OpenTTDVersion
+			pin := rec.OpenTTDVersion
 			if req.OpenTTDVersion != nil {
-				effective = *req.OpenTTDVersion
+				pin = *req.OpenTTDVersion
 			}
-			if err := checkSaveFlavor(file, m.flavorForVersion(effective)); err != nil {
+			if err := checkSaveFlavor(file, versions.FlavorOf(m.effectiveVersion(pin))); err != nil {
 				return ServerView{}, err
 			}
 		}
@@ -382,12 +389,14 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 	return m.publishConfig(i), nil
 }
 
-func settingsResponse(flavor settings.Flavor, configs *ini.ServerConfigs, pending []string) SettingsResponse {
-	snapshot := settings.ReadSnapshotFor(flavor, configs)
+func settingsResponse(version string, configs *ini.ServerConfigs, pending []string) SettingsResponse {
+	build := settings.BuildOf(version)
+	snapshot := settings.ReadSnapshotFor(build, configs)
 	return SettingsResponse{
-		Flavor:         flavor,
-		Categories:     settings.CategoriesFor(flavor),
-		Catalog:        settings.CatalogFor(flavor),
+		Flavor:         build.Flavor(),
+		Version:        version,
+		Categories:     settings.CategoriesFor(build),
+		Catalog:        settings.CatalogFor(build),
 		Values:         snapshot.Values,
 		SecretsSet:     snapshot.SecretsSet,
 		PendingRestart: pending,
@@ -406,7 +415,7 @@ func (m *Manager) GetSettings(id string) (SettingsResponse, error) {
 	if err != nil {
 		return SettingsResponse{}, fmt.Errorf("read settings of server %s: %w", id, err)
 	}
-	return settingsResponse(toSettingsFlavor(i.flavorOf()), configs, i.pendingRestart()), nil
+	return settingsResponse(i.effectiveVersion(), configs, i.pendingRestart()), nil
 }
 
 // PatchSettings changes settings, given as setting ID to new value. They are
@@ -429,8 +438,9 @@ func (m *Manager) PatchSettings(ctx context.Context, id string, patch map[string
 	if err != nil {
 		return PatchSettingsResult{}, fmt.Errorf("patch settings of server %s: %w", id, err)
 	}
-	flavor := toSettingsFlavor(i.flavorOf())
-	changes, err := settings.ApplyPatchFor(flavor, configs, patch)
+	version := i.effectiveVersion()
+	build := settings.BuildOf(version)
+	changes, err := settings.ApplyPatchFor(build, configs, patch)
 	if err != nil {
 		return PatchSettingsResult{}, settingsError(err)
 	}
@@ -440,7 +450,7 @@ func (m *Manager) PatchSettings(ctx context.Context, id string, patch map[string
 			AppliedLive:    applied,
 			PendingRestart: pending,
 			LiveErrors:     failed,
-			Settings:       settingsResponse(flavor, configs, pending),
+			Settings:       settingsResponse(version, configs, pending),
 			Server:         view,
 		}
 	}
@@ -452,7 +462,7 @@ func (m *Manager) PatchSettings(ctx context.Context, id string, patch map[string
 	for _, c := range changes {
 		if c.Def.ID == settingServerName {
 			renamed := i.record()
-			renamed.Name, renamed.UpdatedAt = serverName(flavor, configs), time.Now().UTC()
+			renamed.Name, renamed.UpdatedAt = serverName(build, configs), time.Now().UTC()
 			rec = &renamed
 		}
 	}

@@ -57,12 +57,12 @@ export function formatVersionLabel(version: string, flavor: Flavor = flavorOf(ve
   return `${flavor === 'jgrpp' ? 'JGRPP' : 'OpenTTD'} ${bare}`;
 }
 
-/** The build and release of a server: what runs now, else the pinned one, else the build alone. */
+/** The build and release of a server: what runs now, else what starts next time. */
 export function serverVersionLabel(server: ServerView): string {
   const { state, openttdVersion: reported } = server.runtime;
   const running = state !== 'stopped' && state !== 'crashed';
-  const version = (running && reported) || server.openttdVersion;
-  return version ? formatVersionLabel(version, server.flavor) : formatVersionLabel('', server.flavor);
+  const version = (running && reported) || server.effectiveVersion;
+  return version ? formatVersionLabel(version) : formatVersionLabel('', server.flavor);
 }
 
 /** A pre-release (`15.0-RC1`, `jgrpp-0.66-rc1`) is on the testing channel. */

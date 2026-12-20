@@ -459,6 +459,24 @@ func TestLatestAutosave(t *testing.T) {
 	latest("autosave10.sav") // numbers compare by value
 }
 
+// TestLatestAutosaveAfterUpdate covers the last game of a manager up to 1.2.3.
+func TestLatestAutosaveAfterUpdate(t *testing.T) {
+	s, dir := newStore(t, 0)
+	base := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	latest := func(want string) {
+		t.Helper()
+		if f, ok, err := s.LatestAutosave(); err != nil || !ok || f.Path != want {
+			t.Errorf("LatestAutosave = %+v, %v, %v; want %s", f, ok, err, want)
+		}
+	}
+	writeFile(t, dir, "save/exit.sav", save(""), base)
+	latest("exit.sav")
+	writeFile(t, dir, "save/autosave/autosave0.sav", save(""), base.Add(-time.Minute))
+	latest("exit.sav")
+	writeFile(t, dir, "save/autosave/exit.sav", save(""), base.Add(time.Minute))
+	latest("autosave/exit.sav")
+}
+
 func TestCompareNatural(t *testing.T) {
 	ordered := []string{"a", "a0", "a01", "a1", "a2", "a9", "a10", "a10b", "a11", "b1"}
 	for i, a := range ordered {

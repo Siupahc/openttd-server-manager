@@ -9,16 +9,16 @@
 # arm64 on an arm64 machine (or accept a slow emulated build): the openttd-bin
 # stage deliberately runs on the target platform.
 
-ARG OPENTTD_VERSION=15.3
+ARG OPENTTD_VERSION=16.0
 ARG OPENGFX_VERSION=8.0
 # SHA-256 of the downloads, from the manifest.yaml next to each release on
 # cdn.openttd.org. Update them together with the versions above.
-ARG OPENTTD_SHA256=f49eb25d61b00f8f4d332fee02b530ad75552d1efb8f2bb01e7ca5e6540fe059
+ARG OPENTTD_SHA256=a9d5e76a4fd202b1674640cba185dc42cb4032865e8c21da5d1ec931bc629edb
 ARG OPENGFX_SHA256=43a0c1dabf39cb865394f3a6cc36d4da5c10ecfaaf55652043104806810903be
 # SHA-256 of openttd-<version>-source.tar.xz (the arm64 build), same manifest.
 # The source release carries .ottdrev, so the build reports exactly
 # "OpenTTD <version>" without any git metadata.
-ARG OPENTTD_SRC_SHA256=5ea21eea7d59c78a42071924ac18c6bc0116088f2e96b14cfee9369175973be7
+ARG OPENTTD_SRC_SHA256=d4eb1bd9cc1ad433b08c3098e6b45c99651f8c2547fc8c2264648379170df783
 
 # ---- frontend ---------------------------------------------------------------
 # The output is platform independent, so build it natively when cross-building.

@@ -1,7 +1,7 @@
 package settings
 
-// jgrppWorld holds the 15 map generation settings JGRPP added. They only matter
-// for newly generated maps.
+// jgrppWorld holds the map generation settings JGRPP added. They only matter for
+// newly generated maps.
 var jgrppWorld = jgrppAll(
 	// Climate.
 	choice(CategoryWorld, "game_creation.climate_threshold_mode", ApplyNewGame, "0",
@@ -11,9 +11,6 @@ var jgrppWorld = jgrppAll(
 		"Snow line height", "Height at which snow starts in the sub-arctic climate. It also affects industry generation and town growth. Usually worked out from the snow coverage.").unit("levels"),
 	integer(CategoryWorld, "game_creation.rainforest_line_height", ApplyNewGame, 8, 1, 255,
 		"Rainforest line height", "Height at which rainforest starts in the sub-tropical climate. It also affects industry generation and town growth.").unit("levels"),
-	choice(CategoryWorld, "game_creation.average_height", ApplyNewGame, "0",
-		numbered("Automatic", "Lowlands", "Normal", "Plateaus"),
-		"Average height", "Average height of the land. Automatic uses Lowlands for sub-tropical, Normal for temperate and toyland, and Plateaus for sub-arctic."),
 
 	// Water.
 	integer(CategoryWorld, "game_creation.river_tropics_width", ApplyNewGame, 5, 2, 51,
@@ -29,6 +26,9 @@ var jgrppWorld = jgrppAll(
 		"Lakes and rivers in sub-tropical deserts", "Allow lakes and rivers to be generated in sub-tropical deserts."),
 	integer(CategoryWorld, "game_creation.wetlands_percentage", ApplyNewGame, 60, 0, 100,
 		"Wetlands percentage", "Percentage of lakes that are generated as wetlands instead.").unit("%"),
+
+	boolean(CategoryWorld, "game_creation.rivers_top_of_hill", ApplyNewGame, true,
+		"Rivers spring at the top of hills", "Require the springs of rivers to be near the top of hills."),
 
 	// Rocks.
 	integer(CategoryWorld, "game_creation.amount_of_rocks", ApplyNewGame, 5, 1, 255,
@@ -46,7 +46,7 @@ var jgrppWorld = jgrppAll(
 		"Better town placement search radius", "How far to search for a better place for a town.").unit("tiles"),
 )
 
-// jgrppConstruction holds the 20 construction and landscape settings JGRPP added.
+// jgrppConstruction holds the construction and landscape settings JGRPP added.
 var jgrppConstruction = jgrppAll(
 	// Landscape.
 	choice(CategoryConstruction, "construction.map_edge_mode", ApplyLive, "0",
@@ -90,13 +90,21 @@ var jgrppConstruction = jgrppAll(
 		"Allow all NewGRF objects under bridges", "Allow all NewGRF objects under bridges, even where the NewGRF does not. This may cause graphical issues."),
 	boolean(CategoryConstruction, "construction.allow_stations_under_bridges", ApplyLive, false,
 		"Allow NewGRF rail stations and waypoints under bridges", "Allow NewGRF rail stations and waypoints that do not say whether they may be built under bridges to be built under any bridge. This may cause graphical issues."),
+	boolean(CategoryConstruction, "construction.allow_road_stops_under_bridges", ApplyLive, true,
+		"Allow road and tram stops under bridges", "Allow road and tram stops under bridges. Drive-through stops need 1 height level of clearance, drive-in bays 2. NewGRF stops may have their own rules."),
+	boolean(CategoryConstruction, "construction.allow_docks_under_bridges", ApplyLive, false,
+		"Allow docks under bridges", "Allow docks under bridges with at least 2 height levels of clearance. This may cause graphical issues."),
+	boolean(CategoryConstruction, "construction.rail_custom_bridge_heads", ApplyLive, true,
+		"Enable rail custom bridge heads", "Allow rail bridges to have custom, non-straight flat entry and exit tiles."),
+	boolean(CategoryConstruction, "construction.road_custom_bridge_heads", ApplyLive, true,
+		"Enable road custom bridge heads", "Allow road bridges to have custom, non-straight flat entry and exit tiles."),
 	boolean(CategoryConstruction, "construction.convert_town_road_no_houses", ApplyLive, false,
 		"Allow converting town roads to non-house types", "Let players convert town-owned roads to a road type that does not allow houses. Off by default, because it can stop towns from building houses at all and make them shrink."),
 	integer(CategoryConstruction, "construction.maximum_signal_evaluations", ApplyLive, 256, 64, 4096,
 		"Maximum programmable pre-signal changes at once", "Largest number of programmable pre-signal changes allowed at once."),
 )
 
-// jgrppStation holds the 5 station settings JGRPP added.
+// jgrppStation holds the station settings JGRPP added.
 var jgrppStation = jgrppAll(
 	integer(CategoryConstruction, "station.catchment_increase", ApplyLive, 0, 0, 5,
 		"Increase station catchment radius", "Increase the catchment radius of stations by this many tiles.").unit("tiles"),

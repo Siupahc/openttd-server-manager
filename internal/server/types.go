@@ -149,8 +149,11 @@ type ServerView struct {
 	// the default binary of the manager. RuntimeState.OpenTTDVersion is what the
 	// running process reports.
 	OpenTTDVersion string `json:"openttdVersion"`
-	// Flavor is the variant of OpenTTD the server runs or will run: "vanilla"
-	// or "jgrpp". It follows OpenTTDVersion, or the default binary if empty.
+	// EffectiveVersion is the release of the next start, which decides the
+	// settings of the server: OpenTTDVersion, or the version of the default
+	// binary if that is empty. It is empty if the default binary did not tell.
+	EffectiveVersion string `json:"effectiveVersion"`
+	// Flavor is the variant of OpenTTD of EffectiveVersion: "vanilla" or "jgrpp".
 	Flavor string `json:"flavor"`
 	// PublicStatus tells whether GET /api/v1/public/servers/{id} answers without
 	// a login; PublicHost is the hostname or IP shown in invites (may be empty).

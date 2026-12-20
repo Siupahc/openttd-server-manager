@@ -283,7 +283,7 @@ func (m *Manager) fetchJGRPPReleases(ctx context.Context, etag string) (jgrppFet
 	if candidates > 0 && len(list) == 0 {
 		return jgrppFetched{}, errors.New("parse jgrpp releases: no installable release found")
 	}
-	slices.SortFunc(list, func(a, b jgrppReleaseEntry) int { return compareVersions(b.version, a.version) })
+	slices.SortFunc(list, func(a, b jgrppReleaseEntry) int { return Compare(b.version, a.version) })
 
 	fetched := jgrppFetched{etag: resp.Header.Get("ETag"), assets: assets, releases: list}
 	var newestTesting string
@@ -297,7 +297,7 @@ func (m *Manager) fetchJGRPPReleases(ctx context.Context, etag string) (jgrppFet
 	}
 	// As for vanilla, a testing release only matters while it is ahead of the
 	// stable one.
-	if newestTesting != "" && (fetched.latestStable == "" || compareVersions(newestTesting, fetched.latestStable) > 0) {
+	if newestTesting != "" && (fetched.latestStable == "" || Compare(newestTesting, fetched.latestStable) > 0) {
 		fetched.latestTesting = newestTesting
 	}
 	return fetched, nil
@@ -313,8 +313,8 @@ func jgrppArchive(rel githubRelease) (jgrppAsset, error) {
 	if FlavorOf(tag) != FlavorJGRPP {
 		return jgrppAsset{}, fmt.Errorf("%q is not a jgrpp release", tag)
 	}
-	if !supportedRelease(tag) {
-		return jgrppAsset{}, fmt.Errorf("%s is older than %s", tag, minJGRPP)
+	if err := CheckSupported(tag); err != nil {
+		return jgrppAsset{}, err
 	}
 	name := "openttd-" + tag + jgrppAssetSuffix
 	for _, a := range rel.Assets {

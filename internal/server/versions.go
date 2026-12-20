@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,7 +10,6 @@ import (
 
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
-	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/openttd/versions"
 )
 
@@ -60,6 +60,9 @@ func (m *Manager) checkVersion(version string) error {
 		return nil
 	}
 	if err := versions.ValidateVersion(version); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidInput, err)
+	}
+	if err := versions.CheckSupported(version); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	if m.versions == nil {
@@ -262,27 +265,10 @@ func (m *Manager) unpin(ctx context.Context, i *instance) (bool, error) {
 	return true, nil
 }
 
-// flavorOrDefault returns the flavor of version, or def if there is none.
-func flavorOrDefault(version string, def versions.Flavor) versions.Flavor {
-	switch {
-	case version != "":
-		return versions.FlavorOf(version)
-	case def == "":
-		return versions.FlavorVanilla
-	}
-	return def
-}
-
-// flavorForVersion returns the flavor of the OpenTTD a server pinned to version
-// runs; empty selects the default binary.
-func (m *Manager) flavorForVersion(version string) versions.Flavor {
-	return flavorOrDefault(version, m.defaultFlavor)
-}
-
-// toSettingsFlavor selects the settings catalog of a flavor.
-func toSettingsFlavor(f versions.Flavor) settings.Flavor {
-	if f == versions.FlavorJGRPP {
-		return settings.FlavorJGRPP
-	}
-	return settings.FlavorVanilla
+// effectiveVersion returns the version of the OpenTTD that a server pinned to
+// version runs: that of the default binary if version is empty. It is empty if
+// the default binary did not tell its version, which then counts as the newest
+// vanilla release.
+func (m *Manager) effectiveVersion(version string) string {
+	return cmp.Or(version, m.defaultVersion)
 }

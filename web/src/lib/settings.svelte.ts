@@ -34,7 +34,7 @@ function sameRecord(a: Record<string, unknown>, b: Record<string, unknown>): boo
 
 /** Whether two answers differ in anything the form displays. */
 function differs(a: SettingsResponse, b: SettingsResponse): boolean {
-  return a.flavor !== b.flavor || !sameRecord(a.values, b.values) || !sameRecord(a.secretsSet, b.secretsSet);
+  return a.version !== b.version || !sameRecord(a.values, b.values) || !sameRecord(a.secretsSet, b.secretsSet);
 }
 
 export class SettingsSession {
@@ -59,8 +59,8 @@ export class SettingsSession {
   #generation = 0;
   /** A change was announced while saving. */
   #recheck = false;
-  /** The flavor a reload was last requested for, so that a mismatch is not chased forever. */
-  #flavorChecked: Flavor | null = null;
+  /** The version a reload was last requested for, so that a mismatch is not chased forever. */
+  #versionChecked: string | null = null;
 
   constructor(serverId: string) {
     this.serverId = serverId;
@@ -128,13 +128,13 @@ export class SettingsSession {
   }
 
   /**
-   * The server may now run another build, such as after another version was
-   * pinned. Reloads once when the catalog on screen is not the build's.
+   * The server may now have another version, such as after one was pinned. Reloads
+   * once when the catalog on screen is not that version's.
    */
-  syncFlavor(flavor: Flavor): void {
+  syncVersion(version: string): void {
     untrack(() => {
-      if (!this.#data || this.#data.flavor === flavor || this.#flavorChecked === flavor) return;
-      this.#flavorChecked = flavor;
+      if (!this.#data || this.#data.version === version || this.#versionChecked === version) return;
+      this.#versionChecked = version;
       void this.refresh();
     });
   }
@@ -152,8 +152,8 @@ export class SettingsSession {
       this.#loadError = null;
       untrack(() => {
         const current = this.#data;
-        // A new build brings a new catalog: there is nothing to hold back for.
-        const keepEdits = current !== null && current.flavor === next.flavor && this.drafts.size > 0;
+        // Another version brings another catalog: there is nothing to hold back for.
+        const keepEdits = current !== null && current.version === next.version && this.drafts.size > 0;
         if (keepEdits && differs(current, next)) this.#incoming = next;
         else this.#adopt(next);
       });
@@ -277,7 +277,7 @@ export class SettingsSession {
   #adopt(next: SettingsResponse): void {
     this.#data = next;
     this.#incoming = null;
-    this.#flavorChecked = null;
+    this.#versionChecked = null;
     // An edit that now matches the stored value is no edit any more.
     untrack(() => {
       const known = new Set(next.catalog.map((def) => def.id));

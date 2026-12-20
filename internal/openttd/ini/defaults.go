@@ -1,7 +1,7 @@
 package ini
 
 // Section names, key names, value spellings and limits in this file were checked
-// against OpenTTD 15.3 (the binary's own default files and its sources).
+// against OpenTTD 15.3 and 16.0 (their own default files and sources).
 
 import (
 	"crypto/rand"
@@ -44,7 +44,7 @@ const DefaultTownName = "english"
 
 // Values of ServerConfigParams.Flavor: the OpenTTD build a server runs.
 const (
-	// FlavorVanilla is OpenTTD 15.3, the default.
+	// FlavorVanilla is the official OpenTTD, the default.
 	FlavorVanilla = "vanilla"
 	// FlavorJGRPP is JGR's Patch Pack 0.74.0, which accepts bigger maps and more
 	// rivers and has its own configuration format version.
@@ -61,9 +61,11 @@ var validTownNames = []string{
 }
 
 const (
-	// iniVersion is the configuration format version written by OpenTTD 15.3.
+	// iniVersion is the configuration format version of OpenTTD 15.0 to 15.3.
 	// openttd.cfg must carry it: without it OpenTTD assumes a file from before
-	// private.cfg and secrets.cfg existed and ignores both of them.
+	// private.cfg and secrets.cfg existed and ignores both of them. 16.0 writes
+	// version 8, but reads 7 the same way, except for the default rail type of
+	// the construction toolbar, which a server does not have.
 	iniVersion = "7"
 	// iniVersionJGRPP is INIFILE_VERSION of JGRPP 0.74.0, which added the "default
 	// rail type" migration of OpenTTD's pull request 15585.
@@ -167,7 +169,7 @@ type ServerConfigParams struct {
 	ServerPassword string // optional, at most 32 bytes
 	RconPassword   string // optional, at most 32 bytes
 
-	// Flavor is the OpenTTD build the server runs: FlavorVanilla (OpenTTD 15.3;
+	// Flavor is the OpenTTD build the server runs: FlavorVanilla (official OpenTTD;
 	// "" also selects it and is left as it is) or FlavorJGRPP (JGRPP 0.74.0).
 	Flavor string
 
@@ -339,7 +341,7 @@ func autosaveMinutes(autosave string) (int, error) {
 	return minutes, nil
 }
 
-// ServerConfigs is the set of files that configures one OpenTTD 15.3 server.
+// ServerConfigs is the set of files that configures one OpenTTD server.
 type ServerConfigs struct {
 	Main    *File // openttd.cfg: game and network settings, no secrets
 	Private *File // private.cfg: server name and bind addresses
@@ -362,7 +364,7 @@ func build(entries []entry) (*File, error) {
 // server. Settings that are not listed keep OpenTTD's defaults. Passwords only
 // ever go into Secrets.
 //
-// The game, query and admin listeners all share the bind addresses; OpenTTD 15.3
+// The game, query and admin listeners all share the bind addresses; OpenTTD
 // cannot bind the admin port to loopback on its own. Keep the admin port
 // unpublished (outside the container's exposed ports).
 func GenerateServerConfigs(params ServerConfigParams) (*ServerConfigs, error) {

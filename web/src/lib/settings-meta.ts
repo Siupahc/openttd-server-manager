@@ -157,8 +157,9 @@ export function validateSetting(
     case 'password':
       return validateText(def, value);
     case 'enum':
-      // Any option is valid, including the empty one of the savegame format;
-      // cross-setting rules still apply (such as JGRPP map_x + map_y <= 28).
+      // Another version may lack the option. Cross-setting rules apply as well
+      // (such as JGRPP map_x + map_y <= 28).
+      if (!def.options?.some((option) => option.value === value)) return 'This version does not have this option.';
       return validateAcrossSettings(def, value, context);
     case 'bool':
       return undefined;

@@ -7,7 +7,7 @@ OpenTTD Server Manager is a self-hosted web control panel (inspired by Crafty Co
 - **UI Language**: English.
 - **Target Deployment**: Single Docker container (`docker-compose.yml`) with one persistent `/data` volume, running the Go manager binary + embedded Svelte SPA + supervised OpenTTD server processes.
 - **Target Architectures**: `linux/amd64` and `linux/arm64` (e.g., Raspberry Pi), both fully supported.
-- **OpenTTD Flavors**: each server runs either vanilla OpenTTD (`vanilla`) or JGR's Patch Pack (`jgrpp`, 0.74.0), chosen by its pinned version. See principle 5.
+- **OpenTTD Flavors**: each server runs either vanilla OpenTTD (`vanilla`, 16.0 is bundled) or JGR's Patch Pack (`jgrpp`), chosen by its pinned version. See principle 5.
 
 ## Tech Stack
 
@@ -34,7 +34,7 @@ internal/
   openttd/
     admin/              # Native Go OpenTTD TCP Admin Port client (Milestone 1+)
     ini/                # INI parser/writer for openttd.cfg & secrets.cfg, flavor-aware defaults (Milestone 1+)
-    settings/           # Structured OpenTTD settings catalogs, one per flavor: vanilla & JGRPP (Milestone 2+)
+    settings/           # Structured OpenTTD settings catalogs, one per release of vanilla & JGRPP (Milestone 2+)
     versions/           # Downloaded vanilla (cdn.openttd.org) & JGRPP (GitHub Releases) builds, pinnable per server (Milestone 5+)
   process/              # os/exec supervisor, log ring buffer, metrics (Milestone 1+)
   saves/                # Savegame (.sav/.scn) management, vanilla/JGRPP header detection (Milestone 2+)
@@ -60,17 +60,18 @@ web/
    - In development, Vite runs on `:5173` and proxies `/api` (HTTP + WS) to Go on `:8979`.
 3. **OpenTTD Isolation & Source of Truth**:
    - Each OpenTTD server lives in `<DATA_DIR>/servers/<server-id>/` with its own `openttd.cfg`, `private.cfg`, `secrets.cfg`, `save/`, and `logs/`.
-   - `openttd.cfg` MUST carry `[version] ini_version = 7` (vanilla OpenTTD 15.3) or `ini_version = 8` (JGRPP 0.74.0) or the game silently ignores `private.cfg` and `secrets.cfg`.
+   - `openttd.cfg` MUST carry `[version] ini_version = 7` (vanilla OpenTTD) or `ini_version = 8` (JGRPP) or the game silently ignores `private.cfg` and `secrets.cfg`.
    - Shared assets (e.g., OpenGFX baseset) live in `<DATA_DIR>/shared/` or system baseset paths.
    - Always launch OpenTTD with `-x` (do not overwrite config files on exit) so the manager stays the single source of truth for configuration.
-   - OpenTTD 15.3 binds both game and admin ports using `[server_bind_addresses]` in `private.cfg` (`0.0.0.0` and `::`, so IPv4 and IPv6), so allocate each instance's `server_admin_port` in a dedicated **unpublished** internal range (e.g. `14000–14999`, outside `PORT_RANGE_START..PORT_RANGE_END`), generate a strong 32-char `admin_password` (OpenTTD's max length) in `secrets.cfg` (`0600`), and authenticate via `AdminJoinSecure` (X25519 PAKE + encrypted session).
+   - OpenTTD binds both game and admin ports using `[server_bind_addresses]` in `private.cfg` (`0.0.0.0` and `::`, so IPv4 and IPv6), so allocate each instance's `server_admin_port` in a dedicated **unpublished** internal range (e.g. `14000–14999`, outside `PORT_RANGE_START..PORT_RANGE_END`), generate a strong 32-char `admin_password` (OpenTTD's max length) in `secrets.cfg` (`0600`), and authenticate via `AdminJoinSecure` (X25519 PAKE + encrypted session).
 4. **Security**:
    - Validate and sanitize all file paths (prevent path traversal on saves/configs/uploads).
    - Never expose `secrets.cfg` passwords or internal admin ports over unauthenticated routes or logs.
    - Use parameterized SQL queries exclusively.
 5. **OpenTTD Flavors (Vanilla & JGRPP)**:
-   - A server's flavor follows from its pinned version: plain versions (`15.3`, ...) are `vanilla`, versions named `jgrpp-<version>` (e.g. `jgrpp-0.74.0`) are `jgrpp`. `internal/openttd/versions` installs both: vanilla from `cdn.openttd.org`, JGRPP from the GitHub Releases of `JGRennison/OpenTTD-patches`. Only the `linux/amd64` and `linux/arm64` dedicated builds are supported, and every archive is verified against a SHA-256 digest (the one GitHub publishes for the release asset).
-   - `internal/openttd/settings` keeps one catalog per flavor: `CatalogFor(FlavorVanilla)` has 212 settings and `CatalogFor(FlavorJGRPP)` has 338 (209 vanilla ones, with 33 given other limits, options, defaults or apply modes, 129 JGRPP-only ones flagged `jgrppOnly`, and a "Time & Clocks" category). The functions without a `For` suffix (`Catalog`, `Lookup`, `ApplyPatch`, ...) are vanilla; always pass the server's flavor for anything that can be a JGRPP server. Every value was checked against a real server by the integration tests.
+   - A server's flavor follows from its pinned version: plain versions (`16.0`, ...) are `vanilla`, versions named `jgrpp-<version>` (e.g. `jgrpp-0.74.0`) are `jgrpp`. `internal/openttd/versions` installs both: vanilla from `cdn.openttd.org`, JGRPP from the GitHub Releases of `JGRennison/OpenTTD-patches`. Only the `linux/amd64` and `linux/arm64` dedicated builds are supported, and every archive is verified against a SHA-256 digest (the one GitHub publishes for the release asset).
+   - **Every release has its own settings catalog** (`internal/openttd/settings`), from 15.0-beta1 (older ones lack `AdminJoinSecure`) and JGRPP 0.65.4 on, without JGRPP 0.66-rc1 and 0.66.0 (`brokenReleases`: their servers kick every player who founds a company). A `settings.Build` names the release: `BuildOf("15.3")`, `BuildOf("jgrpp-0.74.0")`, or `Newest(flavor)`; an unknown or empty version gets the newest catalog of its flavor. Settings only JGRPP has are flagged `jgrppOnly`. For a server, always pass the build of `ServerView.EffectiveVersion` (the pinned version, else the one of the default binary).
+   - The lists in `catalog*.go` describe the newest release of each flavor, plus the settings only older ones have; `history.go` says since and until when a setting exists and what it was like before. `testdata/releases.tsv` holds what all supported releases report about their settings, measured on their binaries, and the unit tests compare every catalog with it. **To support a new release**: add its binary to `OPENTTD_RELEASES_DIR`, run `TestReleases -update` (see below), then fix the catalogs and histories until `go test ./internal/openttd/settings/` passes.
    - JGRPP configs are generated with `ini.ServerConfigParams{Flavor: ini.FlavorJGRPP}` and carry `ini_version = 8`. Its `game_time.*` settings exist twice in `openttd.cfg` (`[gui]`, which a dedicated server takes new games from, and `[game_time]`, the running game's copy), so both are written. `misc.savegame_format` is only read from `openttd.cfg` at start (`ApplyRestart`), and is not a console setting.
    - JGRPP can write zstd-compressed savegames (`OTTS` magic) and marks every savegame version with the `0x8000` extension bit. `saves.DetectHeaderFlavor` tells JGRPP savegames from vanilla ones by either, and every listed save carries its `flavor`.
    - **`linux/arm64`**: neither OpenTTD nor JGRPP publishes Linux ARM64 tarballs. The Docker image compiles the bundled OpenTTD binary from source, and `internal/openttd/versions` downloads extra Vanilla and JGRPP `linux-dedicated-arm64.tar.xz` builds (SHA-256 verified) from the rolling `arm64-builds` prerelease of the manager's own repository (`ARM64_BUILDS_REPO`), produced by `.github/workflows/arm64-builds.yml` on native GitHub ARM64 runners (`debian:bookworm`). On `linux/amd64`, Vanilla comes from `cdn.openttd.org` and JGRPP from the `JGRennison/OpenTTD-patches` GitHub Releases.
@@ -130,8 +131,10 @@ Standard client message types: `subscribe`, `unsubscribe`, `ping`, `console.comm
 - Avoid global mutable state; inject dependencies explicitly via constructors.
 - Write unit tests (`*_test.go`) for every new package, especially concurrency-sensitive code (`events`, `ws`, `db`, `api`).
 - Always verify with `go vet ./...` and `go test -race ./...` (or `go test ./...` if CGO is unavailable on Windows for `-race`).
-- Integration tests (`//go:build integration`) check the settings catalogs against real dedicated servers; they are skipped when none is available:
-  - vanilla (`openttd_integration_test.go`): `go test -tags integration -v ./internal/openttd/settings/ -run TestOpenTTD`, in a container of `OPENTTD_TEST_IMAGE` (default: the image `docker compose build` makes).
+- Integration tests (`//go:build integration`) check the manager and its settings catalogs against real dedicated servers; they are skipped when none is available. CI does not run them, except the ones of the manager, which `release.yml` runs on the amd64 image before it is released:
+  - manager (`internal/server/integration*_test.go`): `go test -tags integration -v -timeout 20m -run Integration ./internal/server/`, in a container of `OPENTTD_TEST_IMAGE`, or natively on Linux with `OPENTTD_BIN`.
+  - all releases (`releases_integration_test.go`): `go test -tags integration -v -timeout 60m -parallel 12 ./internal/openttd/settings/ -run TestReleases`, with `OPENTTD_RELEASES_DIR` set to a Linux (or WSL) directory that has one subdirectory per version with its `openttd` binary and OpenGFX in `baseset/`. `-update` rewrites `testdata/releases.tsv`, which needs all releases in that directory.
+  - vanilla (`openttd_integration_test.go`): `go test -tags integration -v ./internal/openttd/settings/ -run TestOpenTTD`, with `OPENTTD_TEST_BIN` set to a Linux binary of the newest release, or else in a container of `OPENTTD_TEST_IMAGE` (default: the image `docker compose build` makes).
   - JGRPP (`jgrpp_integration_test.go`): `go test -tags integration -v ./internal/openttd/settings/ -run TestJGRPP`, with `JGRPP_TEST_BIN` set to a Linux JGRPP 0.74.0 binary that has OpenGFX in `baseset/` next to it (run directly on Linux, or through `wsl` when the tests run on Windows). Without it, a container of `OPENTTD_JGRPP_IMAGE` (default `OPENTTD_TEST_IMAGE`) is used, with the binary `JGRPP_CONTAINER_BIN` (default `/data/shared/openttd/jgrpp-0.74.0/openttd`) or the one extracted from the `jgrpp-linux-dedicated.tar.xz` at `JGRPP_TEST_TARBALL`.
 
 ### Frontend (Svelte 5 + TypeScript)

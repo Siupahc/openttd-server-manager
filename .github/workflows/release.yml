@@ -152,6 +152,22 @@ jobs:
           cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
           cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
 
+      # The unit tests talk to a fake OpenTTD. These run the manager against the
+      # real one, inside the image that was just pushed. Nothing is released if
+      # they fail, as the image has no tag yet.
+      - uses: actions/setup-go@v7
+        if: matrix.platform == 'linux/amd64'
+        with:
+          go-version-file: go.mod
+
+      - name: Test with the real OpenTTD
+        if: matrix.platform == 'linux/amd64'
+        env:
+          OPENTTD_TEST_IMAGE: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker pull --quiet "$OPENTTD_TEST_IMAGE"
+          go test -tags integration -v -count=1 -timeout 20m -run Integration ./internal/server/
+
       - name: Export the digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}

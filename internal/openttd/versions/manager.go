@@ -322,7 +322,7 @@ func (m *Manager) Installed() (list []InstalledVersion, err error) {
 		}
 		list = append(list, v)
 	}
-	slices.SortFunc(list, func(a, b InstalledVersion) int { return compareVersions(b.Version, a.Version) })
+	slices.SortFunc(list, func(a, b InstalledVersion) int { return Compare(b.Version, a.Version) })
 	return list, nil
 }
 

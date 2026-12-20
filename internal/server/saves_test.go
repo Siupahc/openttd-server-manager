@@ -253,6 +253,12 @@ func TestSaveNow(t *testing.T) {
 	if got := len(h.rec.of(events.TypeServerSavesChanged, v.ID)); got != announced+2 {
 		t.Errorf("saves events = %d, want %d", got, announced+2)
 	}
+
+	// JGRPP announces a save before its file exists.
+	session.send(admin.ConsoleEvent{Origin: "console", Message: "Map successfully saved to 'late.sav'."})
+	time.Sleep(2 * saveCheckInterval)
+	h.writeSave(t, v.ID, "save/late.sav", 0)
+	h.awaitSavesEvent(t, v.ID, func(f []saves.SaveFile) bool { return slices.Contains(savePaths(f), "late.sav") })
 }
 
 func TestLoadSave(t *testing.T) {
@@ -516,10 +522,12 @@ func TestSaveBeforeQuit(t *testing.T) {
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	v := h.create(t, CreateRequest{Name: "AutoSaveOnStop"}, "")
-	h.useConsole(t, v.ID)
+	console := h.useConsole(t, v.ID)
 
-	// Stopping a running server saves into save/autosave/exit.sav before quit.
+	// Stopping a running server saves into save/autosave/exit.sav before quit,
+	// wherever a user has moved the console.
 	h.running(t, v.ID)
+	console.set(func(c *fakeConsole) { c.cwd = c.root })
 	h.stop(t, v.ID)
 	files, err := h.m.ListSaves(v.ID)
 	if err != nil {
@@ -529,6 +537,17 @@ func TestSaveBeforeQuit(t *testing.T) {
 		t.Fatalf("saves after Stop = %v, want autosave/exit.sav", savePaths(files))
 	}
 	h.awaitLog(t, v.ID, SourceSystem, "Saved game to autosave/exit.sav before stopping")
+
+	// A save that OpenTTD does not confirm is not waited for.
+	console.answer("save", "Saving map...")
+	h.running(t, v.ID)
+	start := time.Now()
+	h.stop(t, v.ID)
+	if elapsed := time.Since(start); elapsed >= h.m.timing.SaveOnStopTimeout/2 {
+		t.Errorf("stopping without a save took %s", elapsed)
+	}
+	h.awaitLog(t, v.ID, SourceSystem, "OpenTTD did not confirm it")
+	console.answer("save", "")
 
 	// Shutdown (container stop) also saves into save/autosave/exit.sav before quit.
 	if err := h.m.DeleteSave(ctx, v.ID, "autosave/exit.sav"); err != nil {

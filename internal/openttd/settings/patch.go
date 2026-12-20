@@ -48,6 +48,25 @@ func (c Change) LogValue() slog.Value {
 	return slog.StringValue(c.String())
 }
 
+// LiveIn reports whether a running server of build b takes over the new value
+// when it is sent RconCommand. Def describes the release the change was made for;
+// if that is another one than b, b may not have the setting, refuse to change it
+// during a game, or limit it to a smaller range.
+func (c Change) LiveIn(b Build) bool {
+	if c.Def.ApplyMode != ApplyLive {
+		return false
+	}
+	d, ok := LookupFor(b, c.Def.ID)
+	if !ok || d.ApplyMode != ApplyLive {
+		return false
+	}
+	if d.Type == TypeString || d.Type == TypePassword {
+		return true
+	}
+	_, ok = parseStored(d, c.INIValue)
+	return ok
+}
+
 func fileOf(configs *ini.ServerConfigs, file ConfigFile) *ini.File {
 	if configs == nil {
 		return nil
@@ -78,17 +97,14 @@ func stored(configs *ini.ServerConfigs, d SettingDef) (string, bool) {
 	return "", false
 }
 
-// ReadSnapshot reads every FlavorVanilla catalog setting from configs.
-func ReadSnapshot(configs *ini.ServerConfigs) Snapshot {
-	return ReadSnapshotFor(FlavorVanilla, configs)
-}
-
-// ReadSnapshotFor reads every catalog setting of flavor from configs. Settings
-// that are absent or cannot be parsed are reported with their default.
-// Passwords are only reported as set or not. An unknown flavor has no settings.
-func ReadSnapshotFor(flavor Flavor, configs *ini.ServerConfigs) Snapshot {
+// ReadSnapshotFor reads every catalog setting of a build from configs. Settings
+// that are absent or cannot be parsed are reported with their default, and
+// numbers beyond the limits of the build with the nearest limit, which is how
+// OpenTTD reads them. Passwords are only reported as set or not. An unknown
+// flavor has no settings.
+func ReadSnapshotFor(b Build, configs *ini.ServerConfigs) Snapshot {
 	snapshot := Snapshot{Values: map[string]any{}, SecretsSet: map[string]bool{}}
-	defs, _ := catalogOf(flavor)
+	defs, _ := b.catalog()
 	for _, d := range defs {
 		s, present := stored(configs, d)
 		if d.Sensitive {
@@ -97,9 +113,7 @@ func ReadSnapshotFor(flavor Flavor, configs *ini.ServerConfigs) Snapshot {
 		}
 		value := d.Default
 		if present {
-			if v, ok := parseStored(d, s); ok {
-				value = v
-			}
+			value = loadedValue(d, s)
 		}
 		snapshot.Values[d.ID] = value
 	}
@@ -134,12 +148,7 @@ func iniValue(d SettingDef, v any) string {
 	return s
 }
 
-// ApplyPatch changes FlavorVanilla settings; see ApplyPatchFor.
-func ApplyPatch(configs *ini.ServerConfigs, patch map[string]any) ([]Change, error) {
-	return ApplyPatchFor(FlavorVanilla, configs, patch)
-}
-
-// ApplyPatchFor changes settings of flavor, given as setting ID to new value, in
+// ApplyPatchFor changes settings of a build, given as setting ID to new value, in
 // configs and returns the changes made, in catalog order. Values equal to the
 // current ones are skipped.
 //
@@ -148,23 +157,23 @@ func ApplyPatch(configs *ini.ServerConfigs, patch map[string]any) ([]Change, err
 // without ever containing a password. Whole float64 values, as decoded from
 // JSON, are accepted for integer settings.
 //
-// A setting that lives in several sections (see jgrppGameTime) is written to
+// A setting that lives in several sections (see jgrppTime) is written to
 // all of them.
 //
 // configs is only modified in memory.
-func ApplyPatchFor(flavor Flavor, configs *ini.ServerConfigs, patch map[string]any) ([]Change, error) {
+func ApplyPatchFor(b Build, configs *ini.ServerConfigs, patch map[string]any) ([]Change, error) {
 	if configs == nil || configs.Main == nil || configs.Private == nil || configs.Secrets == nil {
 		return nil, errors.New("apply settings patch: incomplete set of configs")
 	}
-	defs, ok := catalogOf(flavor)
+	defs, ok := b.catalog()
 	if !ok {
-		return nil, fmt.Errorf("%w: unknown flavor %q", ErrInvalidSetting, flavor)
+		return nil, fmt.Errorf("%w: unknown flavor %q", ErrInvalidSetting, b.Flavor())
 	}
 
 	var errs []error
 	values := make(map[string]any, len(patch))
 	for _, id := range slices.Sorted(maps.Keys(patch)) {
-		d, ok := LookupFor(flavor, id)
+		d, ok := find(defs, id)
 		if !ok {
 			errs = append(errs, fmt.Errorf("%q is not an editable setting", id))
 			continue
@@ -181,7 +190,7 @@ func ApplyPatchFor(flavor Flavor, configs *ini.ServerConfigs, patch map[string]a
 	}
 
 	// Cross-setting rules enforced by OpenTTD.
-	if err := validateCrossSettings(flavor, configs, values); err != nil {
+	if err := validateCrossSettings(b, defs, configs, values); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidSetting, err)
 	}
 
@@ -224,28 +233,26 @@ const (
 
 // effectiveValue returns the patched value of id, or its current stored value
 // (falling back to the catalog default).
-func effectiveValue(flavor Flavor, configs *ini.ServerConfigs, patched map[string]any, id string) any {
+func effectiveValue(defs []SettingDef, configs *ini.ServerConfigs, patched map[string]any, id string) any {
 	if v, ok := patched[id]; ok {
 		return v
 	}
-	d, ok := LookupFor(flavor, id)
+	d, ok := find(defs, id)
 	if !ok {
 		return nil
 	}
 	if s, present := stored(configs, d); present {
-		if v, ok := parseStored(d, s); ok {
-			return v
-		}
+		return loadedValue(d, s)
 	}
 	return d.Default
 }
 
 // validateCrossSettings enforces dependencies between catalog settings that
 // OpenTTD itself enforces in-game, or silently repairs by changing a value.
-func validateCrossSettings(flavor Flavor, configs *ini.ServerConfigs, patched map[string]any) error {
+func validateCrossSettings(b Build, defs []SettingDef, configs *ini.ServerConfigs, patched map[string]any) error {
 	if mins, ok := patched[idMinutesPerCalendarYear]; ok {
 		if n, _ := mins.(int); n != defaultMinutesPerYear {
-			if tk := effectiveValue(flavor, configs, patched, idTimekeepingUnits); tk != timekeepingWallclock {
+			if tk := effectiveValue(defs, configs, patched, idTimekeepingUnits); tk != timekeepingWallclock {
 				return fmt.Errorf("%s: can only differ from %d when %s is Wallclock (%s)",
 					idMinutesPerCalendarYear, defaultMinutesPerYear, idTimekeepingUnits, timekeepingWallclock)
 			}
@@ -254,12 +261,12 @@ func validateCrossSettings(flavor Flavor, configs *ini.ServerConfigs, patched ma
 
 	// JGRPP shrinks the larger side of a map that has more than 2^28 tiles when it
 	// generates it (FixConfigMapSize), which would not be what the user chose.
-	if flavorOrVanilla(flavor) == FlavorJGRPP {
+	if b.Flavor() == FlavorJGRPP {
 		_, hasX := patched[idMapX]
 		_, hasY := patched[idMapY]
 		if hasX || hasY {
-			x, _ := strconv.Atoi(fmt.Sprint(effectiveValue(flavor, configs, patched, idMapX)))
-			y, _ := strconv.Atoi(fmt.Sprint(effectiveValue(flavor, configs, patched, idMapY)))
+			x, _ := strconv.Atoi(fmt.Sprint(effectiveValue(defs, configs, patched, idMapX)))
+			y, _ := strconv.Atoi(fmt.Sprint(effectiveValue(defs, configs, patched, idMapY)))
 			if x+y > maxMapTilesBits {
 				return fmt.Errorf("%s + %s: the sizes of a map are given as powers of 2 that may add up to %d at most (256M tiles), got %d + %d",
 					idMapX, idMapY, maxMapTilesBits, x, y)
