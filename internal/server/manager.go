@@ -449,12 +449,15 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (ServerView, er
 		return ServerView{}, err
 	}
 
-	if req.OpenTTDVersion != "" {
-		m.versionMu.RLock() // until the server using it is registered
-		defer m.versionMu.RUnlock()
-		if err := m.checkVersion(req.OpenTTDVersion); err != nil {
-			return ServerView{}, err
-		}
+	m.versionMu.RLock() // until the server using its version is registered
+	defer m.versionMu.RUnlock()
+	// A new server is pinned to the default release when it is installed, so
+	// that a later default (a newer image) does not change what it runs.
+	if req.OpenTTDVersion == "" {
+		req.OpenTTDVersion = m.installedDefaultVersion()
+	}
+	if err := m.checkVersion(req.OpenTTDVersion); err != nil {
+		return ServerView{}, err
 	}
 
 	m.createMu.Lock()
@@ -570,17 +573,25 @@ func (m *Manager) register(i *instance) ServerView {
 }
 
 // LoadExisting loads the persisted servers, all of them stopped. A server whose
-// configuration cannot be read is listed with the reason in LastError.
+// configuration cannot be read is listed with the reason in LastError. A server
+// that follows the default binary is pinned to the default release, if that is
+// installed: the one it ran until now.
 func (m *Manager) LoadExisting(ctx context.Context) error {
 	records, err := m.store.list(ctx)
 	if err != nil {
 		return fmt.Errorf("load servers: %w", err)
 	}
+	m.versionMu.RLock() // the default release stays installed while servers are pinned to it
+	defer m.versionMu.RUnlock()
+	pinTo := m.installedDefaultVersion()
 	for _, rec := range records {
 		dir, err := serverDir(m.serversDir, rec.ID)
 		if err != nil {
 			m.logger.Error("ignoring server with a malformed id", "error", err)
 			continue
+		}
+		if rec.OpenTTDVersion == "" && pinTo != "" {
+			rec = m.pinToDefault(ctx, rec, pinTo)
 		}
 		var summary ConfigSummary
 		var problem string
@@ -607,6 +618,23 @@ func (m *Manager) LoadExisting(ctx context.Context) error {
 		m.mu.Unlock()
 	}
 	return nil
+}
+
+// pinToDefault pins a loaded server that follows the default binary to version,
+// the installed default release. If that cannot be saved, it keeps following
+// the default binary.
+func (m *Manager) pinToDefault(ctx context.Context, rec record, version string) record {
+	pinned := rec
+	pinned.OpenTTDVersion, pinned.UpdatedAt = version, time.Now().UTC()
+	if err := m.store.update(ctx, pinned); err != nil {
+		m.logger.Error("pin existing server to the bundled openttd version", "serverId", rec.ID,
+			"version", version, "error", err)
+		return rec
+	}
+	m.logger.Info("pinned existing server to bundled openttd version", "serverId", rec.ID, "version", version)
+	m.record(ctx, rec.ID, systemNote(activity.ActionConfigUpdated, "Pinned to OpenTTD "+version+
+		", the release it ran: an update of the default release no longer changes it"))
+	return pinned
 }
 
 // StartAutoStartServers starts every inactive server that has AutoStart set,

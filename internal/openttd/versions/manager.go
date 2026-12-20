@@ -102,6 +102,10 @@ type Options struct {
 	BasesetDirs []string
 	// DefaultVersion is the version of the system binary, if known.
 	DefaultVersion string
+	// BundledDir, if set, holds the release DefaultVersion names, as bundled
+	// with the manager (its binary at <BundledDir>/openttd). SeedBundled copies
+	// it into Dir, and Install copies it instead of downloading it.
+	BundledDir string
 	// BaseURL of the release server. Defaults to DefaultBaseURL.
 	BaseURL string
 	// JGRPPBaseURL is the GitHub API URL of the JGRPP repository, without a
@@ -134,6 +138,7 @@ type Manager struct {
 	dir            string
 	basesetDirs    []string
 	defaultVersion string
+	bundledDir     string // absolute, or empty
 	baseURL        string
 	jgrppBaseURL   string
 	arm64BaseURL   string
@@ -202,10 +207,18 @@ func NewManager(opts Options) (*Manager, error) {
 		absBasesets = append(absBasesets, b)
 	}
 
+	bundledDir := opts.BundledDir
+	if bundledDir != "" {
+		if bundledDir, err = filepath.Abs(bundledDir); err != nil {
+			return nil, fmt.Errorf("new version manager: resolve bundled directory: %w", err)
+		}
+	}
+
 	m := &Manager{
 		dir:               dir,
 		basesetDirs:       absBasesets,
 		defaultVersion:    opts.DefaultVersion,
+		bundledDir:        bundledDir,
 		baseURL:           strings.TrimRight(cmp.Or(opts.BaseURL, DefaultBaseURL), "/"),
 		jgrppBaseURL:      strings.TrimRight(cmp.Or(opts.JGRPPBaseURL, DefaultJGRPPBaseURL), "/"),
 		arm64BaseURL:      strings.TrimRight(cmp.Or(opts.ARM64BaseURL, DefaultARM64BaseURL), "/"),

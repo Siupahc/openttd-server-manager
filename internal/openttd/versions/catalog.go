@@ -43,10 +43,13 @@ type ReleaseInfo struct {
 // are unaffected by the JGRPP provider: whatever happens to GitHub, they are
 // filled and FetchError is set as if JGRPP did not exist.
 type Catalog struct {
-	LatestStable      string `json:"latestStable"`
-	LatestTesting     string `json:"latestTesting"`
-	DefaultVersion    string `json:"defaultVersion"`
-	DefaultFlavor     Flavor `json:"defaultFlavor"`
+	LatestStable   string `json:"latestStable"`
+	LatestTesting  string `json:"latestTesting"`
+	DefaultVersion string `json:"defaultVersion"`
+	DefaultFlavor  Flavor `json:"defaultFlavor"`
+	// BundledVersion is the release bundled with the manager, which it installs
+	// again on every start if it is missing; empty if there is none.
+	BundledVersion    string `json:"bundledVersion"`
 	SupportedPlatform bool   `json:"supportedPlatform"`
 	Platform          string `json:"platform"`
 	// LatestJGRPPStable is the newest stable JGRPP release. LatestJGRPPTesting
@@ -130,6 +133,7 @@ func (m *Manager) Catalog(ctx context.Context, forceRefresh bool) (Catalog, erro
 		LatestTesting:      releases.latestTesting,
 		DefaultVersion:     m.defaultVersion,
 		DefaultFlavor:      FlavorOf(m.defaultVersion),
+		BundledVersion:     m.BundledVersion(),
 		SupportedPlatform:  m.supportedPlatform(),
 		Platform:           m.goos + "/" + m.goarch,
 		LatestJGRPPStable:  jgrpp.latestStable,

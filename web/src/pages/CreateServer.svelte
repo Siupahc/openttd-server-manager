@@ -53,6 +53,7 @@
     flavorLabel,
     flavorOf,
     formatVersionLabel,
+    installedDefault,
     versionsResource,
   } from '../lib/versions.svelte';
 
@@ -115,11 +116,15 @@
   let autoStart = $state(false);
   let autoRestart = $state(true);
   let loadLatestAutosave = $state(true);
-  /** Empty runs the default system binary. */
-  let openttdVersion = $state('');
+  /** The version picked in the form; `null` until the user picks one. */
+  let chosenVersion = $state<string | null>(null);
 
   const versions = versionsResource();
   const installed = $derived(versions.data?.installed ?? []);
+  /** The default release, which new servers are pinned to once it is installed. */
+  const pinnedDefault = $derived(installedDefault(versions.data));
+  /** Empty runs the default system binary, only offered while the default release is not installed. */
+  const openttdVersion = $derived(chosenVersion ?? pinnedDefault);
   /** The selected version was deleted while the form was open. */
   const versionGone = $derived(
     openttdVersion !== '' && !installed.some((entry) => entry.version === openttdVersion),
@@ -247,7 +252,7 @@
 
   const entered = $derived(
     JSON.stringify([
-      name, description, serverGameType, serverPassword, rconPassword, openttdVersion,
+      name, description, serverGameType, serverPassword, rconPassword, chosenVersion,
       gamePort, maxClients, maxCompanies, minActiveClients,
       landscape, townName, mapX, mapY, startingYear,
       terrainType, customTerrainType, variety, smoothness, amountOfRivers,
@@ -460,10 +465,15 @@
           error={errors.openttdVersion}
         >
           <div class="flex items-center gap-2">
-            <select {...control('openttdVersion')} class="input min-w-0 flex-1" bind:value={openttdVersion}>
+            <select
+              {...control('openttdVersion')}
+              class="input min-w-0 flex-1"
+              bind:value={() => openttdVersion, (next: string) => (chosenVersion = next)}
+            >
               <VersionOptions
                 {installed}
-                defaultLabel={defaultVersionLabel(versions.data)}
+                bundledVersion={versions.data?.bundledVersion}
+                defaultLabel={pinnedDefault === '' || openttdVersion === '' ? defaultVersionLabel(versions.data) : null}
                 unlisted={versionGone
                   ? { value: openttdVersion, label: `${formatVersionLabel(openttdVersion)} (not installed)` }
                   : null}

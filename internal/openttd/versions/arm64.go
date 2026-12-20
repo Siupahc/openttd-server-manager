@@ -152,6 +152,7 @@ func (m *Manager) arm64Catalog(ctx context.Context, force bool) (Catalog, error)
 		LatestTesting:      arm64.latestTesting,
 		DefaultVersion:     m.defaultVersion,
 		DefaultFlavor:      FlavorOf(m.defaultVersion),
+		BundledVersion:     m.BundledVersion(),
 		SupportedPlatform:  m.supportedPlatform(),
 		Platform:           m.goos + "/" + m.goarch,
 		LatestJGRPPStable:  arm64.latestJGRPPStable,

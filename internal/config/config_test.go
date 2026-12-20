@@ -48,6 +48,8 @@ func TestLoadFromEnvironment(t *testing.T) {
 		"GITHUB_TOKEN":     "  ghp_example  ",
 
 		"ARM64_BUILDS_REPO": "  siupahc/openttd-server-manager  ",
+
+		"OPENTTD_BUNDLED_DIR": " /opt/openttd ",
 	}
 	for k, v := range values {
 		t.Setenv(k, v)
@@ -70,6 +72,8 @@ func TestLoadFromEnvironment(t *testing.T) {
 		},
 		GitHubToken:     "ghp_example",
 		ARM64BuildsRepo: "siupahc/openttd-server-manager",
+
+		OpenTTDBundledDir: "/opt/openttd",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -186,6 +190,18 @@ func TestARM64BuildsRepo(t *testing.T) {
 	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", Config{ARM64BuildsRepo: "a/b"})
 	if !strings.Contains(buf.String(), "arm64BuildsRepo=a/b") {
 		t.Errorf("repo not logged: %s", buf.String())
+	}
+}
+
+func TestOpenTTDBundledDir(t *testing.T) {
+	cfg, err := load(env(map[string]string{}))
+	if err != nil || cfg.OpenTTDBundledDir != "" {
+		t.Errorf("default: %+v, %v", cfg, err)
+	}
+	var buf bytes.Buffer
+	slog.New(slog.NewTextHandler(&buf, nil)).Info("cfg", "config", Config{OpenTTDBundledDir: "/opt/openttd"})
+	if !strings.Contains(buf.String(), "openttdBundledDir=/opt/openttd") {
+		t.Errorf("bundled directory not logged: %s", buf.String())
 	}
 }
 

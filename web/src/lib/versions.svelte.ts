@@ -70,6 +70,15 @@ export function channelOf(version: string): ReleaseChannel {
   return stripFlavor(version).includes('-') ? 'testing' : 'stable';
 }
 
+/**
+ * The default release if servers can be pinned to it, else `''`: once it is
+ * installed, servers no longer follow the default binary.
+ */
+export function installedDefault(catalog: VersionCatalog | null): string {
+  const version = catalog?.defaultVersion ?? '';
+  return version !== '' && catalog?.installed.some((entry) => entry.version === version) ? version : '';
+}
+
 export function defaultVersionLabel(catalog: VersionCatalog | null): string {
   if (!catalog?.defaultVersion) return 'Default';
   const flavor = catalog.defaultFlavor ?? flavorOf(catalog.defaultVersion);

@@ -1231,6 +1231,8 @@ export interface VersionCatalog {
   latestJgrppTesting: string;
   defaultVersion: string;
   defaultFlavor: Flavor;
+  /** The release bundled in the image, installed again on every start; empty if there is none. */
+  bundledVersion?: string;
   supportedPlatform: boolean;
   platform: string;
   installed: InstalledVersion[];

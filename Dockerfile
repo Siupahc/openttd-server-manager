@@ -180,9 +180,14 @@ RUN set -eux; \
 
 COPY --from=backend /out/openttd-manager /usr/local/bin/openttd-manager
 
+# OPENTTD_BUNDLED_DIR: at startup the manager copies the bundled release into
+# /data/shared/openttd/<version>/ and pins every server to an explicit version,
+# so that a newer image adds its release beside the old one instead of silently
+# upgrading the existing servers.
 ENV LISTEN_ADDR=:8979 \
     DATA_DIR=/data \
     OPENTTD_BIN=/usr/local/bin/openttd \
+    OPENTTD_BUNDLED_DIR=/opt/openttd \
     PORT_RANGE_START=3979 \
     PORT_RANGE_END=3999 \
     LOG_LEVEL=info

@@ -170,12 +170,17 @@ func TestOpenTTDVersions(t *testing.T) {
 	if err := h.m.DeleteOpenTTDVersion(ctx, testRelease, true); err != nil {
 		t.Fatal(err)
 	}
-	if h.view(t, v.ID).OpenTTDVersion != "" || h.stored(t, v.ID).OpenTTDVersion != "" {
-		t.Error("the server is still pinned")
+	// The server keeps its release, which it needs to start: another one could
+	// upgrade its savegames for good.
+	if h.view(t, v.ID).OpenTTDVersion != testRelease || h.stored(t, v.ID).OpenTTDVersion != testRelease {
+		t.Error("the server was unpinned")
 	}
-	h.awaitConfigEvent(t, v.ID, func(s ServerView) bool { return s.OpenTTDVersion == "" })
+	if err := h.m.Start(ctx, v.ID); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "not available") {
+		t.Errorf("start without the release: %v", err)
+	}
 	h.awaitEvent(t, events.TypeVersionsChanged, "", 2)
-	if err := h.m.DeleteOpenTTDVersion(ctx, testRelease, false); !errors.Is(err, ErrNotFound) {
+	// The server is still pinned to it: only a forced deletion finds it gone.
+	if err := h.m.DeleteOpenTTDVersion(ctx, testRelease, true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("second delete: %v", err)
 	}
 	all := h.actions(t, "")

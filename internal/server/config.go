@@ -369,6 +369,11 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 	// An unchanged pin is not checked again: a version that went missing must
 	// not block other changes.
 	if req.OpenTTDVersion != nil && *req.OpenTTDVersion != previousVersion {
+		// Once the default release is installed, every server is pinned: one
+		// following the default binary would change release with it.
+		if *req.OpenTTDVersion == "" && m.installedDefaultVersion() != "" {
+			return ServerView{}, fmt.Errorf("%w: choose an installed OpenTTD version", ErrInvalidInput)
+		}
 		if err := m.checkVersion(*req.OpenTTDVersion); err != nil {
 			return ServerView{}, err
 		}

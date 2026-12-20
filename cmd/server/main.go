@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -161,6 +162,7 @@ func run(ctx context.Context) (err error) {
 	versionOpts := versions.Options{
 		Dir:            cfg.VersionsDir(),
 		DefaultVersion: defaultVersion,
+		BundledDir:     bundledDir(ctx, cfg.OpenTTDBundledDir, defaultVersion, logger),
 		GitHubToken:    cfg.GitHubToken,
 		Logger:         logger,
 	}
@@ -172,6 +174,12 @@ func run(ctx context.Context) (err error) {
 	versionManager, err := versions.NewManager(versionOpts)
 	if err != nil {
 		return fmt.Errorf("create openttd version manager: %w", err)
+	}
+	// Before LoadExisting, which pins the servers to the installed release.
+	// Without it, they keep following the default binary.
+	if _, err := versionManager.SeedBundled(ctx); err != nil {
+		logger.Warn("could not install the bundled openttd release; servers keep following the default binary",
+			"dir", cfg.OpenTTDBundledDir, "error", err)
 	}
 
 	manager, err := server.NewManager(server.Options{
@@ -304,6 +312,27 @@ func defaultOpenTTDVersion(ctx context.Context, bin string, logger *slog.Logger)
 		logger.Warn("determine default openttd version", "binary", bin, "error", err)
 	}
 	return release
+}
+
+// bundledDir returns dir if it holds the release of the default binary, which
+// the version manager then installs from there; else "". OPENTTD_BIN may name
+// another binary than the bundled one, whose release must not be installed
+// under the default version.
+func bundledDir(ctx context.Context, dir, defaultVersion string, logger *slog.Logger) string {
+	if dir == "" || defaultVersion == "" {
+		return ""
+	}
+	release, err := api.ProbeOpenTTDVersion(ctx, filepath.Join(dir, "openttd"))
+	if err != nil {
+		logger.Warn("determine bundled openttd version", "dir", dir, "error", err)
+		return ""
+	}
+	if release != defaultVersion {
+		logger.Info("the bundled openttd release is not the default one; it is not installed",
+			"dir", dir, "bundledVersion", release, "defaultVersion", defaultVersion)
+		return ""
+	}
+	return dir
 }
 
 // shutdown stops the HTTP server, then the WebSocket hub, whose hijacked

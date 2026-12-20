@@ -55,6 +55,12 @@ type Config struct {
 	// release that linux/arm64 OpenTTD and JGRPP downloads come from
 	// (ARM64_BUILDS_REPO). Empty falls back to the build-time repo.
 	ARM64BuildsRepo string
+	// OpenTTDBundledDir is the directory of the OpenTTD release bundled with the
+	// container image (OPENTTD_BUNDLED_DIR), its binary at <dir>/openttd. When it
+	// holds the default release, that release is copied into the versions
+	// directory at startup, so that servers can be pinned to it and keep it
+	// after an image update. Empty disables this.
+	OpenTTDBundledDir string
 }
 
 // repoPattern matches a GitHub "owner/repo" name.
@@ -108,6 +114,7 @@ func load(getenv func(string) string) (Config, error) {
 		DisableUpdateCheck: strings.EqualFold(str("DISABLE_UPDATE_CHECK", ""), "true") || str("DISABLE_UPDATE_CHECK", "") == "1",
 		GitHubToken:        str("GITHUB_TOKEN", ""),
 		ARM64BuildsRepo:    str("ARM64_BUILDS_REPO", ""),
+		OpenTTDBundledDir:  str("OPENTTD_BUNDLED_DIR", ""),
 	}
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("parse config: %w", errors.Join(errs...))
@@ -255,6 +262,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Any("trustedProxies", c.TrustedProxies),
 		slog.String("githubToken", token),
 		slog.String("arm64BuildsRepo", c.ARM64BuildsRepo),
+		slog.String("openttdBundledDir", c.OpenTTDBundledDir),
 	)
 }
 

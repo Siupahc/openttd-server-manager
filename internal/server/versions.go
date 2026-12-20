@@ -80,6 +80,20 @@ func (m *Manager) checkVersion(version string) error {
 	return nil
 }
 
+// installedDefaultVersion returns the version of the default binary if it is
+// installed as a release that servers can be pinned to, else "". The caller
+// holds m.versionMu.
+func (m *Manager) installedDefaultVersion() string {
+	v := m.defaultVersion
+	if m.versions == nil || v == "" || versions.ValidateVersion(v) != nil || versions.CheckSupported(v) != nil {
+		return ""
+	}
+	if _, err := m.versions.BinaryPath(v); err != nil {
+		return ""
+	}
+	return v
+}
+
 // launchBinary returns the executable to start a server with, and remembers
 // the release on x. The caller holds i.cfgMu.
 func (m *Manager) launchBinary(i *instance, x *execution) (string, error) {
@@ -161,8 +175,9 @@ func (m *Manager) InstallOpenTTDVersion(ctx context.Context, version string) (ve
 
 // DeleteOpenTTDVersion removes an installed release. One that an active server
 // runs or is pinned to cannot be removed. One that only inactive servers are
-// pinned to is only removed with force, which resets them to the default
-// binary.
+// pinned to is only removed with force. They stay pinned to it, and cannot start
+// until it is installed again or they are pinned to another release: running
+// them on another one could upgrade their savegames for good.
 func (m *Manager) DeleteOpenTTDVersion(ctx context.Context, version string, force bool) error {
 	if m.versions == nil {
 		return errNoVersions
@@ -176,12 +191,7 @@ func (m *Manager) DeleteOpenTTDVersion(ctx context.Context, version string, forc
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("delete OpenTTD %s: %w", version, err)
 	}
-	reset, err := m.removeVersion(ctx, version, force)
-	for _, id := range reset {
-		m.record(ctx, id, noteFrom(ctx, activity.ActionConfigUpdated,
-			"Reset to the default OpenTTD version: "+version+" was removed"))
-	}
-	if err != nil {
+	if err := m.removeVersion(version, force); err != nil {
 		return err
 	}
 	m.publishVersions(ctx, version, activity.ActionVersionDeleted, "Removed OpenTTD "+version)
@@ -198,9 +208,8 @@ func (i *instance) versionUse(version string) (pinned, busy bool) {
 	return pinned, i.state.active() && (pinned || running)
 }
 
-// removeVersion checks the users of a release, removes it and unpins them. It
-// returns the servers it reset, even if it fails for others.
-func (m *Manager) removeVersion(ctx context.Context, version string, force bool) (reset []string, err error) {
+// removeVersion checks the users of a release and removes it.
+func (m *Manager) removeVersion(version string, force bool) error {
 	m.versionMu.Lock() // no server gets pinned meanwhile
 	defer m.versionMu.Unlock()
 
@@ -215,11 +224,11 @@ func (m *Manager) removeVersion(ctx context.Context, version string, force bool)
 		}
 		isPinned, busy := i.versionUse(version)
 		if busy {
-			return nil, inUse(i)
+			return inUse(i)
 		}
 		if isPinned {
 			if !force {
-				return nil, fmt.Errorf("%w: OpenTTD %s is used by server %q", ErrConflict, version, view.Name)
+				return fmt.Errorf("%w: OpenTTD %s is used by server %q", ErrConflict, version, view.Name)
 			}
 			pinned = append(pinned, i)
 		}
@@ -230,39 +239,12 @@ func (m *Manager) removeVersion(ctx context.Context, version string, force bool)
 		defer i.op.Unlock()
 	}
 	if i := slices.IndexFunc(pinned, func(i *instance) bool { _, busy := i.versionUse(version); return busy }); i >= 0 {
-		return nil, inUse(pinned[i])
+		return inUse(pinned[i])
 	}
-	// First, so that a failure leaves the servers as they are.
 	if err := m.versions.Delete(version); err != nil {
-		return nil, mapVersionErr(err)
+		return mapVersionErr(err)
 	}
-	var errs []error
-	for _, i := range pinned {
-		changed, err := m.unpin(ctx, i)
-		if err != nil {
-			errs = append(errs, err)
-		} else if changed {
-			reset = append(reset, i.id)
-		}
-	}
-	return reset, errors.Join(errs...)
-}
-
-// unpin resets a server to the default binary. A server deleted meanwhile needs
-// nothing.
-func (m *Manager) unpin(ctx context.Context, i *instance) (bool, error) {
-	i.cfgMu.Lock()
-	defer i.cfgMu.Unlock()
-	if i.isDeleted() {
-		return false, nil
-	}
-	rec := i.record()
-	rec.OpenTTDVersion, rec.UpdatedAt = "", time.Now().UTC()
-	if err := m.commit(ctx, i, nil, nil, &rec); err != nil {
-		return false, fmt.Errorf("reset OpenTTD version of server %s: %w", i.id, err)
-	}
-	m.publishConfig(i)
-	return true, nil
+	return nil
 }
 
 // effectiveVersion returns the version of the OpenTTD that a server pinned to

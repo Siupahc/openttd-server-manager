@@ -19,13 +19,14 @@ import (
 // Install downloads a release, verifies it against its manifest (vanilla) or
 // the digest of its GitHub asset (JGRPP, and every release on linux/arm64) and
 // unpacks it into the versions directory. Installing a version that is already
-// present returns it without downloading anything.
+// present returns it without downloading anything, and the bundled release (see
+// Options.BundledDir) is copied from there, on any platform.
 //
 // The error matches ErrUnsupportedPlatform, ErrInvalidVersion,
 // ErrAlreadyInstalling, ErrNotFound (no such release), ErrRateLimited (GitHub
 // refuses the lookup of a release) or ErrChecksumMismatch.
 func (m *Manager) Install(ctx context.Context, version string) (InstalledVersion, error) {
-	if !m.supportedPlatform() {
+	if !m.supportedPlatform() && !m.hasBundled(version) {
 		return InstalledVersion{}, fmt.Errorf("%w: %s/%s", ErrUnsupportedPlatform, m.goos, m.goarch)
 	}
 	if err := ValidateVersion(version); err != nil {
@@ -59,6 +60,16 @@ func (m *Manager) install(ctx context.Context, version string) (result Installed
 	}
 	if err := CheckSupported(version); err != nil {
 		return InstalledVersion{}, err
+	}
+	if m.hasBundled(version) {
+		if err := m.installBundled(ctx, root, version); err != nil {
+			return InstalledVersion{}, err
+		}
+		m.log.Info("installed the bundled openttd release", "version", version, "from", m.bundledDir)
+		return m.inspect(root, version)
+	}
+	if !m.supportedPlatform() {
+		return InstalledVersion{}, fmt.Errorf("%w: %s/%s", ErrUnsupportedPlatform, m.goos, m.goarch)
 	}
 
 	var src source

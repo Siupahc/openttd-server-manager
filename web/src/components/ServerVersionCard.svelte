@@ -12,6 +12,7 @@
     defaultVersionLabel,
     flavorOf,
     formatVersionLabel,
+    installedDefault,
     versionsResource,
   } from '../lib/versions.svelte';
   import Alert from './Alert.svelte';
@@ -41,6 +42,11 @@
   /** The selection is not among the listed installations. */
   const unlisted = $derived(selected !== '' && !installed.some((entry) => entry.version === selected));
   const missing = $derived(unlisted && versions.data !== null);
+  /**
+   * Following the default binary is only offered while the default release is
+   * not installed, or to a server that still does: otherwise servers stay pinned.
+   */
+  const offerDefault = $derived(pinned === '' || selected === '' || installedDefault(versions.data) === '');
   /** The release the selection would run; `server.effectiveVersion` is the saved one. */
   const selectedVersion = $derived(
     selected !== '' ? selected : (versions.data?.defaultVersion ?? (pinned === '' ? server.effectiveVersion : '')),
@@ -95,7 +101,8 @@
       >
         <VersionOptions
           {installed}
-          defaultLabel={defaultVersionLabel(versions.data)}
+          bundledVersion={versions.data?.bundledVersion}
+          defaultLabel={offerDefault ? defaultVersionLabel(versions.data) : null}
           unlisted={unlisted
             ? { value: selected, label: `${formatVersionLabel(selected)}${missing ? ' (not installed)' : ''}` }
             : null}

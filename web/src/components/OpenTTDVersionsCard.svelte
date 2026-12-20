@@ -16,6 +16,7 @@
     channelOf,
     compareVersions,
     flavorLabel,
+    flavorOf,
     formatVersionLabel,
     installations,
     versionsResource,
@@ -66,6 +67,13 @@
   const latestStable = $derived(jgrpp ? (data?.latestJgrppStable ?? '') : (data?.latestStable ?? ''));
   const latestTesting = $derived(jgrpp ? (data?.latestJgrppTesting ?? '') : (data?.latestTesting ?? ''));
   const fetchError = $derived(jgrpp ? data?.jgrppFetchError : data?.fetchError);
+  const bundled = $derived(data?.bundledVersion ?? '');
+  /** The release of the image, else the default binary of this installation. */
+  const baseTile = $derived(
+    bundled
+      ? { label: 'Bundled in image', version: bundled }
+      : { label: 'Default binary', version: data?.defaultVersion ?? '' },
+  );
   const checkedAt = $derived(jgrpp ? data?.jgrppCheckedAt : data?.checkedAt);
 
   /** The available releases, plus installed ones the release server does not list. */
@@ -92,15 +100,25 @@
         usedBy: data.usedBy[local.version] ?? [],
       });
     }
+    if (bundled && !merged.has(bundled)) {
+      merged.set(bundled, {
+        version: bundled,
+        flavor: flavorOf(bundled),
+        channel: channelOf(bundled),
+        installed: false,
+        installing: installations.has(bundled),
+        usedBy: data.usedBy[bundled] ?? [],
+      });
+    }
     return [...merged.values()].sort((a, b) => compareVersions(b.version, a.version));
   });
 
-  // Installed releases stay listed, so that they can always be removed.
+  // Installed and bundled releases stay listed, so that they can always be removed or restored.
   const visible = $derived(
     rows.filter(
       (row) =>
         row.flavor === flavor &&
-        (showTesting || row.channel === 'stable' || row.installed || row.installing),
+        (showTesting || row.channel === 'stable' || row.installed || row.installing || row.version === bundled),
     ),
   );
 
@@ -204,13 +222,13 @@
       />
 
       <dl class="grid gap-3 sm:grid-cols-3">
-        {#each [['Default (bundled)', data.defaultVersion], ['Latest stable', latestStable], ['Latest testing', latestTesting]] as [label, value] (label)}
+        {#each [[baseTile.label, baseTile.version], ['Latest stable', latestStable], ['Latest testing', latestTesting]] as [label, value], index (label)}
           <div class="min-w-0 rounded-lg border border-line bg-canvas/60 px-3 py-2">
             <dt class="label flex items-center gap-1.5 text-subtle">
               {label}
-              {#if label === 'Default (bundled)'}
-                <span class="badge !px-1.5 !py-0 text-[0.65rem] {data.defaultFlavor === 'jgrpp' ? '!tone-special' : ''}">
-                  {flavorLabel(data.defaultFlavor)}
+              {#if index === 0 && value}
+                <span class="badge !px-1.5 !py-0 text-[0.65rem] {flavorOf(value) === 'jgrpp' ? '!tone-special' : ''}">
+                  {flavorLabel(flavorOf(value))}
                 </span>
               {/if}
             </dt>
@@ -288,6 +306,9 @@
                 {#if row.version === latestStable}
                   <span class="badge !tone-info">Latest stable</span>
                 {/if}
+                {#if row.version === bundled}
+                  <span class="badge" title="Shipped with the container image and installed again on every start">Bundled</span>
+                {/if}
                 {#if row.installed}
                   <span class="badge !tone-ok">Installed</span>
                 {/if}
@@ -325,7 +346,7 @@
                 type="button"
                 class="btn btn-secondary !px-2.5 !py-1 text-xs"
                 aria-label="Install {formatVersionLabel(row.version, row.flavor)}"
-                disabled={row.installing || !data.supportedPlatform}
+                disabled={row.installing || (!data.supportedPlatform && row.version !== bundled)}
                 onclick={() => install(row.version)}
               >
                 {#if row.installing}
@@ -356,6 +377,12 @@
     }}
   >
     <p>The files of this release are removed. It can be installed again later.</p>
+    {#if deleting === bundled}
+      <p class="text-subtle">
+        This release is bundled in the container image: installing it again, or the next restart of the manager, restores
+        it from there without a download.
+      </p>
+    {/if}
     {#if activeUsers.length > 0}
       <p class="break-words text-danger-fg" role="alert">
         In use by active servers: {activeUsers.map((ref) => ref.name).join(', ')}. Stop them first.

@@ -119,6 +119,8 @@ docker compose pull && docker compose up -d
 
 Running servers automatically save before stopping and resume from their latest autosave on startup. Everything in `/data` is preserved.
 
+Updating the image never changes the OpenTTD release of your servers. Every server is pinned to an explicit version installed under `/data/shared/openttd/<version>/`, and the release bundled in the image is copied there on startup. When a newer image bundles a newer OpenTTD (say 16.0 to 17.0), that release is added beside the old one: existing servers keep theirs (their savegames are not upgraded and players need no new client), new servers get the new one, and you move a server over from its settings when you want to.
+
 ---
 
 ## Environment Variables
@@ -137,6 +139,7 @@ Running servers automatically save before stopping and resume from their latest 
 | `ARM64_BUILDS_REPO` | *(empty)* | Optional GitHub `owner/repo` hosting the `arm64-builds` release for `linux/arm64` OpenTTD/JGRPP downloads; empty falls back to the build-time repo (`siupahc/openttd-server-manager`) |
 | `GITHUB_TOKEN` | *(empty)* | Optional GitHub token for JGRPP and ARM64 release lookups and update checks. Raises the API rate limit from 60 to 5000 requests/hour; no scopes needed for public repositories |
 | `OPENTTD_BIN` | `/usr/local/bin/openttd` | Path to the default OpenTTD binary |
+| `OPENTTD_BUNDLED_DIR` | `/opt/openttd` | Directory of the OpenTTD release bundled in the image, copied into `/data/shared/openttd/<version>/` on startup when it is the release of `OPENTTD_BIN`; empty disables it |
 
 ---
 
