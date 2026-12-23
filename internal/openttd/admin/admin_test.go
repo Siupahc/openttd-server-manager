@@ -625,8 +625,37 @@ func TestConnectAndEvents(t *testing.T) {
 			b.string("money!")
 			b.uint64(1 << 40)
 		})
-		send(packetServerCmdLogging, func(b *packetBuilder) { b.uint32(1) }) // ignored
-		send(packetType(250), nil)                                           // unknown, ignored
+		// The names of the commands may take several packets.
+		send(packetServerCmdNames, func(b *packetBuilder) {
+			b.bool(true)
+			b.uint16(0)
+			b.string("CmdBuildRailroadTrack")
+			b.bool(true)
+			b.uint16(4)
+			b.string("CmdLandscapeClear")
+			b.bool(false)
+		})
+		send(packetServerCmdNames, func(b *packetBuilder) {
+			b.bool(true)
+			b.uint16(300)
+			b.string("CmdPlantTree")
+			b.bool(false)
+		})
+		command := func(client uint32, id uint16) {
+			send(packetServerCmdLogging, func(b *packetBuilder) {
+				b.uint32(client)
+				b.uint8(3)
+				b.uint16(id)
+				b.uint16(4) // length of the parameters
+				b.uint32(0xffffffff)
+				b.uint32(77) // frame
+			})
+		}
+		command(2, 4)
+		command(ServerClientID, 4) // the server or an AI, ignored
+		command(2, 300)
+		command(2, 299)            // never named
+		send(packetType(250), nil) // unknown, ignored
 		send(packetServerRcon, func(b *packetBuilder) { b.uint16(0); b.string("stray") })
 		send(packetServerNewGame, nil)
 		p.write(welcomePacket(newGame))
@@ -661,6 +690,9 @@ func TestConnectAndEvents(t *testing.T) {
 		CompanyRemoveEvent{CompanyID: 1, Reason: CompanyRemovedBankrupt},
 		ConsoleEvent{Origin: "console", Message: "hello"},
 		ChatEvent{Action: ActionGiveMoney, DestType: DestTeam, ClientID: 2, Message: "money!", Data: 1 << 40},
+		CommandEvent{ClientID: 2, CompanyID: 3, Name: "CmdLandscapeClear"},
+		CommandEvent{ClientID: 2, CompanyID: 3, Name: "CmdPlantTree"},
+		CommandEvent{ClientID: 2, CompanyID: 3},
 		NewGameEvent{},
 		WelcomeEvent{newGame},
 		DateEvent{Date: 712225},

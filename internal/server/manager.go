@@ -27,6 +27,7 @@ import (
 	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
+	"openttd-server-manager/internal/stats"
 )
 
 // Values of process.LogEntry.Source and Origin written by the manager. Process
@@ -104,6 +105,9 @@ type Timing struct {
 	ShutdownTimeout time.Duration
 
 	MetricsInterval time.Duration // 5s
+	// StatsInterval (5s) is how long statistics are collected before they are
+	// written and announced.
+	StatsInterval time.Duration
 
 	// SaveTimeout (60s) bounds the wait for OpenTTD to finish writing a
 	// savegame in the background; the large maps of JGRPP take their time. A
@@ -131,6 +135,7 @@ func (t Timing) withDefaults() Timing {
 	def(&t.CommandTimeout, 10*time.Second)
 	def(&t.ShutdownTimeout, 30*time.Second)
 	def(&t.MetricsInterval, process.DefaultMetricsInterval)
+	def(&t.StatsInterval, stats.DefaultFlushInterval)
 	def(&t.SaveTimeout, 60*time.Second)
 	def(&t.SaveSettle, 500*time.Millisecond)
 	def(&t.SaveOnStopTimeout, 30*time.Second)
@@ -193,6 +198,7 @@ type Manager struct {
 	newgrfs     *newgrf.Store     // may be nil
 	backups     *backup.Store     // may be nil
 	versions    *versions.Manager // may be nil
+	stats       *stats.Recorder
 	// defaultVersion is the version of the default binary; empty if unknown.
 	defaultVersion string
 	maxSaveUpload  int64
@@ -248,16 +254,33 @@ func NewManager(opts Options) (*Manager, error) {
 		}
 	}
 
+	logger := opts.Logger.With("component", "server-manager")
+	timing := opts.Timing.withDefaults()
+	recorder, err := stats.NewRecorder(opts.DB, stats.Options{
+		FlushInterval: timing.StatsInterval,
+		Logger:        logger,
+		OnEconomy: func(id string, update stats.EconomyUpdate) {
+			opts.Bus.Publish(events.Event{Type: events.TypeServerEconomyRecorded, ServerID: id, Data: update})
+		},
+		OnCommands: func(id string) {
+			opts.Bus.Publish(events.Event{Type: events.TypeServerBuildActivity, ServerID: id, Data: struct{}{}})
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("new server manager: %w", err)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
 		bus:            opts.Bus,
-		logger:         opts.Logger.With("component", "server-manager"),
+		logger:         logger,
 		store:          store{db: opts.DB},
 		serversDir:     serversDir,
 		binary:         binary,
 		games:          portRange{opts.Config.PortRangeStart, opts.Config.PortRangeEnd},
 		admins:         portRange{AdminPortRangeStart, AdminPortRangeEnd},
-		timing:         opts.Timing.withDefaults(),
+		timing:         timing,
+		stats:          recorder,
 		logCapacity:    opts.LogCapacity,
 		dial:           opts.AdminDialer,
 		activity:       opts.Activity,
@@ -692,6 +715,7 @@ func (m *Manager) Delete(ctx context.Context, id string, force bool) error {
 	name := i.rec.Name
 	m.publish(i, events.TypeServerDeleted, DeletedData{ID: id})
 	i.mu.Unlock()
+	m.stats.Forget(id)
 	m.logger.Info("server deleted", "serverId", id)
 	m.record(ctx, id, noteFrom(ctx, activity.ActionServerDeleted, "Deleted server "+name))
 

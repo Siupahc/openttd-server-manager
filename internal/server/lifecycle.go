@@ -26,6 +26,8 @@ const (
 	// "save" takes a path relative to save/, wherever "cd" has moved the console.
 	exitSaveStem = "autosave/exit"
 	exitSavePath = exitSaveStem + ".sav"
+	// statsCloseTimeout bounds the last write of the statistics.
+	statsCloseTimeout = 5 * time.Second
 )
 
 // debugLine matches OpenTTD's debug output, "[date] dbg: [net:3] ...", which it
@@ -523,6 +525,12 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	wg.Wait()
 	m.cancel()
 	m.wg.Wait()
+	// The time ctx had may be used up by now.
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statsCloseTimeout)
+	defer cancel()
+	if err := m.stats.Close(closeCtx); err != nil {
+		errs = append(errs, err)
+	}
 	if err := ctx.Err(); err != nil {
 		errs = append(errs, fmt.Errorf("servers had to be killed: %w", err))
 	}

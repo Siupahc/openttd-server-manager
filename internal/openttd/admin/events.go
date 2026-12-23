@@ -185,6 +185,19 @@ type ChatEvent struct {
 	Data uint64
 }
 
+// CommandEvent reports a command a client gave, such as building a piece of
+// track. The server passes commands on before it executes them, so a few may
+// still fail. Those of the server itself, which include the AIs and the game
+// script, are not reported: they would drown everything else.
+type CommandEvent struct {
+	ClientID  uint32
+	CompanyID uint8
+	// Name is OpenTTD's name of the command, such as "CmdBuildRailroadTrack".
+	// The names and their IDs differ between releases; it is empty for a command
+	// the server did not name.
+	Name string
+}
+
 // NewGameEvent announces that the server starts a new or loaded game. A
 // WelcomeEvent follows.
 type NewGameEvent struct{}
@@ -219,6 +232,7 @@ func (CompanyEconomyEvent) adminEvent() {}
 func (CompanyStatsEvent) adminEvent()   {}
 func (ConsoleEvent) adminEvent()        {}
 func (ChatEvent) adminEvent()           {}
+func (CommandEvent) adminEvent()        {}
 func (NewGameEvent) adminEvent()        {}
 func (ShutdownEvent) adminEvent()       {}
 func (ErrorEvent) adminEvent()          {}

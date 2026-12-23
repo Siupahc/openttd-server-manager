@@ -24,7 +24,7 @@
 A self-hosted control panel built in **Go** and **Svelte**, designed to be fast, lightweight, and easy to deploy anywhere, from a VPS to a Raspberry Pi. Everything ships in one small container with a single `/data` volume.
 
 - **Multi-server management:** auto-assigned ports, auto-start on boot, auto-restart on crash, auto-save on stop/shutdown.
-- **Live dashboard:** real-time console, chat, players & IP moderation, companies & economy charts.
+- **Live dashboard:** real-time console, chat, players & IP moderation, companies, economy charts that survive restarts, and who builds how much (APM).
 - **Map & config editor:** full solo-style world generation options, guided OpenTTD settings, and raw INI editor.
 - **Content & versions:** savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher for vanilla OpenTTD and [JGR's Patch Pack](#jgrs-patch-pack-jgrpp).
 - **Ops-ready:** scheduled backups with 1-click restore, Discord/Slack/HTTP webhooks, activity log, and release update alerts.

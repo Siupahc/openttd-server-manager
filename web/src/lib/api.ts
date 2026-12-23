@@ -344,6 +344,11 @@ export interface ConfigSummary {
   hasRconPassword: boolean;
   /** JGRPP only: the calendar counts wallclock minutes ("periods") instead of years. */
   wallclock?: boolean;
+  /**
+   * How long a calendar year takes when `wallclock` is set, missing if the
+   * calendar stands still. A year of the economy takes 12 minutes.
+   */
+  calendarYearMinutes?: number;
 }
 
 export interface RuntimeState {
@@ -926,6 +931,8 @@ export function removeBan(id: string, ip: string): Promise<{ bans: string[] }> {
 // --- Companies & economy ----------------------------------------------------
 
 export interface CompanyEconomyPoint {
+  /** Tells companies apart that had the same `companyId` one after the other. */
+  lifeId: number;
   companyId: number;
   name: string;
   colour: number;
@@ -934,24 +941,87 @@ export interface CompanyEconomyPoint {
   income: number;
   value: number;
   performance: number;
-  vehicles: number;
+  /** Delivered in the last finished quarter. */
+  cargo: number;
+  vehicles: VehicleCounts;
+  stations: VehicleCounts;
 }
 
 export interface EconomySnapshot {
+  id: number;
   /** YYYY-MM-DD, in game time. */
   gameDate: string;
   recordedAt: string;
   companies: CompanyEconomyPoint[];
 }
 
+/** A game whose economy was recorded. */
+export interface RecordedGame {
+  id: number;
+  /** YYYY-MM-DD, in game time. */
+  firstDate: string;
+  lastDate: string;
+  landscape: string;
+  mapWidth: number;
+  mapHeight: number;
+  updatedAt: string;
+}
+
 export interface EconomyResponse {
   companies: Company[];
+  /** The game `history` is about; 0 while nothing was recorded of it. */
+  gameId: number;
+  /** The game played now, or played last. */
+  currentGameId: number;
+  /** Last played first. */
+  games: RecordedGame[];
   /** Oldest first. */
   history: EconomySnapshot[];
 }
 
-export function getEconomy(id: string): Promise<EconomyResponse> {
-  return apiFetch<EconomyResponse>(serverPath(id, '/economy'));
+/** The history of a recorded game, by default the current one. */
+export function getEconomy(id: string, gameId?: number): Promise<EconomyResponse> {
+  const query = gameId === undefined ? '' : `?game=${gameId}`;
+  return apiFetch<EconomyResponse>(serverPath(id, `/economy${query}`));
+}
+
+export type ActivityRange = '1h' | '24h' | '7d' | '30d';
+
+export type CommandCategory = 'build' | 'vehicles' | 'orders' | 'landscape' | 'demolish' | 'other';
+
+/** Actions by category, without the categories that have none. */
+export type CategoryCounts = Partial<Record<CommandCategory, number>>;
+
+export interface PlayerBuildActivity {
+  player: string;
+  /** The company of the latest action. */
+  companyId: number;
+  company: string;
+  /** -1 if unknown. */
+  colour: number;
+  actions: number;
+  /** Minutes with at least one action. */
+  activeMinutes: number;
+  /** Most actions within one minute. */
+  peak: number;
+  lastAt: string;
+  categories: CategoryCounts;
+}
+
+export interface BuildActivity {
+  range: ActivityRange;
+  /** Start of the first bucket. */
+  from: string;
+  bucketMinutes: number;
+  bucketCount: number;
+  /** Most actions first. */
+  players: PlayerBuildActivity[];
+  /** One per player and time slot with actions, by index. */
+  buckets: { index: number; player: string; categories: CategoryCounts }[];
+}
+
+export function getBuildActivity(id: string, range: ActivityRange): Promise<BuildActivity> {
+  return apiFetch<BuildActivity>(serverPath(id, `/build-activity?range=${range}`));
 }
 
 /** With `force`, the players of the company are moved to the spectators first. */

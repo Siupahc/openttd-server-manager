@@ -223,6 +223,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	protected(http.MethodPost, "/api/v1/servers/{id}/bans", f(s.handleBanIP))
 	protected(http.MethodDelete, "/api/v1/servers/{id}/bans", f(s.handleUnban))
 	protected(http.MethodGet, "/api/v1/servers/{id}/economy", f(s.handleEconomy))
+	protected(http.MethodGet, "/api/v1/servers/{id}/build-activity", f(s.handleBuildActivity))
 	protected(http.MethodPost, "/api/v1/servers/{id}/companies/{companyId}/reset", f(s.handleResetCompany))
 	protected(http.MethodPost, "/api/v1/servers/{id}/companies/{companyId}/evict", f(s.handleEvictCompanyPlayers))
 	protected(http.MethodGet, "/api/v1/servers/{id}/chat", f(s.handleChatHistory))

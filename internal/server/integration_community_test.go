@@ -19,6 +19,7 @@ import (
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/process"
+	"openttd-server-manager/internal/stats"
 )
 
 func newCommunityHarness(t *testing.T, binary string, log *lockedBuffer) *harness {
@@ -245,6 +246,35 @@ func startPlayer(t *testing.T, binary, host string, port int, name string) *proc
 	return runner
 }
 
+// logCommands returns what players do on a running server, as OpenTTD logs it.
+func (h *harness) logCommands(t *testing.T, id string) <-chan admin.CommandEvent {
+	t.Helper()
+	i, err := h.m.lookup(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := admin.Connect(context.Background(), admin.Config{
+		Addr:     net.JoinHostPort(adminHost, strconv.Itoa(i.adminPort)),
+		Password: adminPassword(t, i.dir),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	if err := client.Subscribe(context.Background(), admin.UpdateCmdLogging, admin.FrequencyAutomatic); err != nil {
+		t.Fatal(err)
+	}
+	commands := make(chan admin.CommandEvent, 1000)
+	go func() {
+		for event := range client.Events() {
+			if e, ok := event.(admin.CommandEvent); ok {
+				commands <- e
+			}
+		}
+	}()
+	return commands
+}
+
 func TestIntegrationPlayersAndCompanies(t *testing.T) {
 	binary, native := itBinary(t)
 	if !native {
@@ -291,6 +321,7 @@ func TestIntegrationPlayersAndCompanies(t *testing.T) {
 		}
 	}
 
+	commands := h.logCommands(t, id)
 	runner, p := join("m3-mover")
 	t.Logf("player %+v, companies %+v", p, h.view(t, id).Runtime.Companies)
 	if p.Hostname != address {
@@ -306,6 +337,21 @@ func TestIntegrationPlayersAndCompanies(t *testing.T) {
 	if c.ID != company || c.IsAI || c.Name == "" || c.InauguratedYear != 1970 || c.PlayerCount != 1 ||
 		c.CompanyValue != max(0, c.Money-c.Loan) {
 		t.Errorf("company = %+v", c)
+	}
+
+	// Its commands are logged. The only one a player without a screen gives is
+	// that for its company, which does not count as building.
+	select {
+	case e := <-commands:
+		t.Logf("command %+v", e)
+		if e.ClientID != p.ClientID || e.Name != "CmdCompanyCtrl" {
+			t.Errorf("command = %+v", e)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("no command of the player was logged")
+	}
+	if a, err := h.m.GetBuildActivity(ctx, id, stats.RangeHour); err != nil || len(a.Players) != 0 {
+		t.Errorf("activity = %+v, %v", a, err)
 	}
 
 	// Console company IDs count from one, spectators stay 255.
@@ -373,6 +419,9 @@ func TestIntegrationPlayersAndCompanies(t *testing.T) {
 	}
 
 	// An AI company cannot be reset. The monthly subscriptions push its economy.
+	for len(commands) > 0 {
+		<-commands
+	}
 	h.console(t, id, "start_ai")
 	r := h.await(t, id, "AI company", func(r RuntimeState) bool {
 		return slices.ContainsFunc(r.Companies, func(c Company) bool { return c.IsAI })
@@ -399,9 +448,17 @@ func TestIntegrationPlayersAndCompanies(t *testing.T) {
 		}
 	}
 
+	// Nor do AIs count as players.
+	for len(commands) > 0 {
+		t.Errorf("logged for an AI: %+v", <-commands)
+	}
+	recorded := h.economy(t, id).GameID
 	h.console(t, id, "newgame")
 	h.await(t, id, "new game", func(r RuntimeState) bool { return connected(r) && len(r.Companies) == 0 })
-	eventually(t, "history of the new game", func() bool { return len(h.economy(t, id).History) == 0 })
+	eventually(t, "history of the new game", func() bool { return h.economy(t, id).GameID != recorded })
+	if e, err := h.m.GetEconomy(ctx, id, recorded); err != nil || len(e.History) < 3 {
+		t.Errorf("history of the previous game = %+v, %v", e, err)
+	}
 
 	entries, err := h.m.ListActivity(ctx, activity.ListFilter{ServerID: id})
 	if err != nil {

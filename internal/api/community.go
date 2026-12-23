@@ -9,6 +9,7 @@ import (
 
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/server"
+	"openttd-server-manager/internal/stats"
 )
 
 // ReasonRequest is the optional body of the kick and ban endpoints of a player.
@@ -195,15 +196,36 @@ func (s *Server) handleUnban(w http.ResponseWriter, r *http.Request) {
 	s.writeBans(w, r, http.StatusOK, bans, err)
 }
 
+// handleEconomy answers for the current game, unless the query names another.
 func (s *Server) handleEconomy(w http.ResponseWriter, r *http.Request) {
-	economy, err := s.servers.GetEconomy(r.PathValue("id"))
+	var gameID int64
+	if value := r.URL.Query().Get("game"); value != "" {
+		var err error
+		if gameID, err = strconv.ParseInt(value, 10, 64); err != nil || gameID <= 0 {
+			WriteError(w, http.StatusBadRequest, CodeInvalidInput, "query parameter game is not a valid id")
+			return
+		}
+	}
+	economy, err := s.servers.GetEconomy(r.Context(), r.PathValue("id"), gameID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	economy.Companies = nonNil(economy.Companies)
+	economy.Games = nonNil(economy.Games)
 	economy.History = nonNil(economy.History)
 	WriteJSON(w, http.StatusOK, economy)
+}
+
+func (s *Server) handleBuildActivity(w http.ResponseWriter, r *http.Request) {
+	result, err := s.servers.GetBuildActivity(r.Context(), r.PathValue("id"), stats.Range(r.URL.Query().Get("range")))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	result.Players = nonNil(result.Players)
+	result.Buckets = nonNil(result.Buckets)
+	WriteJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleResetCompany(w http.ResponseWriter, r *http.Request) {

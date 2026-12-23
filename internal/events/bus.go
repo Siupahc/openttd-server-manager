@@ -35,6 +35,8 @@ const (
 	TypeServerActivity         EventType = "server.activity"
 	TypeServerBansChanged      EventType = "server.bans_changed"
 	TypeServerBackupsChanged   EventType = "server.backups_changed"
+	TypeServerEconomyRecorded  EventType = "server.economy_recorded"
+	TypeServerBuildActivity    EventType = "server.build_activity"
 	TypeNewGRFsChanged         EventType = "newgrfs.changed"
 	TypeWebhooksChanged        EventType = "webhooks.changed"
 	TypeVersionsChanged        EventType = "versions.changed"

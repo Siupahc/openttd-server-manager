@@ -19,6 +19,7 @@ import (
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/server"
+	"openttd-server-manager/internal/stats"
 )
 
 var communityRoutes = []struct{ method, path string }{
@@ -29,6 +30,7 @@ var communityRoutes = []struct{ method, path string }{
 	{http.MethodPost, "/api/v1/servers/a/bans"},
 	{http.MethodDelete, "/api/v1/servers/a/bans?ip=192.0.2.1"},
 	{http.MethodGet, "/api/v1/servers/a/economy"},
+	{http.MethodGet, "/api/v1/servers/a/build-activity"},
 	{http.MethodPost, "/api/v1/servers/a/companies/0/reset"},
 	{http.MethodPost, "/api/v1/servers/a/companies/0/evict"},
 	{http.MethodGet, "/api/v1/servers/a/chat"},
@@ -59,6 +61,7 @@ func TestCommunityMethodNotAllowed(t *testing.T) {
 		"/api/v1/servers/a/players/2/move":    "POST",
 		"/api/v1/servers/a/bans":              "GET, HEAD, POST, DELETE",
 		"/api/v1/servers/a/economy":           "GET, HEAD",
+		"/api/v1/servers/a/build-activity":    "GET, HEAD",
 		"/api/v1/servers/a/companies/0/reset": "POST",
 		"/api/v1/servers/a/companies/0/evict": "POST",
 		"/api/v1/servers/a/chat":              "GET, HEAD, POST",
@@ -167,17 +170,26 @@ func TestCompanyAndChatRoutes(t *testing.T) {
 	call := routeCaller(t, env, env.login(t))
 	const base = "/api/v1/servers/a"
 
-	if got := call(http.MethodGet, base+"/economy", "", 200, "economy a"); got != `{"companies":[],"history":[]}` {
+	if got := call(http.MethodGet, base+"/economy", "", 200, "economy a 0"); got != `{"companies":[],"gameId":0,"currentGameId":0,"games":[],"history":[]}` {
 		t.Errorf("economy = %s", got)
 	}
 	env.servers.economy = server.EconomyResponse{
 		Companies: []server.Company{{ID: 1, Name: "Acme"}},
-		History:   []server.EconomySnapshot{{GameDate: "1950-01-01", Companies: []server.CompanyEconomyPoint{}}},
+		History:   []stats.Snapshot{{GameDate: "1950-01-01", Companies: []stats.EconomyPoint{}}},
 	}
-	got := decode[server.EconomyResponse](t, call(http.MethodGet, base+"/economy", "", 200, "economy a"))
+	got := decode[server.EconomyResponse](t, call(http.MethodGet, base+"/economy", "", 200, "economy a 0"))
 	if len(got.Companies) != 1 || got.Companies[0].Name != "Acme" || len(got.History) != 1 {
 		t.Errorf("economy = %+v", got)
 	}
+
+	call(http.MethodGet, base+"/economy?game=12", "", 200, "economy a 12")
+	for _, game := range []string{"x", "0", "-1", "1.5"} {
+		call(http.MethodGet, base+"/economy?game="+game, "", 400)
+	}
+	if got := call(http.MethodGet, base+"/build-activity", "", 200, `build-activity a ""`); !strings.Contains(got, `"players":[],"buckets":[]`) {
+		t.Errorf("build activity = %s", got)
+	}
+	call(http.MethodGet, base+"/build-activity?range=7d", "", 200, `build-activity a "7d"`)
 
 	call(http.MethodPost, base+"/companies/0/reset", "", 204, "reset a 0")
 	call(http.MethodPost, base+"/companies/255/reset", "", 204, "reset a 255")
@@ -441,9 +453,12 @@ func TestCommunityWithServerManager(t *testing.T) {
 	call(http.MethodPost, base+"/companies/0/evict", "", 409)
 	call(http.MethodPost, base+"/companies/0/reset", `{"force":true}`, 409)
 	call(http.MethodPost, base+"/chat", `{"message":"hi"}`, 409)
-	if body := call(http.MethodGet, base+"/economy", "", 200); strings.TrimSpace(body) != `{"companies":[],"history":[]}` {
+	if body := call(http.MethodGet, base+"/economy", "", 200); strings.TrimSpace(body) != `{"companies":[],"gameId":0,"currentGameId":0,"games":[],"history":[]}` {
 		t.Errorf("economy = %s", body)
 	}
+	notFound(http.MethodGet, base+"/economy?game=7", "", "game not found")
+	call(http.MethodGet, base+"/build-activity?range=1h", "", 200)
+	call(http.MethodGet, base+"/build-activity?range=2y", "", 400)
 	body := call(http.MethodPost, base+"/bans", `{"ip":"192.0.2.0/24","reason":"spam"}`, 201)
 	if got := decode[BanListResponse](t, body); !slices.Equal(got.Bans, []string{"192.0.2.0/24"}) {
 		t.Errorf("bans = %s", body)

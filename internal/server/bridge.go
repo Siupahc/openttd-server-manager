@@ -12,6 +12,7 @@ import (
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/stats"
 )
 
 const (
@@ -97,7 +98,7 @@ func (m *Manager) session(i *instance, x *execution, client AdminClient) bool {
 	defer closeClient()
 	defer context.AfterFunc(x.ctx, closeClient)()
 
-	if err := subscribe(x.ctx, client); err != nil {
+	if err := m.subscribe(x.ctx, i, client); err != nil {
 		m.logger.Warn("set up admin session", "serverId", i.id, "error", err)
 		return false
 	}
@@ -166,7 +167,7 @@ func (m *Manager) session(i *instance, x *execution, client AdminClient) bool {
 
 // subscribe asks for the updates we follow. The ping makes sure the server has
 // processed the subscriptions.
-func subscribe(ctx context.Context, client AdminClient) error {
+func (m *Manager) subscribe(ctx context.Context, i *instance, client AdminClient) error {
 	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
 	for _, s := range []struct {
@@ -184,6 +185,10 @@ func subscribe(ctx context.Context, client AdminClient) error {
 		if err := client.Subscribe(ctx, s.typ, s.freq); err != nil {
 			return err
 		}
+	}
+	// Only the statistics need the commands, so that a server without them works.
+	if err := client.Subscribe(ctx, admin.UpdateCmdLogging, admin.FrequencyAutomatic); err != nil {
+		m.logger.Warn("follow the commands of players", "serverId", i.id, "error", err)
 	}
 	return client.Ping(ctx, 1)
 }
@@ -235,14 +240,13 @@ func (i *instance) applyWelcomeLocked(w admin.WelcomeInfo) {
 	// the console right after its welcome.
 	i.live.paused = false
 	i.live.players = map[uint32]Player{}
-	// The companies are polled again. Their history survives a reconnect, but
-	// not another game.
-	game := gameIdentity{w.Seed, w.StartDate, width, height, i.live.landscape}
-	if game != i.live.game {
-		i.live.game = game
-		i.live.economy = nil
+	// The date and the companies are polled again. The welcome only knows the
+	// date the map was made for, so the recording waits for the real one.
+	i.live.game = stats.Game{
+		Seed: w.Seed, StartDay: w.StartDate, MapWidth: width, MapHeight: height, Landscape: i.live.landscape,
 	}
-	i.live.companies, i.live.founded = nil, nil
+	i.live.dated = false
+	i.clearCompaniesLocked()
 }
 
 // onNewMap handles the welcome of a new or loaded game.
@@ -253,7 +257,6 @@ func (m *Manager) onNewMap(i *instance, x *execution, w admin.WelcomeInfo) {
 		return
 	}
 	i.applyWelcomeLocked(w)
-	i.clearCompaniesLocked()
 	m.publishStateLocked(i)
 	m.publishPlayersLocked(i)
 	m.publishCompaniesLocked(i)
@@ -293,6 +296,11 @@ func (m *Manager) applyAdminEvent(i *instance, x *execution, event admin.Event) 
 	}
 	switch e := event.(type) {
 	case admin.DateEvent:
+		i.live.day = e.Date
+		if !i.live.dated && i.live.game != (stats.Game{}) {
+			i.live.dated = true
+			m.stats.OpenGame(i.id, i.live.game, e.Date)
+		}
 		if date := e.String(); date != i.live.gameDate {
 			i.live.gameDate = date
 			m.publish(i, events.TypeServerDateChanged, DateData{GameDate: date})
@@ -333,11 +341,15 @@ func (m *Manager) applyAdminEvent(i *instance, x *execution, event admin.Event) 
 	case admin.NewGameEvent:
 		clear(i.live.players)
 		i.clearCompaniesLocked()
+		// Nothing belongs to a known game until the welcome of the next one.
+		i.live.game, i.live.dated = stats.Game{}, false
 		m.publishPlayersLocked(i)
 		m.publishCompaniesLocked(i)
 	case admin.CompanyNewEvent, admin.CompanyInfoEvent, admin.CompanyUpdateEvent,
 		admin.CompanyRemoveEvent, admin.CompanyEconomyEvent, admin.CompanyStatsEvent:
 		return m.onCompanyEventLocked(i, e)
+	case admin.CommandEvent:
+		m.recordCommandLocked(i, e)
 	case admin.ChatEvent:
 		m.onChatLocked(i, e)
 	}

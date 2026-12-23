@@ -22,6 +22,7 @@ import (
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
 	"openttd-server-manager/internal/server"
+	"openttd-server-manager/internal/stats"
 )
 
 // fakeServers is a ServerService that records its calls.
@@ -266,9 +267,14 @@ func (f *fakeServers) EvictCompanyPlayers(ctx context.Context, id string, compan
 	return f.evicted, err
 }
 
-func (f *fakeServers) GetEconomy(id string) (server.EconomyResponse, error) {
-	err := f.record("economy %s", id)
+func (f *fakeServers) GetEconomy(_ context.Context, id string, gameID int64) (server.EconomyResponse, error) {
+	err := f.record("economy %s %d", id, gameID)
 	return f.economy, err
+}
+
+func (f *fakeServers) GetBuildActivity(_ context.Context, id string, period stats.Range) (stats.Activity, error) {
+	err := f.record("build-activity %s %q", id, period)
+	return stats.Activity{}, err
 }
 
 func (f *fakeServers) ChatHistory(id string) ([]server.ChatMessage, error) {

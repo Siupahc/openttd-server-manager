@@ -2,13 +2,22 @@
   import Building2 from '@lucide/svelte/icons/building-2';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { onMount, untrack } from 'svelte';
-  import { resetCompany, sendChat, type Company, type Player, type ServerView } from '../lib/api';
+  import {
+    resetCompany,
+    sendChat,
+    type Company,
+    type Player,
+    type RecordedGame,
+    type ServerView,
+  } from '../lib/api';
+  import { formatGameDate } from '../lib/chart';
   import { companyName, companyNumber } from '../lib/companies';
   import { EconomySession } from '../lib/economy.svelte';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { gameBlocker } from '../lib/server-meta';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
+  import BuildActivityCard from './BuildActivityCard.svelte';
   import Card from './Card.svelte';
   import CompanyCard from './CompanyCard.svelte';
   import CompanyMessageModal from './CompanyMessageModal.svelte';
@@ -16,7 +25,7 @@
   import EconomyChart from './EconomyChart.svelte';
 
   /** The parent recreates this component when the server id changes. */
-  let { server }: { server: ServerView } = $props();
+  let { server, active }: { server: ServerView; active: boolean } = $props();
 
   const session = untrack(() => new EconomySession(server.id));
 
@@ -46,6 +55,13 @@
   );
 
   onMount(() => session.start());
+
+  function gameLabel(game: RecordedGame): string {
+    const first = formatGameDate(game.firstDate, false);
+    const last = formatGameDate(game.lastDate, false);
+    const dates = first === last ? first : `${first} – ${last}`;
+    return `${dates}, ${game.landscape} ${game.mapWidth}×${game.mapHeight}`;
+  }
 
   function resetBlocker(company: Company): string | null {
     if (blocker) return blocker;
@@ -102,7 +118,25 @@
     </Alert>
   {/if}
 
-  <Card title="Economy trends" description="Recorded in game time since the current game began">
+  <Card title="Economy trends" description="Recorded monthly in game, and kept when the server restarts">
+    {#snippet actions()}
+      {#if session.previousGames.length > 0}
+        <select
+          class="input !w-auto max-w-full !py-1 text-xs"
+          aria-label="Recorded game"
+          value={session.selected === null ? '' : String(session.selected)}
+          onchange={(event) => {
+            const { value } = event.currentTarget;
+            void session.select(value === '' ? null : Number(value));
+          }}
+        >
+          <option value="">Current game</option>
+          {#each session.previousGames as game (game.id)}
+            <option value={String(game.id)}>{gameLabel(game)}</option>
+          {/each}
+        </select>
+      {/if}
+    {/snippet}
     {#if session.history === null}
       <p class="flex items-center justify-center gap-2 py-12 text-sm text-subtle" role="status">
         {#if session.loading}
@@ -113,9 +147,11 @@
         {/if}
       </p>
     {:else}
-      <EconomyChart history={session.history} />
+      <EconomyChart history={session.history} calendarYearMinutes={server.config.calendarYearMinutes} />
     {/if}
   </Card>
+
+  <BuildActivityCard serverId={server.id} {active} />
 
   <section class="space-y-3" aria-label="Companies">
     <h3 class="text-sm title font-semibold text-fg-strong">

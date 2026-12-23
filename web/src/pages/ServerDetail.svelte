@@ -253,7 +253,7 @@
 
       <div id="server-panel-companies" role="tabpanel" aria-labelledby="server-tab-companies" hidden={tab !== 'companies'}>
         {#if tab === 'companies' || opened.has('companies')}
-          <CompaniesPanel {server} />
+          <CompaniesPanel {server} active={tab === 'companies'} />
         {/if}
       </div>
 

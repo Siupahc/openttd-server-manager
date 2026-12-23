@@ -10,6 +10,17 @@ export function formatGameDate(gameDate: string, withDay = true): string {
   return withDay ? `${day} ${name} ${year}` : `${name} ${year}`;
 }
 
+/**
+ * The day number of a `YYYY-MM-DD` game date. Not a `Date`: OpenTTD's years go
+ * far beyond what it can hold. Counts from March, so that leap days come last.
+ */
+export function gameDay(gameDate: string): number {
+  const [year = 0, month = 1, day = 1] = gameDate.split('-').map(Number);
+  const y = month > 2 ? year : year - 1;
+  const leapDays = Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400);
+  return y * 365 + leapDays + Math.floor((153 * ((month + 9) % 12) + 2) / 5) + day - 1;
+}
+
 /** Rounds a step up to 1, 2, 2.5 or 5 times a power of ten, as a whole number. */
 function niceStep(rough: number): number {
   const magnitude = 10 ** Math.floor(Math.log10(rough));

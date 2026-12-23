@@ -560,7 +560,7 @@ func TestLifecycleWithAdminBridge(t *testing.T) {
 		t.Errorf("polls = %v", polls)
 	}
 	if !slices.Equal(subs, []admin.UpdateType{admin.UpdateConsole, admin.UpdateClientInfo, admin.UpdateDate,
-		admin.UpdateCompanyInfo, admin.UpdateCompanyEconomy, admin.UpdateCompanyStats, admin.UpdateChat}) {
+		admin.UpdateCompanyInfo, admin.UpdateCompanyEconomy, admin.UpdateCompanyStats, admin.UpdateChat, admin.UpdateCmdLogging}) {
 		t.Errorf("subscriptions = %v", subs)
 	}
 	if err := h.m.Start(ctx, v.ID); !errors.Is(err, ErrConflict) {

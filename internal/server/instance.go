@@ -13,6 +13,7 @@ import (
 	"openttd-server-manager/internal/openttd/versions"
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
+	"openttd-server-manager/internal/stats"
 )
 
 // instance is the in-memory side of one managed server.
@@ -81,26 +82,18 @@ type liveState struct {
 	adminConnected bool
 	paused         bool // the game clock is stopped, whatever the reason
 	gameDate       string
+	day            uint32 // the same as gameDate, valid once dated is set
+	dated          bool   // the game has told its date since its welcome
 	version        string
 	mapWidth       uint32
 	mapHeight      uint32
 	landscape      string
 	players        map[uint32]Player
-	game           gameIdentity
+	game           stats.Game        // zero while no game is known
 	companies      map[uint8]Company // without the derived fields
 	founded        map[uint8]bool    // new companies whose info is still to come
-	economy        []EconomySnapshot // oldest first
 	metrics        process.Metrics
 	pending        map[string]bool // see RuntimeState.PendingRestart
-}
-
-// gameIdentity tells the games a process may be running apart, as far as the
-// welcome of the admin port does.
-type gameIdentity struct {
-	seed          uint32
-	startDate     uint32
-	width, height uint32
-	landscape     string
 }
 
 // execution is one run of the OpenTTD process of a server.

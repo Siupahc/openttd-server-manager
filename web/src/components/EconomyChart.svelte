@@ -1,36 +1,78 @@
+<script lang="ts" module>
+  /** How long a year of the economy takes in a wallclock game. */
+  const ECONOMY_YEAR_MINUTES = 12;
+  const ECONOMY_MONTH_MS = 60_000;
+</script>
+
 <script lang="ts">
   import ChartLine from '@lucide/svelte/icons/chart-line';
   import { SvelteSet } from 'svelte/reactivity';
-  import type { CompanyEconomyPoint, EconomySnapshot } from '../lib/api';
-  import { formatGameDate, niceTicks, spread } from '../lib/chart';
-  import { companyName, companyNumber } from '../lib/companies';
-  import { gameDay } from '../lib/economy.svelte';
-  import { formatCurrency, formatCurrencyCompact, formatNumber } from '../lib/format';
+  import type { CompanyEconomyPoint, EconomySnapshot, VehicleCounts } from '../lib/api';
+  import { formatGameDate, gameDay, niceTicks, spread } from '../lib/chart';
+  import { VEHICLE_KINDS, companyName, companyNumber, totalCount } from '../lib/companies';
+  import { formatCurrency, formatCurrencyCompact, formatDateTime, formatNumber, formatTime } from '../lib/format';
   import { companyColour } from '../lib/openttd-colors';
   import CompanySwatch from './CompanySwatch.svelte';
   import PillGroup from './PillGroup.svelte';
 
-  /** Oldest first. */
-  let { history }: { history: readonly EconomySnapshot[] } = $props();
+  interface Props {
+    /** Oldest first. */
+    history: readonly EconomySnapshot[];
+    /** Of a wallclock game, see `ConfigSummary`. */
+    calendarYearMinutes?: number;
+  }
 
-  type Metric = 'value' | 'money' | 'income' | 'performance' | 'vehicles';
+  let { history: recorded, calendarYearMinutes = ECONOMY_YEAR_MINUTES }: Props = $props();
+
+  type Metric =
+    | 'value'
+    | 'money'
+    | 'result'
+    | 'income'
+    | 'cargo'
+    | 'performance'
+    | 'vehicles'
+    | 'stations';
+  type Kind = 'all' | keyof VehicleCounts;
+  type Period = 'all' | '10' | '2';
 
   interface MetricView {
     value: Metric;
     label: string;
     currency: boolean;
+    /** What the label does not tell. */
+    hint?: string;
   }
 
   const METRICS: readonly MetricView[] = [
     { value: 'value', label: 'Company Value', currency: true },
     { value: 'money', label: 'Cash', currency: true },
-    { value: 'income', label: 'Annual Income', currency: true },
-    { value: 'performance', label: 'Performance', currency: false },
+    {
+      value: 'result',
+      label: 'Monthly Result',
+      currency: true,
+      hint: 'How much cash, less the loan, grew or shrank per month, whatever the money was made or spent with',
+    },
+    { value: 'income', label: 'Annual Income', currency: true, hint: 'So far in the current year' },
+    { value: 'cargo', label: 'Cargo', currency: false, hint: 'Units delivered in the last finished quarter' },
+    { value: 'performance', label: 'Performance', currency: false, hint: 'Rating of the last finished quarter, up to 1,000' },
     { value: 'vehicles', label: 'Vehicles', currency: false },
+    { value: 'stations', label: 'Stations', currency: false },
   ];
+  const PERIODS: readonly { value: Period; label: string }[] = [
+    { value: 'all', label: 'Whole game' },
+    { value: '10', label: 'Last 10 years' },
+    { value: '2', label: 'Last 2 years' },
+  ];
+  const YEAR = 365.25;
+  const MONTH = YEAR / 12;
+  /** Months a result is measured over at least: reports may be only a few days apart. */
+  const MIN_MONTHS = 0.65;
 
   interface Series {
+    /** The `lifeId`, as company IDs are given again. */
     id: number;
+    companyId: number;
     name: string;
     colour: number;
     /** One per snapshot; `null` while the company did not exist. */
@@ -42,6 +84,9 @@
   const X_TICK_SPACING = 110;
 
   let metric = $state<Metric>('value');
+  let kind = $state<Kind>('all');
+  let period = $state<Period>('all');
+  let tableOpen = $state(false);
   let width = $state(0);
   let hoverIndex = $state<number | null>(null);
   let highlighted = $state<number | null>(null);
@@ -49,22 +94,88 @@
 
   const view = $derived(METRICS.find((candidate) => candidate.value === metric) ?? METRICS[0]);
 
+  const counted = $derived(metric === 'vehicles' || metric === 'stations' ? metric : null);
+  const kinds = $derived<{ value: Kind; label: string }[]>([
+    { value: 'all', label: 'All' },
+    ...VEHICLE_KINDS.map(({ key, label, station }) => ({
+      value: key,
+      label: metric === 'stations' ? station : label,
+    })),
+  ]);
+
+  const recordedDays = $derived(recorded.map((snapshot) => gameDay(snapshot.gameDate)));
+  const lastDay = $derived(recordedDays.at(-1) ?? 0);
+  /** With a calendar too slow to tell the snapshots apart, the wall clock does. */
+  const standing = $derived(recordedDays.some((day, index) => day === recordedDays[index - 1]));
+  /** Offered once they make a difference. */
+  const periods = $derived(
+    PERIODS.filter(
+      ({ value }) => value === 'all' || lastDay - (recordedDays[0] ?? 0) > Number(value) * YEAR,
+    ),
+  );
+  /** Index of the first snapshot shown. */
+  const start = $derived.by((): number => {
+    if (period === 'all' || !periods.some(({ value }) => value === period)) return 0;
+    const from = lastDay - Number(period) * YEAR;
+    const at = recordedDays.findIndex((day) => day >= from);
+    return Math.max(0, Math.min(at, recorded.length - 2));
+  });
+  const history = $derived(recorded.slice(start));
+
+  /** Months of the economy, which go by the wall clock if the calendar does not. */
+  function monthsBetween(earlier: number, later: number): number {
+    if (standing) {
+      const span = Date.parse(recorded[later].recordedAt) - Date.parse(recorded[earlier].recordedAt);
+      return span / ECONOMY_MONTH_MS;
+    }
+    const months = (recordedDays[later] - recordedDays[earlier]) / MONTH;
+    return (months * calendarYearMinutes) / ECONOMY_YEAR_MINUTES;
+  }
+
+  /** What a company made per month up to a snapshot, `null` for its first ones. */
+  function monthlyResult(points: readonly (CompanyEconomyPoint | null)[], index: number): number | null {
+    const point = points[index];
+    if (!point) return null;
+    for (let earlier = index - 1; earlier >= 0; earlier -= 1) {
+      const before = points[earlier];
+      if (!before) return null;
+      const months = monthsBetween(earlier, index);
+      if (months < MIN_MONTHS) continue;
+      return Math.round((point.money - point.loan - (before.money - before.loan)) / months);
+    }
+    return null;
+  }
+
+  function read(points: readonly (CompanyEconomyPoint | null)[], index: number): number | null {
+    const point = points[index];
+    if (!point) return null;
+    if (metric === 'result') return monthlyResult(points, index);
+    if (metric !== 'vehicles' && metric !== 'stations') return point[metric];
+    return kind === 'all' ? totalCount(point[metric]) : point[metric][kind];
+  }
+
   const series = $derived.by((): Series[] => {
-    const byId: Record<number, Series> = {};
-    history.forEach((snapshot, index) => {
+    const byLife: Record<number, (CompanyEconomyPoint | null)[]> = {};
+    recorded.forEach((snapshot, index) => {
       for (const point of snapshot.companies) {
-        const entry = (byId[point.companyId] ??= {
-          id: point.companyId,
-          name: '',
-          colour: point.colour,
-          values: history.map(() => null),
-        });
-        entry.name = companyName(point, point.companyId);
-        entry.colour = point.colour;
-        entry.values[index] = point[metric satisfies keyof CompanyEconomyPoint];
+        (byLife[point.lifeId] ??= recorded.map(() => null))[index] = point;
       }
     });
-    return Object.values(byId).sort((a, b) => a.id - b.id);
+    return Object.values(byLife)
+      .flatMap((points): Series[] => {
+        const latest = points.findLast((point, index) => point !== null && index >= start);
+        if (!latest) return [];
+        return [
+          {
+            id: latest.lifeId,
+            companyId: latest.companyId,
+            name: companyName(latest, latest.companyId),
+            colour: latest.colour,
+            values: history.map((_, index) => read(points, start + index)),
+          },
+        ];
+      })
+      .sort((a, b) => a.companyId - b.companyId || a.id - b.id);
   });
 
   const shown = $derived(series.filter((entry) => !hidden.has(entry.id)));
@@ -76,10 +187,12 @@
   const innerHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
 
   const xs = $derived.by((): number[] => {
-    const days = history.map((snapshot) => gameDay(snapshot.gameDate));
-    const first = days[0] ?? 0;
-    const span = (days.at(-1) ?? 0) - first || 1;
-    return days.map((day) => MARGIN.left + ((day - first) / span) * innerWidth);
+    const times = standing
+      ? history.map((snapshot) => Date.parse(snapshot.recordedAt))
+      : recordedDays.slice(start);
+    const first = times[0] ?? 0;
+    const span = (times.at(-1) ?? 0) - first || 1;
+    return times.map((time) => MARGIN.left + ((time - first) / span) * innerWidth);
   });
 
   function y(value: number): number {
@@ -106,6 +219,19 @@
   const withDay = $derived(
     new Set(history.map((snapshot) => snapshot.gameDate.slice(0, -3))).size < history.length,
   );
+
+  function dateOf(snapshot: EconomySnapshot): string {
+    return standing ? formatDateTime(snapshot.recordedAt) : formatGameDate(snapshot.gameDate);
+  }
+
+  function dateTick(snapshot: EconomySnapshot): string {
+    return standing ? formatTime(snapshot.recordedAt) : formatGameDate(snapshot.gameDate, withDay);
+  }
+
+  /** Tells companies that are gone from those that took their number. */
+  function gone(entry: Series): boolean {
+    return !recorded.at(-1)?.companies.some((point) => point.lifeId === entry.id);
+  }
 
   function path(values: readonly (number | null)[]): string {
     let drawing = false;
@@ -134,7 +260,9 @@
   const endLabels = $derived.by(() => {
     const ending = shown.flatMap((entry) => {
       const value = entry.values.at(-1);
-      return value === null || value === undefined ? [] : [{ id: entry.id, y: y(value) }];
+      return value === null || value === undefined
+        ? []
+        : [{ id: entry.id, companyId: entry.companyId, y: y(value) }];
     });
     const placed = spread(
       ending.map((label) => label.y),
@@ -142,7 +270,7 @@
       MARGIN.top,
       MARGIN.top + innerHeight,
     );
-    return ending.map((label, index) => ({ id: label.id, y: placed[index] }));
+    return ending.map((label, index) => ({ ...label, y: placed[index] }));
   });
 
   const hover = $derived.by(() => {
@@ -156,7 +284,7 @@
         return value === null ? [] : [{ ...entry, value }];
       })
       .sort((a, b) => b.value - a.value);
-    return { index, x: xs[index], date: snapshot.gameDate, rows };
+    return { index, x: xs[index], date: dateOf(snapshot), rows };
   });
 
   function format(value: number): string {
@@ -201,12 +329,12 @@
   }
 </script>
 
-{#if history.length < 2}
+{#if recorded.length < 2}
   <div class="px-4 py-12 text-center text-sm text-subtle">
     <ChartLine class="mx-auto mb-2 size-7 text-faint" />
     <p class="font-medium text-fg-soft">Not enough data for a trend yet</p>
     <p class="mx-auto mt-1 max-w-md">
-      Snapshots arrive monthly in game while companies exist. The chart appears with the second one{history.length ===
+      Snapshots arrive monthly in game while companies exist. The chart appears with the second one{recorded.length ===
       1
         ? ' (one recorded so far)'
         : ''}.
@@ -214,13 +342,33 @@
   </div>
 {:else}
   <div class="space-y-3 p-4 sm:px-5">
-    <PillGroup
-      label="Metric"
-      variant="segmented"
-      options={METRICS}
-      value={metric}
-      onselect={(next) => (metric = next)}
-    />
+    <div class="flex flex-wrap items-center gap-2">
+      <PillGroup
+        label="Metric"
+        variant="segmented"
+        options={METRICS}
+        value={metric}
+        onselect={(next) => (metric = next)}
+      />
+      {#if periods.length > 1}
+        <PillGroup
+          label="Period"
+          variant="segmented"
+          options={periods}
+          value={periods.some(({ value }) => value === period) ? period : 'all'}
+          onselect={(next) => {
+            period = next;
+            hoverIndex = null;
+          }}
+        />
+      {/if}
+    </div>
+    {#if counted}
+      <PillGroup label="Kind" options={kinds} value={kind} onselect={(next) => (kind = next)} />
+    {/if}
+    {#if view.hint}
+      <p class="text-xs text-subtle">{view.hint}.</p>
+    {/if}
 
     <div class="relative min-w-0" bind:clientWidth={width}>
       {#if width > 0}
@@ -261,7 +409,7 @@
               text-anchor={position === 0 ? 'start' : position === xTicks.length - 1 ? 'end' : 'middle'}
               class="fill-subtle text-[11px]"
             >
-              {formatGameDate(history[index].gameDate, withDay)}
+              {dateTick(history[index])}
             </text>
           {/each}
 
@@ -301,7 +449,7 @@
               opacity={opacity(label.id)}
               class="fill-fg-soft font-mono text-[10px]"
             >
-              {companyNumber(label.id)}
+              {companyNumber(label.companyId)}
             </text>
           {/each}
 
@@ -327,13 +475,13 @@
           style:right={hover.x > width / 2 ? `${width - hover.x + 12}px` : undefined}
           aria-live="polite"
         >
-          <p class="font-semibold text-fg-strong">{formatGameDate(hover.date)}</p>
+          <p class="font-semibold text-fg-strong">{hover.date}</p>
           <p class="mb-1 text-subtle">{view.label}</p>
           <ul class="space-y-0.5">
             {#each hover.rows as row (row.id)}
               <li class="flex items-center gap-2">
                 <CompanySwatch colour={row.colour} class="size-2" />
-                <span class="min-w-0 flex-1 truncate text-fg-soft">{companyNumber(row.id)} {row.name}</span>
+                <span class="min-w-0 flex-1 truncate text-fg-soft">{companyNumber(row.companyId)} {row.name}</span>
                 <span class="font-mono text-fg-strong tabular-nums">{format(row.value)}</span>
               </li>
             {:else}
@@ -361,7 +509,8 @@
           onblur={() => (highlighted = null)}
         >
           <CompanySwatch colour={visible ? entry.colour : null} class="size-2" />
-          <span class="max-w-48 truncate">{companyNumber(entry.id)} {entry.name}</span>
+          <span class="max-w-48 truncate">{companyNumber(entry.companyId)} {entry.name}</span>
+          {#if gone(entry)}<span class="text-subtle">(gone)</span>{/if}
         </button>
       {/each}
       {#if shown.length < series.length}
@@ -371,32 +520,34 @@
       {/if}
     </div>
 
-    <details class="text-xs">
+    <details class="text-xs" bind:open={tableOpen}>
       <summary class="w-fit text-muted hover:text-fg-strong">Show as table</summary>
-      <div class="mt-2 max-h-64 overflow-auto rounded-lg border border-line">
-        <table class="w-full text-right whitespace-nowrap">
-          <caption class="sr-only">{view.label} by game date, newest first</caption>
-          <thead class="sticky top-0 bg-surface text-muted">
-            <tr>
-              <th scope="col" class="px-3 py-1.5 text-left font-medium">Game date</th>
-              {#each shown as entry (entry.id)}
-                <th scope="col" class="px-3 py-1.5 font-medium">{companyNumber(entry.id)} {entry.name}</th>
-              {/each}
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-line/70 font-mono tabular-nums">
-            {#each history.map((snapshot, index) => ({ snapshot, index })).reverse() as row (row.index)}
+      {#if tableOpen}
+        <div class="mt-2 max-h-64 overflow-auto rounded-lg border border-line">
+          <table class="w-full text-right whitespace-nowrap">
+            <caption class="sr-only">{view.label} by game date, newest first</caption>
+            <thead class="sticky top-0 bg-surface text-muted">
               <tr>
-                <th scope="row" class="px-3 py-1 text-left font-normal text-muted">{row.snapshot.gameDate}</th>
+                <th scope="col" class="px-3 py-1.5 text-left font-medium">Game date</th>
                 {#each shown as entry (entry.id)}
-                  {@const value = entry.values[row.index]}
-                  <td class="px-3 py-1 text-fg">{value === null ? '—' : format(value)}</td>
+                  <th scope="col" class="px-3 py-1.5 font-medium">{companyNumber(entry.companyId)} {entry.name}</th>
                 {/each}
               </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody class="divide-y divide-line/70 font-mono tabular-nums">
+              {#each history.map((snapshot, index) => ({ snapshot, index })).reverse() as row (row.index)}
+                <tr>
+                  <th scope="row" class="px-3 py-1 text-left font-normal text-muted">{standing ? dateOf(row.snapshot) : row.snapshot.gameDate}</th>
+                  {#each shown as entry (entry.id)}
+                    {@const value = entry.values[row.index]}
+                    <td class="px-3 py-1 text-fg">{value === null ? '—' : format(value)}</td>
+                  {/each}
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
     </details>
   </div>
 {/if}

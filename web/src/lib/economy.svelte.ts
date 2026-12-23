@@ -1,53 +1,47 @@
 /**
- * Economic history of one server's game: fetched once, then extended by
- * `server.companies_updated`. The companies themselves live in the servers
- * store. Nothing is ever polled.
+ * Recorded economic history of one server: that of the current game, or of a
+ * previous one. Fetched once, then extended by `server.economy_recorded`. The
+ * companies themselves live in the servers store. Nothing is ever polled.
  */
 import { untrack } from 'svelte';
-import { getEconomy, type EconomySnapshot } from './api';
+import { ApiError, getEconomy, type EconomySnapshot, type RecordedGame } from './api';
 import { isEconomySnapshot } from './companies';
 import { errorMessage, isUnauthorized } from './errors';
 import { ws } from './ws.svelte';
-
-export const HISTORY_LIMIT = 60;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * A number growing with a `YYYY-MM-DD` game date. Not a `Date`: OpenTTD's years
- * go far beyond what it can hold.
- */
-export function gameDay(gameDate: string): number {
-  const [year = 0, month = 1, day = 1] = gameDate.split('-').map(Number);
-  return year * 372 + (month - 1) * 31 + (day - 1);
-}
-
-/**
- * Replaces the snapshot of the same game date, or appends it. An unknown earlier
- * date means another game is being played, whose history starts over.
- */
-function upsert(
+/** Replaces the snapshots that are known already and appends the others. */
+function merge(
   history: readonly EconomySnapshot[],
-  snapshot: EconomySnapshot,
+  snapshots: readonly EconomySnapshot[],
 ): readonly EconomySnapshot[] {
-  const at = history.findIndex((candidate) => candidate.gameDate === snapshot.gameDate);
-  if (at >= 0) return history.with(at, snapshot);
-  const last = history.at(-1);
-  if (last && gameDay(snapshot.gameDate) < gameDay(last.gameDate)) return [snapshot];
-  return [...history, snapshot].slice(-HISTORY_LIMIT);
+  const merged = history.slice();
+  for (const snapshot of snapshots) {
+    const at = merged.findLastIndex((candidate) => candidate.id === snapshot.id);
+    if (at >= 0) merged[at] = snapshot;
+    else merged.push(snapshot);
+  }
+  return merged;
 }
 
 export class EconomySession {
   readonly serverId: string;
 
   #history = $state.raw<readonly EconomySnapshot[] | null>(null);
+  #games = $state.raw<readonly RecordedGame[]>([]);
+  /** The game being played, or played last; 0 while nothing was recorded of it. */
+  #currentId = $state(0);
+  #selected = $state<number | null>(null);
   #loading = $state(false);
   #error = $state<string | null>(null);
+  /** The game `#history` is about. */
+  #shownId = 0;
   #generation = 0;
-  /** Pushed while a load is in flight; `null` stands for an emptied history. */
-  #arrivals: (EconomySnapshot | null)[] = [];
+  /** What was recorded while a load is in flight. */
+  #arrivals: unknown[] = [];
 
   constructor(serverId: string) {
     this.serverId = serverId;
@@ -56,6 +50,16 @@ export class EconomySession {
   /** Oldest first, `null` until the first answer. */
   get history(): readonly EconomySnapshot[] | null {
     return this.#history;
+  }
+
+  /** Last played first, without the current one. */
+  get previousGames(): readonly RecordedGame[] {
+    return this.#games.filter((game) => game.id !== this.#currentId);
+  }
+
+  /** The previous game being shown, `null` for the current one. */
+  get selected(): number | null {
+    return this.#selected;
   }
 
   get loading(): boolean {
@@ -70,16 +74,8 @@ export class EconomySession {
   start(): () => void {
     return untrack(() => {
       const cleanups = [
-        ws.on('server.companies_updated', ({ serverId, data }) => {
-          if (serverId !== this.serverId || !isRecord(data)) return;
-          // The manager sends the latest snapshot whenever it has one.
-          if (data.latestSnapshot === undefined || data.latestSnapshot === null) this.#push(null);
-          else if (isEconomySnapshot(data.latestSnapshot)) this.#push(data.latestSnapshot);
-        }),
-        // The history ends with the process.
-        ws.on('server.state_changed', ({ serverId, data }) => {
-          if (serverId !== this.serverId || !isRecord(data)) return;
-          if (data.state === 'stopped' || data.state === 'crashed') this.#push(null);
+        ws.on('server.economy_recorded', ({ serverId, data }) => {
+          if (serverId === this.serverId) untrack(() => this.#apply(data));
         }),
         ws.on('snapshot', () => void this.load()),
       ];
@@ -91,39 +87,61 @@ export class EconomySession {
     });
   }
 
+  /** Shows a previous game, or the current one again with `null`. */
+  select(gameId: number | null): Promise<void> {
+    return untrack(() => {
+      this.#selected = gameId;
+      this.#history = null;
+      return this.load();
+    });
+  }
+
   async load(): Promise<void> {
     const generation = ++this.#generation;
+    const selected = this.#selected;
     this.#arrivals = [];
     this.#loading = true;
+    let retry = false;
     try {
-      const response = await getEconomy(this.serverId);
+      const response = await getEconomy(this.serverId, selected ?? undefined);
       if (generation !== this.#generation) return;
-      let history: readonly EconomySnapshot[] = (response.history ?? []).filter(isEconomySnapshot);
-      for (const pushed of this.#arrivals) {
-        const last = history.at(-1);
-        if (pushed === null) history = [];
-        // What is older than the answer is already part of it.
-        else if (!last || gameDay(pushed.gameDate) >= gameDay(last.gameDate)) {
-          history = upsert(history, pushed);
-        }
-      }
-      this.#history = history;
+      this.#games = response.games;
+      this.#currentId = response.currentGameId;
+      this.#shownId = response.gameId;
+      this.#history = response.history.filter(isEconomySnapshot);
       this.#error = null;
     } catch (error) {
       if (generation !== this.#generation || isUnauthorized(error)) return;
-      this.#error = errorMessage(error);
+      // Only so many games are kept, the oldest go.
+      if (selected !== null && error instanceof ApiError && error.status === 404) {
+        this.#selected = null;
+        retry = true;
+      } else {
+        this.#error = errorMessage(error);
+      }
     } finally {
       if (generation === this.#generation) this.#loading = false;
     }
+    if (generation !== this.#generation) return;
+    const arrivals = this.#arrivals;
+    this.#arrivals = [];
+    if (retry) await this.load();
+    // Without a history these load it, as they do whenever they are not enough.
+    else if (this.#error === null) for (const data of arrivals) this.#apply(data);
   }
 
-  #push(snapshot: EconomySnapshot | null): void {
-    untrack(() => {
-      if (this.#loading) this.#arrivals.push(snapshot);
-      const history = this.#history;
-      if (history === null) return;
-      if (snapshot !== null) this.#history = upsert(history, snapshot);
-      else if (history.length > 0) this.#history = [];
-    });
+  #apply(data: unknown): void {
+    if (!isRecord(data) || typeof data.gameId !== 'number' || !Array.isArray(data.snapshots)) return;
+    if (this.#loading) {
+      this.#arrivals.push(data);
+      return;
+    }
+    const isNew = data.gameId !== this.#currentId;
+    this.#currentId = data.gameId;
+    if (data.reset === true || isNew || this.#history === null) {
+      void this.load();
+    } else if (data.gameId === this.#shownId) {
+      this.#history = merge(this.#history, data.snapshots.filter(isEconomySnapshot));
+    }
   }
 }

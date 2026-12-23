@@ -1,28 +1,31 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
-	"time"
 
 	"openttd-server-manager/internal/activity"
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/versions"
+	"openttd-server-manager/internal/stats"
 )
 
 const (
 	// maxCompanies is the number of company IDs OpenTTD has, 0 to 14.
 	maxCompanies = 15
-	// economyCapacity is the number of economy snapshots kept per game.
-	economyCapacity = 60
 	// unnamedCompany is what OpenTTD calls a company that has not built
 	// anything yet, as every new one.
 	unnamedCompany = "Unnamed"
+	// defaultCalendarYearMinutes makes the calendar of a wallclock game as fast
+	// as its economy, of which a month takes a minute.
+	defaultCalendarYearMinutes = 12
+	// slowCalendarYearMinutes is where a calendar day begins to take as long as a
+	// month of the economy, so that several may be reported on the same day.
+	slowCalendarYearMinutes = 360
 )
 
 // Company is a company of a running game.
@@ -52,41 +55,21 @@ type Company struct {
 	Protected bool `json:"protected,omitempty"`
 }
 
-// CompanyEconomyPoint is the economy of one company in an EconomySnapshot.
-type CompanyEconomyPoint struct {
-	CompanyID   uint8  `json:"companyId"`
-	Name        string `json:"name"`
-	Colour      uint8  `json:"colour"`
-	Money       int64  `json:"money"`
-	Loan        int64  `json:"loan"`
-	Income      int64  `json:"income"`
-	Value       int64  `json:"value"`
-	Performance uint16 `json:"performance"`
-	Vehicles    int    `json:"vehicles"`
-}
-
-// EconomySnapshot is the economy of the companies at one game date.
-type EconomySnapshot struct {
-	GameDate   string                `json:"gameDate"`
-	RecordedAt time.Time             `json:"recordedAt"`
-	Companies  []CompanyEconomyPoint `json:"companies"` // never nil, sorted by company ID
-}
-
 // CompaniesData is the payload of "server.companies_updated".
 type CompaniesData struct {
-	Companies      []Company        `json:"companies"` // never nil, sorted by ID
-	LatestSnapshot *EconomySnapshot `json:"latestSnapshot,omitempty"`
+	Companies []Company `json:"companies"` // never nil, sorted by ID
 }
 
-// EconomyResponse is the companies of a server and their economic history.
+// EconomyResponse is the companies of a server and the economic history of one
+// of its games.
 type EconomyResponse struct {
-	Companies []Company         `json:"companies"` // never nil, sorted by ID
-	History   []EconomySnapshot `json:"history"`   // oldest first, never nil
-}
-
-func (s EconomySnapshot) clone() EconomySnapshot {
-	s.Companies = slices.Clone(s.Companies)
-	return s
+	Companies []Company `json:"companies"` // that exist now, never nil, sorted by ID
+	// GameID is the game History is about, 0 for one nothing was recorded of yet.
+	GameID int64 `json:"gameId"`
+	// CurrentGameID is the game played now, or played last.
+	CurrentGameID int64            `json:"currentGameId"`
+	Games         []stats.GameInfo `json:"games"`   // all with a history, last played first, never nil
+	History       []stats.Snapshot `json:"history"` // oldest first, never nil
 }
 
 // derived fills in the fields of a stored company that follow from others.
@@ -99,13 +82,14 @@ func (c Company) derived() Company {
 	return c
 }
 
-func (c Company) point() CompanyEconomyPoint {
+// recorded returns what the statistics keep of a company.
+func (c Company) recorded() stats.Company {
 	c = c.derived()
-	return CompanyEconomyPoint{
-		CompanyID: c.ID, Name: c.Name, Colour: c.Colour,
-		Money: c.Money, Loan: c.Loan, Income: c.Income,
-		Value: c.CompanyValue, Performance: c.Performance,
-		Vehicles: c.Vehicles.Total(),
+	return stats.Company{
+		ID: c.ID, Name: c.Name, Colour: c.Colour, InauguratedYear: c.InauguratedYear,
+		Money: c.Money, Loan: c.Loan, Income: c.Income, Value: c.CompanyValue,
+		Performance: c.Performance, Cargo: c.History[0].DeliveredCargo,
+		Vehicles: c.Vehicles, Stations: c.Stations,
 	}
 }
 
@@ -137,17 +121,12 @@ func (i *instance) knownCompanyLocked(id uint8) bool {
 }
 
 func (m *Manager) publishCompaniesLocked(i *instance) {
-	data := CompaniesData{Companies: i.companiesLocked()}
-	if n := len(i.live.economy); n > 0 {
-		latest := i.live.economy[n-1].clone()
-		data.LatestSnapshot = &latest
-	}
-	m.publish(i, events.TypeServerCompaniesUpdated, data)
+	m.publish(i, events.TypeServerCompaniesUpdated, CompaniesData{Companies: i.companiesLocked()})
 }
 
-// clearCompaniesLocked forgets the companies and the history of a game.
+// clearCompaniesLocked forgets the companies of a game.
 func (i *instance) clearCompaniesLocked() {
-	i.live.companies, i.live.founded, i.live.economy = nil, nil, nil
+	i.live.companies, i.live.founded = nil, nil
 }
 
 // updateCompanyLocked applies change to a company, which is added if unknown,
@@ -170,75 +149,44 @@ func (i *instance) updateCompanyLocked(id uint8, change func(*Company)) (Company
 	return c, true
 }
 
-func comparePoint(p CompanyEconomyPoint, id uint8) int { return cmp.Compare(p.CompanyID, id) }
+// standingCalendar reports whether the game date may not have moved between two
+// monthly reports.
+func (c ConfigSummary) standingCalendar() bool {
+	return c.Wallclock && (c.CalendarYearMinutes == 0 || c.CalendarYearMinutes >= slowCalendarYearMinutes)
+}
 
-// newSnapshotAfter is how long a company has to be part of the latest economy
-// snapshot before another report of its economy starts a new one although the
-// game date has not moved. Without a moving calendar (wallclock mode with
-// minutes_per_calendar_year = 0) the date never changes, and every monthly
-// report would else overwrite the only snapshot. It is well above the time
-// between the reports of one burst, and of the polls of a reconnect.
-const newSnapshotAfter = 5 * time.Second
+// recordEconomyLocked adds the economy of a company to the statistics.
+func (m *Manager) recordEconomyLocked(i *instance, c Company) {
+	if i.live.dated {
+		m.stats.RecordEconomy(i.id, i.live.day, i.config.standingCalendar(), c.recorded())
+	}
+}
 
-// snapshotEconomyLocked puts the economy of a company into the snapshot of the
-// current game date, starting one if needed: for a new date, and, with a
-// standing calendar, for a company that is already in the snapshot for some
-// time. The slices of snapshots are replaced rather than modified, as published
-// events share them.
-func (i *instance) snapshotEconomyLocked(c Company) {
-	n := len(i.live.economy)
-	if n == 0 || i.live.economy[n-1].GameDate != i.live.gameDate || i.economyDueLocked(c.ID) {
-		i.live.economy = append(i.live.economy, EconomySnapshot{
-			GameDate:   i.live.gameDate,
-			RecordedAt: time.Now().UTC(),
-			Companies:  []CompanyEconomyPoint{c.point()},
-		})
-		if excess := len(i.live.economy) - economyCapacity; excess > 0 {
-			i.live.economy = slices.Delete(i.live.economy, 0, excess)
-		}
+// refreshEconomyLocked updates what the statistics already have of a company at
+// the current date: OpenTTD sends the vehicle counts after the economy.
+func (m *Manager) refreshEconomyLocked(i *instance, c Company) {
+	if i.live.dated {
+		m.stats.RefreshCompany(i.id, i.live.day, c.recorded())
+	}
+}
+
+func (m *Manager) endCompanyLocked(i *instance, id uint8) {
+	if i.live.dated {
+		m.stats.EndCompany(i.id, i.live.day, id)
+	}
+}
+
+// recordCommandLocked counts what a player does for a company.
+func (m *Manager) recordCommandLocked(i *instance, e admin.CommandEvent) {
+	p, known := i.live.players[e.ClientID]
+	if !known || e.CompanyID >= maxCompanies {
 		return
 	}
-	i.putPointLocked(c)
-}
-
-// economyDueLocked reports whether a company already has a point in the latest
-// snapshot, which is old enough that the date it is filed under cannot be the
-// reason for the new report to share it: the calendar of the game stands still.
-// Only wallclock games can do that. Other games keep one snapshot per date, so
-// that polls of a reconnect do not repeat a date.
-func (i *instance) economyDueLocked(id uint8) bool {
-	n := len(i.live.economy)
-	if n == 0 || !i.config.Wallclock {
-		return false
+	actor := stats.Actor{Player: p.Name, CompanyID: e.CompanyID, Colour: -1}
+	if c, ok := i.live.companies[e.CompanyID]; ok {
+		actor.Company, actor.Colour = c.Name, int(c.Colour)
 	}
-	latest := i.live.economy[n-1]
-	_, found := slices.BinarySearchFunc(latest.Companies, id, comparePoint)
-	return found && time.Since(latest.RecordedAt) >= newSnapshotAfter
-}
-
-// putPointLocked sets the point of a company in the latest snapshot.
-func (i *instance) putPointLocked(c Company) {
-	latest := &i.live.economy[len(i.live.economy)-1]
-	points := slices.Clone(latest.Companies)
-	if at, found := slices.BinarySearchFunc(points, c.ID, comparePoint); found {
-		points[at] = c.point()
-	} else {
-		points = slices.Insert(points, at, c.point())
-	}
-	latest.Companies = points
-}
-
-// refreshSnapshotLocked updates a company that is already part of the snapshot
-// of the current game date: OpenTTD sends the vehicle counts after the economy.
-// It never starts a snapshot.
-func (i *instance) refreshSnapshotLocked(c Company) {
-	n := len(i.live.economy)
-	if n == 0 || i.live.economy[n-1].GameDate != i.live.gameDate {
-		return
-	}
-	if _, found := slices.BinarySearchFunc(i.live.economy[n-1].Companies, c.ID, comparePoint); found {
-		i.putPointLocked(c)
-	}
+	m.stats.RecordCommand(i.id, actor, e.Name)
 }
 
 func companyLabel(id uint8, name string) string {
@@ -281,6 +229,7 @@ func (m *Manager) onCompanyEventLocked(i *instance, event admin.Event) []activit
 			i.live.founded = map[uint8]bool{}
 		}
 		i.live.founded[e.CompanyID] = true
+		m.endCompanyLocked(i, e.CompanyID)
 		if i.knownCompanyLocked(e.CompanyID) { // a leftover of its predecessor
 			delete(i.live.companies, e.CompanyID)
 			m.publishCompaniesLocked(i)
@@ -297,7 +246,7 @@ func (m *Manager) onCompanyEventLocked(i *instance, event admin.Event) []activit
 			notes = append(notes, foundedNote(e.CompanyID, e.Name))
 		}
 		if changed {
-			i.refreshSnapshotLocked(c)
+			m.refreshEconomyLocked(i, c)
 			m.publishCompaniesLocked(i)
 		}
 	case admin.CompanyUpdateEvent:
@@ -307,7 +256,7 @@ func (m *Manager) onCompanyEventLocked(i *instance, event admin.Event) []activit
 			c.Protected = i.companyProtected(e.Protected)
 		})
 		if changed {
-			i.refreshSnapshotLocked(c)
+			m.refreshEconomyLocked(i, c)
 			m.publishCompaniesLocked(i)
 		}
 	case admin.CompanyEconomyEvent:
@@ -316,7 +265,7 @@ func (m *Manager) onCompanyEventLocked(i *instance, event admin.Event) []activit
 			c.DeliveredCargo, c.History = e.DeliveredCargo, e.History
 		})
 		if e.CompanyID < maxCompanies {
-			i.snapshotEconomyLocked(c)
+			m.recordEconomyLocked(i, c)
 			m.publishCompaniesLocked(i)
 		}
 	case admin.CompanyStatsEvent:
@@ -324,10 +273,11 @@ func (m *Manager) onCompanyEventLocked(i *instance, event admin.Event) []activit
 			c.Vehicles, c.Stations = e.Vehicles, e.Stations
 		})
 		if changed {
-			i.refreshSnapshotLocked(c)
+			m.refreshEconomyLocked(i, c)
 			m.publishCompaniesLocked(i)
 		}
 	case admin.CompanyRemoveEvent:
+		m.endCompanyLocked(i, e.CompanyID)
 		c, known := i.live.companies[e.CompanyID]
 		if i.live.founded[e.CompanyID] {
 			delete(i.live.founded, e.CompanyID)
@@ -352,19 +302,54 @@ func pollCompanies(ctx context.Context, client AdminClient) error {
 	)
 }
 
-// GetEconomy returns the companies of a server and the history of their economy
-// since the current game was started or loaded. Both are empty while no process
-// is running.
-func (m *Manager) GetEconomy(id string) (EconomyResponse, error) {
+// GetEconomy returns the companies of a server, none while no process is running,
+// and the recorded economy of one of its games. gameID 0 selects the current or
+// else the last one.
+func (m *Manager) GetEconomy(ctx context.Context, id string, gameID int64) (EconomyResponse, error) {
 	i, err := m.lookup(id)
 	if err != nil {
 		return EconomyResponse{}, err
 	}
+	economy, err := m.stats.Economy(ctx, id, gameID)
+	if err != nil {
+		return EconomyResponse{}, statsError(err)
+	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	history := make([]EconomySnapshot, 0, len(i.live.economy))
-	for _, s := range i.live.economy {
-		history = append(history, s.clone())
+	return EconomyResponse{
+		Companies: i.companiesLocked(), GameID: economy.GameID, CurrentGameID: economy.CurrentID,
+		Games: economy.Games, History: economy.Snapshots,
+	}, nil
+}
+
+// GetBuildActivity returns what the players of a server did lately. An empty
+// period selects the last 24 hours.
+func (m *Manager) GetBuildActivity(ctx context.Context, id string, period stats.Range) (stats.Activity, error) {
+	if _, err := m.lookup(id); err != nil {
+		return stats.Activity{}, err
 	}
-	return EconomyResponse{Companies: i.companiesLocked(), History: history}, nil
+	if !period.Valid() {
+		return stats.Activity{}, fmt.Errorf("%w: unknown range %q", ErrInvalidInput, period)
+	}
+	a, err := m.stats.Activity(ctx, id, period)
+	if err != nil {
+		return stats.Activity{}, statsError(err)
+	}
+	return a, nil
+}
+
+// notFoundError matches ErrNotFound without its message, which speaks of a
+// server.
+type notFoundError struct{ error }
+
+func (e notFoundError) Unwrap() error { return e.error }
+
+func (notFoundError) Is(target error) bool { return target == ErrNotFound }
+
+// statsError maps the errors of the statistics to those of the manager.
+func statsError(err error) error {
+	if errors.Is(err, stats.ErrNotFound) {
+		return notFoundError{err}
+	}
+	return err
 }

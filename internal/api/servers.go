@@ -18,6 +18,7 @@ import (
 	"openttd-server-manager/internal/process"
 	"openttd-server-manager/internal/saves"
 	"openttd-server-manager/internal/server"
+	"openttd-server-manager/internal/stats"
 )
 
 // ServerService manages the OpenTTD servers. *server.Manager implements it.
@@ -59,7 +60,8 @@ type ServerService interface {
 	MovePlayer(ctx context.Context, id string, clientID uint32, companyID uint8) error
 	ResetCompany(ctx context.Context, id string, companyID uint8, force bool) error
 	EvictCompanyPlayers(ctx context.Context, id string, companyID uint8) (int, error)
-	GetEconomy(id string) (server.EconomyResponse, error)
+	GetEconomy(ctx context.Context, id string, gameID int64) (server.EconomyResponse, error)
+	GetBuildActivity(ctx context.Context, id string, period stats.Range) (stats.Activity, error)
 	ChatHistory(id string) ([]server.ChatMessage, error)
 	SendChat(ctx context.Context, id string, req server.SendChatRequest) (server.ChatMessage, error)
 	ListActivity(ctx context.Context, filter activity.ListFilter) ([]activity.Entry, error)

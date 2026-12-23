@@ -232,7 +232,7 @@ func summarize(c *ini.ServerConfigs) ConfigSummary {
 		}
 		return n
 	}
-	return ConfigSummary{
+	summary := ConfigSummary{
 		ServerGameType:    text(c.Main, "network", "server_game_type"),
 		MaxClients:        number("network", "max_clients"),
 		MaxCompanies:      number("network", "max_companies"),
@@ -247,6 +247,13 @@ func summarize(c *ini.ServerConfigs) ConfigSummary {
 		HasRconPassword:   text(c.Secrets, "network", "rcon_password") != "",
 		Wallclock:         text(c.Main, "economy", "timekeeping_units") == "1",
 	}
+	if summary.Wallclock {
+		summary.CalendarYearMinutes = defaultCalendarYearMinutes
+		if text(c.Main, "economy", "minutes_per_calendar_year") != "" {
+			summary.CalendarYearMinutes = number("economy", "minutes_per_calendar_year")
+		}
+	}
+	return summary
 }
 
 // autosaveName turns gui.autosave_interval (minutes) back into the preset names

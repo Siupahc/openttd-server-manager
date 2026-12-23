@@ -1,14 +1,18 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"openttd-server-manager/internal/events"
 	"openttd-server-manager/internal/openttd/admin"
+	"openttd-server-manager/internal/openttd/ini"
+	"openttd-server-manager/internal/stats"
 )
 
 // startConnected creates and starts a server and waits for its admin session.
@@ -32,11 +36,11 @@ func (h *harness) sync(t *testing.T, id string, session *fakeAdmin, date uint32)
 
 func (h *harness) economy(t *testing.T, id string) EconomyResponse {
 	t.Helper()
-	e, err := h.m.GetEconomy(id)
+	e, err := h.m.GetEconomy(context.Background(), id, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Companies == nil || e.History == nil {
+	if e.Companies == nil || e.Games == nil || e.History == nil {
 		t.Fatalf("nil slices: %+v", e)
 	}
 	return e
@@ -55,7 +59,7 @@ func lastCompanies(t *testing.T, h *harness, id string, atLeast int) (int, Compa
 func TestCompaniesLifecycle(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, withActivity(t))
-	if _, err := h.m.GetEconomy("srv_000000000000"); !errors.Is(err, ErrNotFound) {
+	if _, err := h.m.GetEconomy(context.Background(), "srv_000000000000", 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown server = %v", err)
 	}
 	id, session := h.startConnected(t)
@@ -137,7 +141,7 @@ func TestCompaniesLifecycle(t *testing.T) {
 	}
 	session.send(admin.ClientQuitEvent{ClientID: 4})
 	_, data = lastCompanies(t, h, id, count+2)
-	if data.Companies[0].PlayerCount != 0 || data.LatestSnapshot == nil {
+	if data.Companies[0].PlayerCount != 0 {
 		t.Errorf("data = %+v", data)
 	}
 
@@ -159,9 +163,22 @@ func TestCompaniesLifecycle(t *testing.T) {
 	)
 
 	h.stop(t, id)
-	if e := h.economy(t, id); len(e.Companies) != 0 || len(e.History) != 0 {
+	// The history outlives the process, the companies do not.
+	if e := h.economy(t, id); len(e.Companies) != 0 || len(e.History) == 0 {
 		t.Errorf("economy after stop = %+v", e)
 	}
+}
+
+// point returns what the latest snapshot says about a company.
+func point(e EconomyResponse, id uint8) stats.EconomyPoint {
+	if n := len(e.History); n > 0 {
+		for _, p := range e.History[n-1].Companies {
+			if p.CompanyID == id {
+				return p
+			}
+		}
+	}
+	return stats.EconomyPoint{}
 }
 
 func TestEconomyHistory(t *testing.T) {
@@ -169,100 +186,172 @@ func TestEconomyHistory(t *testing.T) {
 	h := newHarness(t, nil)
 	id, session := h.startConnected(t)
 	session.send(
-		admin.CompanyInfoEvent{CompanyID: 1, Name: "B", Colour: 2},
-		admin.CompanyInfoEvent{CompanyID: 0, Name: "A", Colour: 1},
+		admin.CompanyInfoEvent{CompanyID: 1, Name: "B", Colour: 2, InauguratedYear: 1950},
+		admin.CompanyInfoEvent{CompanyID: 0, Name: "A", Colour: 1, InauguratedYear: 1950},
+		// The date is not known yet: this would be filed under the wrong one.
+		admin.CompanyEconomyEvent{CompanyID: 1, Money: 666},
 	)
 	h.sync(t, id, session, 730000)
 	session.send(
 		admin.CompanyEconomyEvent{CompanyID: 1, Money: 20},
-		admin.CompanyEconomyEvent{CompanyID: 0, Money: 10},
+		admin.CompanyEconomyEvent{CompanyID: 0, Money: 11, Loan: 1, Income: 7,
+			History: [2]admin.EconomyQuarter{{CompanyValue: 9, Performance: 55, DeliveredCargo: 300}}},
+		admin.CompanyStatsEvent{CompanyID: 0, Vehicles: admin.VehicleCounts{Planes: 4}, Stations: admin.VehicleCounts{Ships: 2}},
 	)
-	h.sync(t, id, session, 730000)
-	eventually(t, "two economy snapshots", func() bool {
-		e := h.economy(t, id)
-		return len(e.History) == 1 && len(e.History[0].Companies) == 2
-	})
-	_, published := lastCompanies(t, h, id, 4)
-
-	// Same date: the snapshot is updated, also by the statistics that follow.
-	session.send(
-		admin.CompanyEconomyEvent{CompanyID: 0, Money: 11, Loan: 1},
-		admin.CompanyStatsEvent{CompanyID: 0, Vehicles: admin.VehicleCounts{Planes: 4}},
-	)
-	eventually(t, "vehicles", func() bool {
-		e := h.economy(t, id)
-		return len(e.History) == 1 && e.History[0].Companies[0].Vehicles == 4
-	})
-	first := h.economy(t, id).History[0]
-	want := []CompanyEconomyPoint{
-		{CompanyID: 0, Name: "A", Colour: 1, Money: 11, Loan: 1, Value: 10, Vehicles: 4},
-		{CompanyID: 1, Name: "B", Colour: 2, Money: 20, Value: 20},
+	h.sync(t, id, session, 730001)
+	e := h.economy(t, id)
+	if len(e.History) != 1 || len(e.History[0].Companies) != 2 || e.GameID == 0 || len(e.Games) != 1 {
+		t.Fatalf("economy = %+v", e)
 	}
-	if !slices.Equal(first.Companies, want) || first.GameDate != admin.FormatDate(730000) || first.RecordedAt.IsZero() {
-		t.Errorf("snapshot = %+v", first)
+	got := point(e, 0)
+	want := stats.EconomyPoint{
+		LifeID: got.LifeID, Name: "A", Colour: 1, Money: 11, Loan: 1, Income: 7, Value: 9, Performance: 55, Cargo: 300,
+		Vehicles: admin.VehicleCounts{Planes: 4}, Stations: admin.VehicleCounts{Ships: 2},
 	}
-	// What was published before is left alone.
-	if p := published.LatestSnapshot.Companies; len(p) != 2 || p[0].Money != 10 || p[0].Vehicles != 0 {
-		t.Errorf("published snapshot was modified: %+v", p)
+	if got != want || e.History[0].GameDate != admin.FormatDate(730000) {
+		t.Errorf("snapshot = %+v", e.History[0])
 	}
+	eventually(t, "economy event", func() bool { return len(h.rec.of(events.TypeServerEconomyRecorded, id)) > 0 })
 
 	// Statistics alone do not start a snapshot.
-	h.sync(t, id, session, 730031)
 	session.send(admin.CompanyStatsEvent{CompanyID: 0, Vehicles: admin.VehicleCounts{Planes: 5}})
+	h.sync(t, id, session, 730031)
+	if e := h.economy(t, id); len(e.History) != 1 {
+		t.Errorf("history = %+v", e.History)
+	}
+	session.send(admin.CompanyEconomyEvent{CompanyID: 0, Money: 12})
 	h.sync(t, id, session, 730032)
-	if n := len(h.economy(t, id).History); n != 1 {
-		t.Errorf("%d snapshots", n)
-	}
 
-	for n := range 70 {
-		h.sync(t, id, session, uint32(730100+n))
-		session.send(admin.CompanyEconomyEvent{CompanyID: 0, Money: int64(n)})
-	}
-	eventually(t, "full history", func() bool {
-		history := h.economy(t, id).History
-		return len(history) == economyCapacity && history[economyCapacity-1].Companies[0].Money == 69
-	})
-	history := h.economy(t, id).History
-	if history[0].Companies[0].Money != 10 || history[0].GameDate != admin.FormatDate(730110) {
-		t.Errorf("oldest = %+v", history[0])
-	}
-	// The caller gets a copy.
-	history[0].Companies[0].Money = -1
-	if h.economy(t, id).History[0].Companies[0].Money != 10 {
-		t.Error("history is shared with the caller")
-	}
-
-	// A reconnect to the same game keeps the history, the companies are polled
-	// again.
+	// A reconnect to the same game continues it.
 	if err := session.Close(); err != nil {
 		t.Fatal(err)
 	}
 	second := h.net.session(t, 2)
 	h.await(t, id, "reconnect", func(r RuntimeState) bool { return r.AdminConnected && len(r.Companies) == 0 })
-	if n := len(h.economy(t, id).History); n != economyCapacity {
-		t.Errorf("%d snapshots after reconnect", n)
+	h.sync(t, id, second, 730040)
+	second.send(
+		admin.CompanyInfoEvent{CompanyID: 0, Name: "A", Colour: 1, InauguratedYear: 1950},
+		admin.CompanyEconomyEvent{CompanyID: 0, Money: 13},
+	)
+	h.sync(t, id, second, 730041)
+	after := h.economy(t, id)
+	if len(after.History) != 3 || after.GameID != e.GameID || point(after, 0).LifeID != got.LifeID {
+		t.Fatalf("after reconnect = %+v", after)
 	}
 
-	// A new game forgets everything.
-	second.send(admin.CompanyInfoEvent{CompanyID: 0, Name: "A"}, admin.NewGameEvent{})
-	eventually(t, "reset", func() bool {
-		e := h.economy(t, id)
-		return len(e.History) == 0 && len(e.Companies) == 0
-	})
-	eventually(t, "reset event", func() bool {
-		all := h.rec.of(events.TypeServerCompaniesUpdated, id)
-		data := all[len(all)-1].Data.(CompaniesData)
-		return data.LatestSnapshot == nil && data.Companies != nil && len(data.Companies) == 0
-	})
-
-	// So does another welcome, as sent for a loaded game.
-	second.send(admin.CompanyEconomyEvent{CompanyID: 3, Money: 1})
-	eventually(t, "snapshot", func() bool { return len(h.economy(t, id).History) == 1 })
+	// Another game has a history of its own, the old one remains.
 	next := fakeWelcome
 	next.Seed = 99
-	second.send(admin.WelcomeEvent{WelcomeInfo: next})
-	eventually(t, "reset by welcome", func() bool {
-		e := h.economy(t, id)
-		return len(e.History) == 0 && len(e.Companies) == 0
-	})
+	second.send(admin.NewGameEvent{}, admin.WelcomeEvent{WelcomeInfo: next})
+	h.sync(t, id, second, 730100)
+	if e := h.economy(t, id); e.GameID != 0 || len(e.History) != 0 || len(e.Games) != 1 || len(e.Companies) != 0 {
+		t.Errorf("new game = %+v", e)
+	}
+	second.send(admin.CompanyEconomyEvent{CompanyID: 3, Money: 1})
+	h.sync(t, id, second, 730101)
+	if e := h.economy(t, id); e.GameID == after.GameID || len(e.History) != 1 || len(e.Games) != 2 {
+		t.Errorf("economy of the new game = %+v", e)
+	}
+	if e, err := h.m.GetEconomy(context.Background(), id, after.GameID); err != nil || len(e.History) != 3 || e.GameID != after.GameID || e.CurrentGameID == after.GameID || e.CurrentGameID == 0 {
+		t.Errorf("economy of the old game = %+v, %v", e, err)
+	}
+	if _, err := h.m.GetEconomy(context.Background(), id, 12345); !errors.Is(err, ErrNotFound) || err.Error() != "game not found: 12345" {
+		t.Errorf("unknown game = %v", err)
+	}
+}
+
+func TestStandingCalendar(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		economy string
+		want    bool
+	}{
+		{"", false},
+		{"timekeeping_units = 0\nminutes_per_calendar_year = 0", false},
+		{"timekeeping_units = 1", false},
+		{"timekeeping_units = 1\nminutes_per_calendar_year = 12", false},
+		{"timekeeping_units = 1\nminutes_per_calendar_year = 600", true},
+		{"timekeeping_units = 1\nminutes_per_calendar_year = 0", true},
+	} {
+		main, err := ini.Parse(strings.NewReader("[economy]\n" + tc.economy + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := summarize(&ini.ServerConfigs{Main: main, Private: main, Secrets: main})
+		if got := c.standingCalendar(); got != tc.want {
+			t.Errorf("%q: %t, want %t (%+v)", tc.economy, got, tc.want, c)
+		}
+	}
+}
+
+func TestEconomySurvivesRestarts(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	id, session := h.startConnected(t)
+	play := func(session *fakeAdmin, day uint32, money int64) {
+		h.sync(t, id, session, day)
+		session.send(
+			admin.CompanyInfoEvent{CompanyID: 0, Name: "A", InauguratedYear: 1950},
+			admin.CompanyEconomyEvent{CompanyID: 0, Money: money},
+		)
+		h.sync(t, id, session, day+1)
+	}
+	play(session, 730000, 1)
+	h.stop(t, id)
+	h.start(t, id)
+	play(h.net.session(t, 2), 730030, 2)
+	before := h.economy(t, id)
+	if len(before.History) != 2 || len(before.Games) != 1 {
+		t.Fatalf("after a restart of the server = %+v", before)
+	}
+
+	// Another manager finds everything the first one wrote as it shut down.
+	h.net.session(t, 2).send(admin.CompanyEconomyEvent{CompanyID: 0, Money: 3})
+	h.sync(t, id, h.net.session(t, 2), 730050)
+	if err := h.m.Shutdown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	h.m = h.newManager(t)
+	if err := h.m.LoadExisting(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if e := h.economy(t, id); e.GameID != before.GameID || len(e.History) != 3 || point(e, 0).Money != 3 {
+		t.Errorf("after a restart of the manager = %+v", e)
+	}
+	if err := h.m.Delete(context.Background(), id, false); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := h.opts.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM stats_games) + (SELECT COUNT(*) FROM stats_economy)`).Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("%d rows left of a deleted server, %v", rows, err)
+	}
+}
+
+func TestBuildActivity(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, func(o *Options) { o.Timing.StatsInterval = 10 * time.Millisecond })
+	id, session := h.startConnected(t)
+	session.send(
+		admin.CompanyInfoEvent{CompanyID: 2, Name: "Amy Transport", Colour: 6},
+		admin.ClientInfoEvent{ClientID: 4, Name: "amy", CompanyID: 2},
+		admin.CommandEvent{ClientID: 4, CompanyID: 2, Name: "CmdBuildRailroadTrack"},
+		admin.CommandEvent{ClientID: 4, CompanyID: 2, Name: "CmdLandscapeClear"},
+		admin.CommandEvent{ClientID: 4, CompanyID: 255, Name: "CmdBuildRoad"}, // a spectator
+		admin.CommandEvent{ClientID: 9, CompanyID: 2, Name: "CmdBuildRoad"},   // a stranger
+	)
+	h.sync(t, id, session, 730000)
+	a, err := h.m.GetBuildActivity(context.Background(), id, stats.RangeHour)
+	if err != nil || len(a.Players) != 1 {
+		t.Fatalf("activity = %+v, %v", a, err)
+	}
+	if p := a.Players[0]; p.Player != "amy" || p.Company != "Amy Transport" || p.Colour != 6 || p.CompanyID != 2 || p.Actions != 2 {
+		t.Errorf("player = %+v", p)
+	}
+	eventually(t, "activity event", func() bool { return len(h.rec.of(events.TypeServerBuildActivity, id)) > 0 })
+	if _, err := h.m.GetBuildActivity(context.Background(), id, "2y"); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("unknown range = %v", err)
+	}
+	if _, err := h.m.GetBuildActivity(context.Background(), "srv_000000000000", ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown server = %v", err)
+	}
 }

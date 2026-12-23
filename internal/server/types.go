@@ -16,6 +16,8 @@
 //	server.config_changed   ServerView
 //	server.saves_changed    SavesChangedData
 //	server.companies_updated CompaniesData
+//	server.economy_recorded stats.EconomyUpdate
+//	server.build_activity   struct{} (Manager.GetBuildActivity has news)
 //	server.chat             ChatMessage
 //	server.activity         activity.Entry
 //	server.bans_changed     BansChangedData
@@ -101,6 +103,9 @@ type ConfigSummary struct {
 	// days (economy.timekeeping_units = 1): economy dates then use years of 360
 	// days, and the calendar may stand still.
 	Wallclock bool `json:"wallclock,omitempty"`
+	// CalendarYearMinutes is how long a calendar year takes in a Wallclock game,
+	// 0 if the calendar stands still. A year of the economy takes 12 minutes.
+	CalendarYearMinutes int `json:"calendarYearMinutes,omitempty"`
 }
 
 // RuntimeState is the live state of a server. Fields other than State,

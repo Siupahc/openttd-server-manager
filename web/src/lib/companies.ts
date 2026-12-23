@@ -23,10 +23,18 @@ export function isCompany(value: unknown): value is Company {
 export function isEconomySnapshot(value: unknown): value is EconomySnapshot {
   return (
     isRecord(value) &&
+    typeof value.id === 'number' &&
     typeof value.gameDate === 'string' &&
+    typeof value.recordedAt === 'string' &&
     Array.isArray(value.companies) &&
     value.companies.every(
-      (point) => isRecord(point) && typeof point.companyId === 'number' && typeof point.value === 'number',
+      (point) =>
+        isRecord(point) &&
+        typeof point.lifeId === 'number' &&
+        typeof point.companyId === 'number' &&
+        typeof point.value === 'number' &&
+        isRecord(point.vehicles) &&
+        isRecord(point.stations),
     )
   );
 }

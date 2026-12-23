@@ -399,7 +399,7 @@ func TestLargeMapWelcome(t *testing.T) {
 	i.mu.Lock()
 	identity := i.live.game
 	i.mu.Unlock()
-	if identity.width != 65536 || identity.height != 1024 {
+	if identity.MapWidth != 65536 || identity.MapHeight != 1024 {
 		t.Errorf("identity = %+v", identity)
 	}
 }
@@ -471,127 +471,6 @@ func TestCompanyProtected(t *testing.T) {
 		if err != nil || len(s.Companies) != 2 || s.Companies[0].Protected != tc.want || s.Companies[1].Protected != tc.want {
 			t.Errorf("%s: public companies = %+v, %v", tc.name, s.Companies, err)
 		}
-	}
-}
-
-// snapshotInstance is an instance for the economy snapshots, in wallclock mode
-// or not.
-func snapshotInstance(wallclock bool, date string) *instance {
-	i := &instance{config: ConfigSummary{Wallclock: wallclock}}
-	i.live.gameDate = date
-	return i
-}
-
-func TestEconomySnapshotsWithStandingCalendar(t *testing.T) {
-	t.Parallel()
-	age := func(i *instance, d time.Duration) {
-		latest := &i.live.economy[len(i.live.economy)-1]
-		latest.RecordedAt = latest.RecordedAt.Add(-d)
-	}
-	company := func(id uint8, money int64) Company { return Company{ID: id, Name: "C", Money: money} }
-
-	t.Run("a standing calendar appends", func(t *testing.T) {
-		i := snapshotInstance(true, "1950-01-01")
-		i.snapshotEconomyLocked(company(0, 1))
-		i.snapshotEconomyLocked(company(1, 2)) // the same burst
-		if n := len(i.live.economy); n != 1 || len(i.live.economy[0].Companies) != 2 {
-			t.Fatalf("burst: %+v", i.live.economy)
-		}
-		i.snapshotEconomyLocked(company(0, 3)) // a reconnect poll right away
-		if n := len(i.live.economy); n != 1 || i.live.economy[0].Companies[0].Money != 3 {
-			t.Fatalf("quick repeat: %+v", i.live.economy)
-		}
-		age(i, 6*time.Second)
-		i.snapshotEconomyLocked(company(0, 4)) // the next month
-		if n := len(i.live.economy); n != 2 {
-			t.Fatalf("next month: %+v", i.live.economy)
-		}
-		latest := i.live.economy[1]
-		if latest.GameDate != "1950-01-01" || len(latest.Companies) != 1 || latest.Companies[0].Money != 4 {
-			t.Errorf("latest = %+v", latest)
-		}
-		if i.live.economy[0].Companies[0].Money != 3 {
-			t.Errorf("history was rewritten: %+v", i.live.economy[0])
-		}
-		// The rest of the companies of the month join the new snapshot, not the old one.
-		i.snapshotEconomyLocked(company(1, 5))
-		if n := len(i.live.economy); n != 2 || len(i.live.economy[1].Companies) != 2 || len(i.live.economy[0].Companies) != 2 {
-			t.Errorf("second company: %+v", i.live.economy)
-		}
-	})
-
-	t.Run("refreshing never appends", func(t *testing.T) {
-		i := snapshotInstance(true, "1950-01-01")
-		i.snapshotEconomyLocked(company(0, 1))
-		age(i, time.Hour)
-		c := company(0, 1)
-		c.Vehicles.Trains = 4
-		i.refreshSnapshotLocked(c)
-		if n := len(i.live.economy); n != 1 || i.live.economy[0].Companies[0].Vehicles != 4 {
-			t.Errorf("refresh: %+v", i.live.economy)
-		}
-		i.refreshSnapshotLocked(company(7, 1)) // not part of it
-		if len(i.live.economy[0].Companies) != 1 {
-			t.Errorf("refresh of a stranger: %+v", i.live.economy)
-		}
-	})
-
-	t.Run("a calendar that moves keeps one snapshot per date", func(t *testing.T) {
-		i := snapshotInstance(false, "1950-01-01")
-		i.snapshotEconomyLocked(company(0, 1))
-		age(i, time.Hour)
-		i.snapshotEconomyLocked(company(0, 2))
-		if n := len(i.live.economy); n != 1 || i.live.economy[0].Companies[0].Money != 2 {
-			t.Fatalf("same date: %+v", i.live.economy)
-		}
-		i.live.gameDate = "1950-02-01"
-		i.snapshotEconomyLocked(company(0, 3))
-		if n := len(i.live.economy); n != 2 {
-			t.Errorf("new date: %+v", i.live.economy)
-		}
-	})
-
-	t.Run("the history is bounded", func(t *testing.T) {
-		i := snapshotInstance(true, "1950-01-01")
-		for n := range economyCapacity + 10 {
-			i.snapshotEconomyLocked(company(0, int64(n)))
-			age(i, time.Minute)
-		}
-		if n := len(i.live.economy); n != economyCapacity {
-			t.Fatalf("%d snapshots, want %d", n, economyCapacity)
-		}
-		if first := i.live.economy[0].Companies[0].Money; first != 10 {
-			t.Errorf("oldest kept = %d, want 10", first)
-		}
-	})
-}
-
-func TestEconomyHistoryWithStandingCalendar(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t, withDefaultVersion(jgrppVersion))
-	v := h.create(t, CreateRequest{Settings: map[string]any{"economy.timekeeping_units": "1"}}, "")
-	h.start(t, v.ID)
-	session := h.net.session(t, 1)
-	h.awaitState(t, v.ID, StateRunning)
-	eventually(t, "initial polls", func() bool { _, polls, _ := session.history(); return len(polls) >= 5 })
-
-	// The calendar stands still from here on.
-	h.sync(t, v.ID, session, 730000)
-	session.send(admin.CompanyEconomyEvent{CompanyID: 0, Money: 1})
-	eventually(t, "first snapshot", func() bool { return len(h.economy(t, v.ID).History) == 1 })
-	i, err := h.m.lookup(v.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	i.mu.Lock()
-	i.live.economy[len(i.live.economy)-1].RecordedAt = time.Now().Add(-time.Minute)
-	i.mu.Unlock()
-	session.send(admin.CompanyEconomyEvent{CompanyID: 0, Money: 2})
-	eventually(t, "second snapshot", func() bool { return len(h.economy(t, v.ID).History) == 2 })
-
-	history := h.economy(t, v.ID).History
-	if len(history) != 2 || history[0].Companies[0].Money != 1 || history[1].Companies[0].Money != 2 {
-		t.Errorf("history = %+v", history)
 	}
 }
 

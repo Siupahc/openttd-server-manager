@@ -49,6 +49,16 @@
   --color-info-fg: #8dd1ff;
   --color-special: #b28cff;
   --color-special-fg: #ccb3ff;
+  /*
+   * Kinds of things in charts, in this order: neighbours stay apart for
+   * colour-blind readers, and all have 3:1 on the surfaces of both themes.
+   */
+  --color-chart-1: #338ced;
+  --color-chart-2: #e76624;
+  --color-chart-3: #00a888;
+  --color-chart-4: #d28e05;
+  --color-chart-5: #e24d8b;
+  --color-chart-rest: #868c95;
 
   --font-sans: 'Barlow', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
@@ -105,6 +115,7 @@
     --color-info-fg: #9ad6ff;
     --color-special: #c49bff;
     --color-special-fg: #d9bcff;
+    --color-chart-rest: #a39079;
 
     --font-sans: 'Space Grotesk Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-mono: 'Space Mono', ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;

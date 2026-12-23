@@ -111,6 +111,7 @@ type Client struct {
 
 	protocolVersion uint8
 	frequencies     map[UpdateType]UpdateFrequency // immutable after Connect
+	commandNames    map[uint16]string              // owned by the read loop
 
 	rconTurn chan struct{} // one token: held while an Rcon call is waiting
 
@@ -155,6 +156,7 @@ func Connect(ctx context.Context, cfg Config) (*Client, error) {
 		writeTimeout: cfg.WriteTimeout,
 		eventBuffer:  cfg.EventBuffer,
 		frequencies:  make(map[UpdateType]UpdateFrequency),
+		commandNames: make(map[uint16]string),
 		rconTurn:     make(chan struct{}, 1),
 		pings:        make(map[uint32][]chan struct{}),
 		// One extra slot is reserved for the DisconnectEvent.
@@ -436,6 +438,9 @@ func (c *Client) Err() error {
 
 // Subscribe asks the server to push updates of a type at the given frequency.
 // FrequencyNone cancels the subscription. The server does not acknowledge.
+//
+// Subscribing to UpdateCmdLogging also asks for the names of the commands, which
+// the server sends before the first CommandEvent.
 func (c *Client) Subscribe(ctx context.Context, typ UpdateType, freq UpdateFrequency) error {
 	supported, ok := c.frequencies[typ]
 	if !ok {
@@ -446,6 +451,11 @@ func (c *Client) Subscribe(ctx context.Context, typ UpdateType, freq UpdateFrequ
 	// sends when the set is exactly Automatic.
 	if freq&FrequencyPoll != 0 || freq&^supported != 0 {
 		return fmt.Errorf("%w: frequency %#x cannot be subscribed for update type %d", ErrInvalidArgument, freq, typ)
+	}
+	if typ == UpdateCmdLogging && freq != FrequencyNone {
+		if err := c.Poll(ctx, UpdateCmdNames, 0); err != nil {
+			return err
+		}
 	}
 	p := newPacket(packetAdminUpdateFrequency)
 	p.uint16(uint16(typ))
@@ -808,6 +818,20 @@ func (c *Client) handle(t packetType, r *packetReader) error {
 			ClientID: r.uint32(),
 			Message:  r.string(),
 			Data:     r.uint64(),
+		}
+	case packetServerCmdNames:
+		for r.bool() {
+			id, name := r.uint16(), r.string()
+			if r.err == nil {
+				c.commandNames[id] = name
+			}
+		}
+	case packetServerCmdLogging:
+		// The parameters and the frame that follow are of no use to us, and their
+		// layout depends on the release.
+		client, company, command := r.uint32(), r.uint8(), r.uint16()
+		if client != ServerClientID {
+			event = CommandEvent{ClientID: client, CompanyID: company, Name: c.commandNames[command]}
 		}
 	case packetServerConsole:
 		event = ConsoleEvent{Origin: r.string(), Message: r.string()}

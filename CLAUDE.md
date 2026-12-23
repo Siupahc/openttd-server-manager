@@ -39,6 +39,7 @@ internal/
   process/              # os/exec supervisor, log ring buffer, metrics (Milestone 1+)
   saves/                # Savegame (.sav/.scn) management, vanilla/JGRPP header detection (Milestone 2+)
   server/               # Domain orchestrator (Milestone 1+)
+  stats/                # Recorded statistics in SQLite: economy history per game, player commands (APM)
   updates/              # Manager update check against GitHub Releases (Milestone 5+)
   webhooks/             # Outgoing webhooks: store, formats, dispatcher (Milestone 4+)
   ws/                   # WebSocket Hub, client sessions, topic filtering
@@ -110,7 +111,7 @@ Standard event types:
 - `snapshot` — `{ "servers": [] }` (full initial state on connect)
 - `pong` — `{ "timestamp": string }`
 - `error` — `{ "code": string, "message": string }`
-- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`, `server.activity`, `server.bans_changed`, `server.backups_changed`, `newgrfs.changed`, `webhooks.changed`, `versions.changed`
+- `server.state_changed`, `server.log`, `server.console`, `server.chat`, `server.players_updated`, `server.companies_updated`, `server.date_changed`, `server.metrics`, `server.rcon_result`, `server.config_changed`, `server.saves_changed`, `server.activity`, `server.bans_changed`, `server.backups_changed`, `server.economy_recorded`, `server.build_activity`, `newgrfs.changed`, `webhooks.changed`, `versions.changed`
 
 **Client -> Server**:
 ```json
