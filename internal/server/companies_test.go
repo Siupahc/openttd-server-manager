@@ -27,11 +27,17 @@ func (h *harness) startConnected(t *testing.T) (string, *fakeAdmin) {
 }
 
 // sync waits until the bridge has handled everything sent before, using a date
-// as the marker.
+// as the marker, and the recorder has seen the events of all that: it gets them
+// a little later than the state changes.
 func (h *harness) sync(t *testing.T, id string, session *fakeAdmin, date uint32) {
 	t.Helper()
 	session.send(admin.DateEvent{Date: date})
 	h.await(t, id, "date "+admin.FormatDate(date), func(r RuntimeState) bool { return r.GameDate == admin.FormatDate(date) })
+	eventually(t, "date event "+admin.FormatDate(date), func() bool {
+		return slices.ContainsFunc(h.rec.of(events.TypeServerDateChanged, id), func(e events.Event) bool {
+			return e.Data == DateData{GameDate: admin.FormatDate(date)}
+		})
+	})
 }
 
 func (h *harness) economy(t *testing.T, id string) EconomyResponse {
