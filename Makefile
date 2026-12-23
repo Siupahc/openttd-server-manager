@@ -15,7 +15,7 @@ NODE_STAMP = web/node_modules/.package-lock.json
 
 .DEFAULT_GOAL := help
 .PHONY: help dev-backend dev-frontend build-frontend build-backend build \
-	test test-race vet check-frontend check docker-build docker-up docker-down
+	test test-race vet check-frontend test-frontend check docker-build docker-up docker-down
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z0-9_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
@@ -53,7 +53,10 @@ vet: ## Run go vet
 check-frontend: $(NODE_STAMP) ## Type-check the frontend
 	cd web && $(NPM) run check
 
-check: vet test check-frontend build-frontend ## Run every verification step
+test-frontend: $(NODE_STAMP) ## Run the frontend unit tests
+	cd web && $(NPM) run test
+
+check: vet test check-frontend test-frontend build-frontend ## Run every verification step
 
 docker-build: ## Build the Docker image (override the tag with IMAGE=...)
 	$(DOCKER) build --build-arg APP_VERSION=$(APP_VERSION) -t $(IMAGE) .
