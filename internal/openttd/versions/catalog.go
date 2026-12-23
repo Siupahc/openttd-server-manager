@@ -1,7 +1,6 @@
 package versions
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -274,20 +275,19 @@ func (m *Manager) fetchLatest(ctx context.Context) (stable, testing string, err 
 	if err != nil {
 		return "", "", fmt.Errorf("fetch latest releases: %w", err)
 	}
-	items, err := parseList(body, "version")
-	if err != nil {
+	var latest latestFile
+	if err := yaml.Unmarshal([]byte(body), &latest); err != nil {
 		return "", "", fmt.Errorf("parse latest releases: %w", err)
 	}
-	for _, item := range items {
-		version := item["version"]
-		if c := item["category"]; (c != "" && c != "openttd") || ValidateVersion(version) != nil {
+	for _, item := range latest.Latest {
+		if c := item.Category; (c != "" && c != "openttd") || ValidateVersion(item.Version) != nil {
 			continue
 		}
-		switch item["name"] {
+		switch item.Name {
 		case channelStable:
-			stable = version
+			stable = item.Version
 		case channelTesting:
-			testing = version
+			testing = item.Version
 		}
 	}
 	if stable == "" && testing == "" {
@@ -315,6 +315,26 @@ func (m *Manager) fetchIndex(ctx context.Context) ([]string, error) {
 	return found, nil
 }
 
+// latestFile is latest.yaml: the newest release of each channel.
+type latestFile struct {
+	Latest []struct {
+		Version  string `yaml:"version"`
+		Name     string `yaml:"name"` // channel
+		Category string `yaml:"category"`
+	} `yaml:"latest"`
+}
+
+// manifestFile is <version>/manifest.yaml: the files of a release.
+type manifestFile struct {
+	Files []struct {
+		ID        string `yaml:"id"`
+		SHA256Sum string `yaml:"sha256sum"`
+		// Size is kept as written, so that only the size of the wanted file
+		// is validated.
+		Size string `yaml:"size"`
+	} `yaml:"files"`
+}
+
 // archive is a downloadable file of a release, as listed in its manifest.
 type archive struct {
 	id     string
@@ -325,19 +345,19 @@ var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // findArchive returns the entry of a manifest with the given file name.
 func findArchive(manifest, id string) (archive, error) {
-	items, err := parseList(manifest, "id")
-	if err != nil {
+	var parsed manifestFile
+	if err := yaml.Unmarshal([]byte(manifest), &parsed); err != nil {
 		return archive{}, fmt.Errorf("parse manifest: %w", err)
 	}
-	for _, item := range items {
-		if item["id"] != id {
+	for _, item := range parsed.Files {
+		if item.ID != id {
 			continue
 		}
-		sum := strings.ToLower(item["sha256sum"])
+		sum := strings.ToLower(item.SHA256Sum)
 		if !sha256Pattern.MatchString(sum) {
 			return archive{}, fmt.Errorf("parse manifest: %s has no valid sha256sum", id)
 		}
-		if size := item["size"]; size != "" {
+		if size := item.Size; size != "" {
 			if _, err := strconv.ParseUint(size, 10, 63); err != nil {
 				return archive{}, fmt.Errorf("parse manifest: size of %s: %w", id, err)
 			}
@@ -345,57 +365,4 @@ func findArchive(manifest, id string) (archive, error) {
 		return archive{id: id, sha256: sum}, nil
 	}
 	return archive{}, fmt.Errorf("%w: %s is not part of the release", ErrNotFound, id)
-}
-
-// parseList reads the lists of flat mappings found in the YAML files of the
-// release server. An item starts at a "- <first>:" line and takes the
-// indented "key: value" lines that follow it. This is not a YAML parser.
-func parseList(document, first string) ([]map[string]string, error) {
-	var items []map[string]string
-	var current map[string]string
-	indent := 0 // column of the keys of the current item
-
-	scanner := bufio.NewScanner(strings.NewReader(document))
-	for scanner.Scan() {
-		line := strings.TrimRight(scanner.Text(), " \t\r")
-		text := strings.TrimLeft(line, " ")
-		if text == "" || strings.HasPrefix(text, "#") {
-			continue
-		}
-		column := len(line) - len(text)
-		rest, starts := strings.CutPrefix(text, "- ")
-		if starts {
-			key, value, ok := keyValue(rest)
-			if !ok || key != first {
-				current = nil
-				continue
-			}
-			current = map[string]string{key: value}
-			items = append(items, current)
-			indent = column + len(text) - len(strings.TrimLeft(rest, " "))
-			continue
-		}
-		if current == nil || column != indent {
-			if column < indent {
-				current = nil
-			}
-			continue
-		}
-		if key, value, ok := keyValue(text); ok {
-			current[key] = value
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("scan: %w", err)
-	}
-	return items, nil
-}
-
-func keyValue(s string) (key, value string, ok bool) {
-	key, value, ok = strings.Cut(s, ":")
-	value = strings.TrimSpace(value)
-	if len(value) >= 2 && (value[0] == '"' || value[0] == '\'') && value[len(value)-1] == value[0] {
-		value = value[1 : len(value)-1]
-	}
-	return strings.TrimSpace(key), value, ok
 }

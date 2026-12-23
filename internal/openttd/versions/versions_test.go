@@ -373,6 +373,38 @@ func TestCatalogOffline(t *testing.T) {
 	}
 }
 
+// TestMetadataFieldOrder checks that the metadata files are read whatever the
+// order of their keys, and that versions keep their trailing zeros.
+func TestMetadataFieldOrder(t *testing.T) {
+	server := newCDN(t)
+	server.set("/latest.yaml", `latest:
+- name: stable
+  category: openttd
+  version: 16.0
+- category: openttd
+  name: testing
+  version: "17.0-beta1"
+`)
+	server.set("/", indexHTML)
+	m := newTestManager(t, server)
+	c, err := m.Catalog(t.Context(), false)
+	if err != nil || c.FetchError != "" || c.LatestStable != "16.0" || c.LatestTesting != "17.0-beta1" {
+		t.Errorf("catalog = %+v, %v", c, err)
+	}
+
+	sum := strings.Repeat("0123456789abcdef", 4)
+	got, err := findArchive("files:\n- sha256sum: "+strings.ToUpper(sum)+"\n  size: 12\n  id: a.tar.xz\n", "a.tar.xz")
+	if err != nil || got != (archive{id: "a.tar.xz", sha256: sum}) {
+		t.Errorf("findArchive = %+v, %v", got, err)
+	}
+	for _, size := range []string{"-1", "1.5", "big", "9223372036854775808"} {
+		_, err := findArchive("files:\n- size: "+size+"\n  sha256sum: "+sum+"\n  id: a.tar.xz\n", "a.tar.xz")
+		if err == nil || !strings.Contains(err.Error(), "size of a.tar.xz") {
+			t.Errorf("size %s: error = %v", size, err)
+		}
+	}
+}
+
 func TestEmptyListsAreNotNil(t *testing.T) {
 	m := newTestManager(t, newCDN(t))
 	c, err := m.Catalog(t.Context(), false)
