@@ -64,7 +64,7 @@ func TestPublicServerStatusRoute(t *testing.T) {
 // and what it serves never contains addresses, ports, process details or secrets.
 func TestPublicServerStatusEndToEnd(t *testing.T) {
 	t.Parallel()
-	env := newM4Env(t)
+	env := newRealEnv(t, nil)
 	client := env.login(t)
 	anonymous := env.client(t)
 

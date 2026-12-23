@@ -22,26 +22,26 @@ OpenTTD Server Manager is a self-hosted web control panel (inspired by Crafty Co
 ```text
 cmd/server/             # Go entrypoint
 internal/
-  activity/             # Persistent SQLite activity log (Milestone 3+)
+  activity/             # Persistent SQLite activity log
   api/                  # HTTP handlers, middleware, SPA static serving
-  auth/                 # Authentication & sessions (Milestone 1+)
-  backup/               # Server backup archives, restore, schedules & scheduler (Milestone 4+)
-  bananas/              # BaNaNaS online content catalog & downloads (Milestone 5+)
+  auth/                 # Authentication & sessions
+  backup/               # Server backup archives, restore, schedules & scheduler
+  bananas/              # BaNaNaS online content catalog & downloads
   config/               # App configuration from environment variables
   db/                   # SQLite connection & embedded SQL migrations
   events/               # Typed in-process EventBus (pub/sub)
-  newgrf/               # Shared NewGRF library, parser & per-server sync (Milestone 4+)
+  newgrf/               # Shared NewGRF library, parser & per-server sync
   openttd/
-    admin/              # Native Go OpenTTD TCP Admin Port client (Milestone 1+)
-    ini/                # INI parser/writer for openttd.cfg & secrets.cfg, flavor-aware defaults (Milestone 1+)
-    settings/           # Structured OpenTTD settings catalogs, one per release of vanilla & JGRPP (Milestone 2+)
-    versions/           # Downloaded vanilla (cdn.openttd.org) & JGRPP (GitHub Releases) builds, pinnable per server (Milestone 5+)
-  process/              # os/exec supervisor, log ring buffer, metrics (Milestone 1+)
-  saves/                # Savegame (.sav/.scn) management, vanilla/JGRPP header detection (Milestone 2+)
-  server/               # Domain orchestrator (Milestone 1+)
+    admin/              # Native Go OpenTTD TCP Admin Port client
+    ini/                # INI parser/writer for openttd.cfg & secrets.cfg, flavor-aware defaults
+    settings/           # Structured OpenTTD settings catalogs, one per release of vanilla & JGRPP
+    versions/           # Downloaded vanilla (cdn.openttd.org) & JGRPP (GitHub Releases) builds, pinnable per server
+  process/              # os/exec supervisor, log ring buffer, metrics
+  saves/                # Savegame (.sav/.scn) management, vanilla/JGRPP header detection
+  server/               # Domain orchestrator
   stats/                # Recorded statistics in SQLite: economy history per game, player commands (APM)
-  updates/              # Manager update check against GitHub Releases (Milestone 5+)
-  webhooks/             # Outgoing webhooks: store, formats, dispatcher (Milestone 4+)
+  updates/              # Manager update check against GitHub Releases
+  webhooks/             # Outgoing webhooks: store, formats, dispatcher
   ws/                   # WebSocket Hub, client sessions, topic filtering
 web/
   embed.go              # //go:embed all:dist helper for Go

@@ -15,9 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"openttd-server-manager/internal/activity"
+	"openttd-server-manager/internal/backup"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/db"
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/newgrf"
 	"openttd-server-manager/internal/openttd/admin"
 	"openttd-server-manager/internal/openttd/ini"
 	"openttd-server-manager/internal/process"
@@ -130,6 +133,78 @@ func (h *harness) newManager(t *testing.T) *Manager {
 		}
 	})
 	return m
+}
+
+// newStoreHarness is a harness with a NewGRF library, backups and an activity
+// log.
+func newStoreHarness(t *testing.T) *harness {
+	t.Helper()
+	return newHarness(t, func(o *Options) {
+		library, err := newgrf.NewStore(o.Config.NewGRFsDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := library.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		backups, err := backup.NewStore(o.DB, o.Config.BackupsDir(), o.Logger)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, err := activity.NewStore(o.DB, activity.Options{Logger: o.Logger})
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.NewGRFs, o.Backups, o.Activity = library, backups, log
+	})
+}
+
+func (h *harness) awaitEvent(t *testing.T, typ events.EventType, id string, count int) []events.Event {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got := h.rec.of(typ, id)
+		if len(got) >= count {
+			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d %s events, want %d", len(got), typ, count)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func (h *harness) actions(t *testing.T, id string) []string {
+	t.Helper()
+	entries, err := h.m.ListActivity(context.Background(), activity.ListFilter{ServerID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actions []string
+	for _, e := range entries {
+		actions = append(actions, e.Actor+" "+e.Action)
+	}
+	return actions
+}
+
+func TestWithoutOptionalStores(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	v := h.create(t, CreateRequest{}, "")
+	if _, err := h.m.ListLibraryNewGRFs(); err == nil {
+		t.Error("library without a store")
+	}
+	if _, err := h.m.GetServerNewGRFs(v.ID); err == nil {
+		t.Error("newgrfs without a store")
+	}
+	if _, err := h.m.CreateBackup(context.Background(), v.ID, false); err == nil {
+		t.Error("backup without a store")
+	}
+	if err := h.m.Delete(context.Background(), v.ID, false); err != nil {
+		t.Error(err)
+	}
 }
 
 func (h *harness) create(t *testing.T, req CreateRequest, mode string) ServerView {

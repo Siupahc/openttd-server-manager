@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -23,11 +24,15 @@ import (
 	"github.com/coder/websocket"
 
 	"openttd-server-manager/internal/auth"
+	"openttd-server-manager/internal/backup"
 	"openttd-server-manager/internal/bananas"
 	"openttd-server-manager/internal/config"
 	"openttd-server-manager/internal/db"
 	"openttd-server-manager/internal/events"
+	"openttd-server-manager/internal/newgrf"
+	"openttd-server-manager/internal/server"
 	"openttd-server-manager/internal/updates"
+	"openttd-server-manager/internal/webhooks"
 	"openttd-server-manager/internal/ws"
 	"openttd-server-manager/web"
 )
@@ -255,6 +260,113 @@ func expectError(t *testing.T, resp *http.Response, body string, status int, cod
 	}
 }
 
+type route struct{ method, path string }
+
+// expectRoutesRequireAuth checks that routes reject anonymous requests and
+// unknown methods, without reaching a fake service.
+func expectRoutesRequireAuth(t *testing.T, env *testEnv, client *http.Client, routes []route) {
+	t.Helper()
+	for _, route := range routes {
+		resp, body := do(t, route.method, env.url+route.path)
+		expectError(t, resp, body, http.StatusUnauthorized, CodeUnauthorized)
+		resp, body = send(t, client, "TRACE", env.url+route.path, "")
+		expectError(t, resp, body, http.StatusMethodNotAllowed, CodeMethodNotAllowed)
+		if resp.Header.Get("Allow") == "" {
+			t.Errorf("%s: no Allow header", route.path)
+		}
+	}
+	if calls := append(env.servers.recorded(), env.webhooks.recorded()...); len(calls) != 0 {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
+// patientTempDir is t.TempDir with patience: on Windows a file system filter may
+// briefly hold freshly written files, which makes removing their directory fail.
+func patientTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ottd-api-test-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var err error
+		for range 100 {
+			if err = os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Errorf("remove %s: %v", dir, err)
+	})
+	return dir
+}
+
+// newRealEnv serves the API on top of the real manager and stores, with an
+// optional content client.
+func newRealEnv(t *testing.T, client *bananas.Client) *testEnv {
+	t.Helper()
+	cfg := testConfig()
+	cfg.DataDir = patientTempDir(t)
+	logger := newTextLogger(&syncBuffer{})
+	var manager *server.Manager
+	return newTestEnv(t, testOptions{
+		cfg:     &cfg,
+		bananas: client,
+		servers: func(cfg config.Config, conn *sql.DB, bus *events.Bus) ServerService {
+			library, err := newgrf.NewStore(cfg.NewGRFsDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := library.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			backups, err := backup.NewStore(conn, cfg.BackupsDir(), logger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manager, err = server.NewManager(server.Options{
+				Config: cfg, DB: conn, Bus: bus, Logger: logger, NewGRFs: library, Backups: backups,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := manager.Shutdown(ctx); err != nil {
+					t.Errorf("manager shutdown: %v", err)
+				}
+			})
+			return manager
+		},
+		webhooks: func(conn *sql.DB, bus *events.Bus) WebhookService {
+			store, err := webhooks.NewStore(conn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dispatcher, err := webhooks.NewDispatcher(webhooks.DispatcherOptions{
+				Store: store, Bus: bus, ServerName: manager.ServerName, Logger: logger,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := dispatcher.Shutdown(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+			return struct {
+				*webhooks.Store
+				*webhooks.Dispatcher
+			}{store, dispatcher}
+		},
+	})
+}
+
 func TestNewValidatesOptions(t *testing.T) {
 	t.Parallel()
 	valid := Options{
@@ -322,6 +434,62 @@ func TestSystemInfo(t *testing.T) {
 	want.UptimeSeconds = got.UptimeSeconds
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestSystemUpdateCheck(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	tag, hits := "v10.0.0", 0
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		hits++
+		fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://example.com/r"}`, tag)
+	}))
+	t.Cleanup(github.Close)
+	env := newTestEnv(t, testOptions{updates: updates.NewChecker(updates.Options{
+		CurrentVersion: "9.9.9", Repo: "owner/repo", APIBaseURL: github.URL,
+	})})
+	client := env.login(t)
+
+	for range 2 { // the second answer is cached
+		_, body := send(t, client, http.MethodGet, env.url+"/api/v1/system/info", "")
+		if got := decode[SystemInfo](t, body).Update; !got.Enabled || !got.UpdateAvailable || got.LatestVersion != "v10.0.0" {
+			t.Errorf("update = %+v", got)
+		}
+	}
+	mu.Lock()
+	tag = "v11.0.0"
+	mu.Unlock()
+	_, body := send(t, client, http.MethodPost, env.url+"/api/v1/system/check-update", "")
+	if got := decode[updates.Status](t, body); got.LatestVersion != "v11.0.0" {
+		t.Errorf("forced check = %+v", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if hits != 2 {
+		t.Errorf("requests = %d, want 2", hits)
+	}
+}
+
+func TestUpdateCheckRouteRequiresAuthAndMethods(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t, testOptions{})
+	client := env.login(t)
+	expectRoutesRequireAuth(t, env, client, []route{
+		{http.MethodPost, "/api/v1/system/check-update"},
+	})
+}
+
+func TestUpdateCheckWithoutChecker(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t, testOptions{})
+	client := env.login(t)
+	resp, body := send(t, client, http.MethodPost, env.url+"/api/v1/system/check-update", "")
+	want := updates.Status{CurrentVersion: "9.9.9"}
+	if got := decode[updates.Status](t, body); resp.StatusCode != 200 || got != want {
+		t.Errorf("check = %d %+v", resp.StatusCode, got)
 	}
 }
 

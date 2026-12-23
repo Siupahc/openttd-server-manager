@@ -14,7 +14,7 @@ import (
 	"openttd-server-manager/internal/server"
 )
 
-func TestMilestone2RoutesRequireAuth(t *testing.T) {
+func TestConfigAndSavesRoutesRequireAuth(t *testing.T) {
 	t.Parallel()
 	env := newTestEnv(t, testOptions{})
 	for _, route := range []struct{ method, path string }{

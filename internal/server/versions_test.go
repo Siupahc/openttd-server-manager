@@ -66,10 +66,10 @@ func releaseServer(t *testing.T, content []byte) string {
 	return s.URL
 }
 
-// newM5Harness is newM4Harness with a version manager. The releases it installs
-// run the fake OpenTTD of the test binary, through a script: compressing the
-// binary itself takes a minute with the race detector.
-func newM5Harness(t *testing.T) (*harness, *versions.Manager) {
+// newVersionsHarness is a harness with a version manager. The releases it
+// installs run the fake OpenTTD of the test binary, through a script:
+// compressing the binary itself takes a minute with the race detector.
+func newVersionsHarness(t *testing.T) (*harness, *versions.Manager) {
 	t.Helper()
 	binary, err := filepath.Abs(os.Args[0])
 	if err != nil {
@@ -123,7 +123,7 @@ func (h *harness) pin(t *testing.T, id, version string) ServerView {
 
 func TestOpenTTDVersions(t *testing.T) {
 	t.Parallel()
-	h, releases := newM5Harness(t)
+	h, releases := newVersionsHarness(t)
 	ctx := WithActor(context.Background(), "alice")
 
 	for _, bad := range []string{"../x", testRelease} {
@@ -213,81 +213,5 @@ func TestWithoutVersionManager(t *testing.T) {
 	}
 	if _, err := h.m.ListOpenTTDVersions(context.Background(), false); err == nil {
 		t.Error("catalog without a version manager")
-	}
-}
-
-func TestRestoreBackup(t *testing.T) {
-	t.Parallel()
-	h := newM4Harness(t)
-	ctx := WithActor(context.Background(), "alice")
-	v := h.create(t, CreateRequest{Name: "Trains"}, "")
-	if _, err := h.m.UploadSave(ctx, v.ID, "kept.sav", strings.NewReader("OTTNkept"), false); err != nil {
-		t.Fatal(err)
-	}
-	file, err := h.m.CreateBackup(ctx, v.ID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.m.PatchSettings(ctx, v.ID, map[string]any{"network.server_name": "Planes", "network.max_clients": 7}); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.m.DeleteSave(ctx, v.ID, "kept.sav"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.m.UploadSave(ctx, v.ID, "later.sav", strings.NewReader("OTTNlater"), false); err != nil {
-		t.Fatal(err)
-	}
-	secrets, err := os.ReadFile(filepath.Join(h.dir(v.ID), "secrets.cfg"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	h.running(t, v.ID)
-	if _, err := h.m.RestoreBackup(ctx, v.ID, file.Name); !errors.Is(err, ErrConflict) {
-		t.Fatalf("restore of a running server: %v", err)
-	}
-	h.stop(t, v.ID)
-
-	result, err := h.m.RestoreBackup(ctx, v.ID, file.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.BackupName != file.Name || !slices.Contains(result.RestoredFiles, "save/kept.sav") {
-		t.Errorf("result = %+v", result)
-	}
-	if s := result.Server; s.Name != "Trains" || s.Config.MaxClients != v.Config.MaxClients || h.stored(t, v.ID).Name != "Trains" {
-		t.Errorf("restored server = %+v", s)
-	}
-	files, err := h.m.ListSaves(v.ID)
-	if err != nil || len(files) != 1 || files[0].Path != "kept.sav" {
-		t.Errorf("saves = %+v, %v", files, err)
-	}
-	if after, err := os.ReadFile(filepath.Join(h.dir(v.ID), "secrets.cfg")); err != nil || !bytes.Equal(after, secrets) {
-		t.Errorf("secrets.cfg changed: %v", err)
-	}
-	h.awaitEvent(t, events.TypeServerBackupsChanged, v.ID, 2)
-	if got := h.actions(t, v.ID); !slices.Contains(got, "alice "+activity.ActionBackupRestored) {
-		t.Errorf("activity = %v", got)
-	}
-	h.running(t, v.ID) // the restored server works
-	h.stop(t, v.ID)
-
-	for name, tc := range map[string]struct {
-		id, backup string
-		want       error
-	}{
-		"unknown server": {"nope", file.Name, ErrNotFound},
-		"traversal":      {v.ID, "../secrets.cfg", ErrInvalidInput},
-		"missing":        {v.ID, "backup-20000101-000000.tar.gz", ErrNotFound},
-	} {
-		if _, err := h.m.RestoreBackup(ctx, tc.id, tc.backup); !errors.Is(err, tc.want) {
-			t.Errorf("%s: %v, want %v", name, err, tc.want)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(h.opts.Config.BackupsDir(), v.ID, file.Name), []byte("junk"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.m.RestoreBackup(ctx, v.ID, file.Name); !errors.Is(err, ErrInvalidInput) {
-		t.Errorf("damaged archive: %v", err)
 	}
 }
