@@ -12,6 +12,7 @@
   import ManagerUpdateCard from '../components/ManagerUpdateCard.svelte';
   import OpenTTDVersionsCard from '../components/OpenTTDVersionsCard.svelte';
   import StatusPill from '../components/StatusPill.svelte';
+  import TwoFactorCard from '../components/TwoFactorCard.svelte';
   import { formatClock, formatDateTime, formatDuration, formatLatency, formatVersion } from '../lib/format';
   import { openttdView } from '../lib/status';
   import { system } from '../lib/system.svelte';
@@ -89,6 +90,8 @@
 </script>
 
 <div class="space-y-6">
+  <TwoFactorCard />
+
   <div class="grid items-start gap-6 xl:grid-cols-2">
     <Card title="Runtime" description="The manager and the OpenTTD build it uses by default">
       {#snippet actions()}

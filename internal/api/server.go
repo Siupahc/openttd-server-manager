@@ -190,6 +190,11 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	public(http.MethodGet, "/api/v1/public/servers/{id}", f(s.handlePublicServerStatus))
 
 	protected(http.MethodGet, "/api/v1/auth/me", f(s.handleMe))
+	protected(http.MethodGet, "/api/v1/auth/2fa", f(s.handleTwoFactorStatus))
+	protected(http.MethodPost, "/api/v1/auth/2fa/prepare", f(s.handlePrepareTwoFactor))
+	protected(http.MethodPost, "/api/v1/auth/2fa/enable", f(s.handleEnableTwoFactor))
+	protected(http.MethodPost, "/api/v1/auth/2fa/disable", f(s.handleDisableTwoFactor))
+	protected(http.MethodPost, "/api/v1/auth/2fa/recovery-codes", f(s.handleRegenerateRecoveryCodes))
 	protected(http.MethodGet, "/api/v1/system/info", f(s.handleSystemInfo))
 	protected(http.MethodGet, "/api/ws", webSocket)
 	protected(http.MethodGet, "/api/v1/settings/catalog", f(s.handleGetSettingsCatalog))

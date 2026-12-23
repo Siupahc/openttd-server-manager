@@ -94,7 +94,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := Migrate(t.Context(), conn); err != nil {
 		t.Fatalf("Migrate after reopen: %v", err)
 	}
-	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks,004_openttd_version,005_public_status,006_stats" {
+	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks,004_openttd_version,005_public_status,006_stats,007_two_factor" {
 		t.Errorf("applied versions = %q", got)
 	}
 	for _, table := range []string{"users", "sessions", "servers", "activity_log", "backup_schedules", "webhooks"} {
@@ -114,11 +114,16 @@ func TestMigrateAddsActivityLog(t *testing.T) {
 	}
 	const insertServer = `INSERT INTO servers (id, name, game_port, admin_port, created_at, updated_at) VALUES ('a', 'x', 3979, 14000, 'now', 'now')`
 	mustExec(t, conn, insertServer)
+	mustExec(t, conn, `INSERT INTO users (id, username, password_hash, created_at, updated_at) VALUES ('u', 'admin', 'x', 'now', 'now')`)
 
 	if err := Migrate(t.Context(), conn); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks,004_openttd_version,005_public_status,006_stats" {
+	// Existing accounts keep signing in with the password alone.
+	if got := queryString(t, conn, "SELECT COUNT(*) FROM users WHERE totp_secret = '' AND totp_pending_secret = ''"); got != "1" {
+		t.Errorf("users without two-factor authentication after upgrade = %s, want 1", got)
+	}
+	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks,004_openttd_version,005_public_status,006_stats,007_two_factor" {
 		t.Errorf("applied versions = %q", got)
 	}
 	if got := queryString(t, conn, "SELECT COUNT(*) FROM servers"); got != "1" {

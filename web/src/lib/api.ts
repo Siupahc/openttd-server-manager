@@ -182,6 +182,7 @@ export interface User {
   role: string;
   createdAt: string;
   updatedAt: string;
+  twoFactorEnabled: boolean;
 }
 
 export interface AuthStatus {
@@ -199,9 +200,11 @@ export interface AuthSession {
 export interface Credentials {
   username: string;
   password: string;
+  /** Two-factor or recovery code; asked for with the error `TWO_FACTOR_REQUIRED`. */
+  code?: string;
 }
 
-export interface SetupCredentials extends Credentials {
+export interface SetupCredentials extends Omit<Credentials, 'code'> {
   setupToken?: string;
 }
 
@@ -234,6 +237,57 @@ export function logout(): Promise<void> {
 
 export function getMe(): Promise<{ user: User }> {
   return apiFetch<{ user: User }>('/api/v1/auth/me');
+}
+
+export interface TwoFactorStatus {
+  enabled: boolean;
+  recoveryCodesLeft: number;
+}
+
+/** What an authenticator app needs: `uri` is the content of the QR code. */
+export interface TwoFactorSetup {
+  secret: string;
+  uri: string;
+}
+
+export function getTwoFactorStatus(): Promise<TwoFactorStatus> {
+  return apiFetch<TwoFactorStatus>('/api/v1/auth/2fa');
+}
+
+/** Generates a secret, which {@link enableTwoFactor} puts into effect. */
+export function prepareTwoFactor(password: string): Promise<TwoFactorSetup> {
+  return apiFetch<TwoFactorSetup>('/api/v1/auth/2fa/prepare', {
+    method: 'POST',
+    json: { password },
+    timeoutMs: AUTH_TIMEOUT_MS,
+  });
+}
+
+/** Signs out all other sessions and returns the recovery codes. */
+export async function enableTwoFactor(code: string): Promise<string[]> {
+  const { recoveryCodes } = await apiFetch<{ recoveryCodes: string[] }>('/api/v1/auth/2fa/enable', {
+    method: 'POST',
+    json: { code },
+  });
+  return recoveryCodes;
+}
+
+export function disableTwoFactor(password: string, code: string): Promise<void> {
+  return apiFetch<void>('/api/v1/auth/2fa/disable', {
+    method: 'POST',
+    json: { password, code },
+    timeoutMs: AUTH_TIMEOUT_MS,
+  });
+}
+
+/** Replaces the recovery codes and returns the new ones. */
+export async function regenerateRecoveryCodes(password: string, code: string): Promise<string[]> {
+  const { recoveryCodes } = await apiFetch<{ recoveryCodes: string[] }>('/api/v1/auth/2fa/recovery-codes', {
+    method: 'POST',
+    json: { password, code },
+    timeoutMs: AUTH_TIMEOUT_MS,
+  });
+  return recoveryCodes;
 }
 
 // --- Servers ----------------------------------------------------------------

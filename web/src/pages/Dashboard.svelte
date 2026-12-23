@@ -10,6 +10,7 @@
   import ServerCard from '../components/ServerCard.svelte';
   import ServerTable from '../components/ServerTable.svelte';
   import StatCard from '../components/StatCard.svelte';
+  import TwoFactorBanner from '../components/TwoFactorBanner.svelte';
   import { link } from '../lib/router.svelte';
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
@@ -60,6 +61,8 @@
 </script>
 
 <div class="space-y-6">
+  <TwoFactorBanner />
+
   <div class="grid grid-cols-2 gap-4">
     <StatCard
       label="Active servers"

@@ -62,6 +62,11 @@ func newTextLogger(w *syncBuffer) *slog.Logger {
 
 var protectedRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/api/v1/auth/me"},
+	{http.MethodGet, "/api/v1/auth/2fa"},
+	{http.MethodPost, "/api/v1/auth/2fa/prepare"},
+	{http.MethodPost, "/api/v1/auth/2fa/enable"},
+	{http.MethodPost, "/api/v1/auth/2fa/disable"},
+	{http.MethodPost, "/api/v1/auth/2fa/recovery-codes"},
 	{http.MethodGet, "/api/v1/system/info"},
 	{http.MethodGet, "/api/ws"},
 	{http.MethodGet, "/api/v1/servers"},

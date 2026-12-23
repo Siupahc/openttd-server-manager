@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -51,6 +52,8 @@ type User struct {
 	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// TwoFactorEnabled tells whether signing in takes a code too.
+	TwoFactorEnabled bool `json:"twoFactorEnabled"`
 }
 
 // Session is a freshly created login session.
@@ -93,6 +96,10 @@ type Service struct {
 	hashParams ArgonParams
 	dummyHash  string
 	hashSlots  chan struct{}
+
+	codeMu sync.Mutex
+	// codeAttempts holds the recent failed attempts at app codes by user ID.
+	codeAttempts map[string][]time.Time
 }
 
 // NewService returns a Service backed by a migrated database.
@@ -140,6 +147,8 @@ func NewService(db *sql.DB, opts Options) (*Service, error) {
 		hashParams: hashParams,
 		dummyHash:  dummy,
 		hashSlots:  make(chan struct{}, maxConcurrentHashes),
+
+		codeAttempts: make(map[string][]time.Time),
 	}, nil
 }
 
@@ -276,8 +285,10 @@ func (s *Service) Bootstrap(ctx context.Context, username, password string) erro
 }
 
 // Login checks the credentials and opens a new session. Unknown users and wrong
-// passwords both yield ErrInvalidCredentials.
-func (s *Service) Login(ctx context.Context, username, password string) (Session, error) {
+// passwords both yield ErrInvalidCredentials. Once the password is right, an
+// account with two-factor authentication answers ErrCodeRequired for an empty
+// code, ErrInvalidCode for a wrong one and ErrTooManyCodes after too many.
+func (s *Service) Login(ctx context.Context, username, password, code string) (Session, error) {
 	// Rejected regardless of the username, so this reveals nothing about it.
 	if password == "" || len(password) > MaxPasswordLength {
 		return Session{}, ErrInvalidCredentials
@@ -297,6 +308,10 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	if !found || !match {
 		return Session{}, ErrInvalidCredentials
 	}
+	user.TwoFactorEnabled, err = s.checkSecondFactor(ctx, user.ID, code)
+	if err != nil {
+		return Session{}, fmt.Errorf("login: %w", err)
+	}
 
 	secret, err := randomBytes(tokenBytes)
 	if err != nil {
@@ -309,11 +324,17 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	}
 	now := s.timestamp()
 	expiresAt := now.Add(s.ttl).Truncate(time.Second)
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
-		id, user.ID, HashToken(token), formatTime(expiresAt), formatTime(now),
-	); err != nil {
+	// If two-factor authentication was turned on since the check, which ends all
+	// other sessions, one opened with the password alone must not slip through.
+	opened, err := affected(s.db.ExecContext(ctx,
+		`INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+		 SELECT ?, id, ?, ?, ? FROM users WHERE id = ? AND (totp_secret = '' OR ?)`,
+		id, HashToken(token), formatTime(expiresAt), formatTime(now), user.ID, user.TwoFactorEnabled))
+	if err != nil {
 		return Session{}, fmt.Errorf("login: insert session: %w", err)
+	}
+	if !opened {
+		return Session{}, fmt.Errorf("login: %w", ErrCodeRequired)
 	}
 	return Session{Token: token, ExpiresAt: expiresAt, User: user}, nil
 }
@@ -327,8 +348,8 @@ func (s *Service) findUser(ctx context.Context, username string) (user User, pas
 	}
 	var createdAt, updatedAt string
 	err = s.db.QueryRowContext(ctx,
-		`SELECT id, username, role, created_at, updated_at, password_hash FROM users WHERE username = ?`, name,
-	).Scan(&user.ID, &user.Username, &user.Role, &createdAt, &updatedAt, &passwordHash)
+		`SELECT id, username, role, created_at, updated_at, totp_secret <> '', password_hash FROM users WHERE username = ?`, name,
+	).Scan(&user.ID, &user.Username, &user.Role, &createdAt, &updatedAt, &user.TwoFactorEnabled, &passwordHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, "", false, nil
 	}
@@ -362,11 +383,11 @@ func (s *Service) AuthenticateSession(ctx context.Context, rawToken string) (Ses
 	var user User
 	var sessionID, expires, createdAt, updatedAt string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT s.id, s.expires_at, u.id, u.username, u.role, u.created_at, u.updated_at
+		`SELECT s.id, s.expires_at, u.id, u.username, u.role, u.created_at, u.updated_at, u.totp_secret <> ''
 		   FROM sessions s
 		   JOIN users u ON u.id = s.user_id
 		  WHERE s.token_hash = ?`, tokenHash,
-	).Scan(&sessionID, &expires, &user.ID, &user.Username, &user.Role, &createdAt, &updatedAt)
+	).Scan(&sessionID, &expires, &user.ID, &user.Username, &user.Role, &createdAt, &updatedAt, &user.TwoFactorEnabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionInfo{}, ErrUnauthorized
 	}

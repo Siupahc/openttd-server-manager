@@ -64,6 +64,13 @@ func main() {
 	// one terminates the process immediately.
 	context.AfterFunc(ctx, stop)
 
+	if len(os.Args) > 1 {
+		if err := runCommand(ctx, os.Args[1:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(ctx); err != nil {
 		slog.Error("server failed", "error", err)
 		os.Exit(1)

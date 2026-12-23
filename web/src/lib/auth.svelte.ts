@@ -87,12 +87,15 @@ class AuthStore {
     }
   }
 
-  /** Creates the first administrator and signs in. Throws {@link ApiError}. */
+  /**
+   * Creates the first administrator and opens a session. The setup page stays
+   * until {@link finishSetup}. Throws {@link ApiError}.
+   */
   async setup(credentials: SetupCredentials): Promise<void> {
     try {
       const { user } = await setupAdmin(credentials);
       this.#setupTokenRequired = false;
-      this.#enter(user);
+      this.#user = user;
     } catch (error) {
       // Someone else completed the setup in the meantime.
       if (error instanceof ApiError && error.status === 409) {
@@ -101,6 +104,21 @@ class AuthStore {
       }
       throw error;
     }
+  }
+
+  /** Enters the application after {@link setup}. */
+  finishSetup(): void {
+    const user = untrack(() => this.#user);
+    if (user) this.#enter(user);
+  }
+
+  /** Records whether the account now has two-factor authentication. */
+  setTwoFactor(enabled: boolean): void {
+    untrack(() => {
+      if (this.#user && this.#user.twoFactorEnabled !== enabled) {
+        this.#user = { ...this.#user, twoFactorEnabled: enabled };
+      }
+    });
   }
 
   /** Throws {@link ApiError}. */
@@ -131,7 +149,9 @@ class AuthStore {
   /** Drops a session the manager no longer accepts. */
   expire(): void {
     untrack(() => {
-      if (this.#phase === 'authenticated') this.#leave('Your session has expired. Sign in again.');
+      // During the setup, there is a session once the account exists.
+      const signedIn = this.#phase === 'authenticated' || (this.#phase === 'setup' && this.#user !== null);
+      if (signedIn) this.#leave('Your session has expired. Sign in again.');
     });
   }
 

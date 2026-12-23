@@ -13,7 +13,6 @@
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
   import Alert from './Alert.svelte';
-  import ConfirmModal from './ConfirmModal.svelte';
   import Sidebar from './Sidebar.svelte';
   import Topbar from './Topbar.svelte';
   import UpdateBanner from './UpdateBanner.svelte';
@@ -78,9 +77,6 @@
   onkeydown={(event) => {
     if (event.key === 'Escape') drawerOpen = false;
   }}
-  onbeforeunload={(event) => {
-    if (router.dirty) event.preventDefault();
-  }}
 />
 
 <Sidebar
@@ -127,14 +123,3 @@
     {/if}
   </main>
 </div>
-
-{#if router.leaving}
-  <ConfirmModal
-    title="Leave without saving?"
-    confirmLabel="Discard and leave"
-    onconfirm={() => router.confirmLeave()}
-    oncancel={() => router.cancelLeave()}
-  >
-    <p>What you entered on this page is not saved and will be lost.</p>
-  </ConfirmModal>
-{/if}

@@ -15,6 +15,8 @@ const (
 	CodeBadRequest         = "BAD_REQUEST"
 	CodeInvalidInput       = "INVALID_INPUT"
 	CodeInvalidCredentials = "INVALID_CREDENTIALS"
+	CodeTwoFactorRequired  = "TWO_FACTOR_REQUIRED"
+	CodeInvalidCode        = "INVALID_CODE"
 	CodeAlreadyConfigured  = "ALREADY_CONFIGURED"
 	CodeConflict           = "CONFLICT"
 	CodeNoPortsAvailable   = "NO_PORTS_AVAILABLE"

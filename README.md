@@ -109,6 +109,18 @@ docker run -d \
   ghcr.io/siupahc/openttd-server-manager:latest
 ```
 
+### Two-factor authentication
+
+Turn it on right after creating the admin account, or later under **System & Diagnostics**. It works with any authenticator app (Google Authenticator, Authy, Aegis, password managers…) and gives you ten single-use recovery codes.
+
+Lost both your device and the recovery codes? Turn it off from the host, then sign in with your password:
+
+```bash
+docker exec openttd-manager openttd-manager reset-2fa <username>
+```
+
+If every code is rejected, the clock of the host is probably wrong: codes depend on the time, with a tolerance of 30 seconds.
+
 ### Updating
 
 The web panel notifies you when a new release is available. Update with:

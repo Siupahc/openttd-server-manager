@@ -179,7 +179,7 @@ func TestWebSocketChatActor(t *testing.T) {
 	if err := authSvc.Bootstrap(ctx, "alice", "correct-horse-battery"); err != nil {
 		t.Fatal(err)
 	}
-	session, err := authSvc.Login(ctx, "alice", "correct-horse-battery")
+	session, err := authSvc.Login(ctx, "alice", "correct-horse-battery", "")
 	if err != nil {
 		t.Fatal(err)
 	}

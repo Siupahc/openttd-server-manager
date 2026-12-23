@@ -5,6 +5,7 @@
   import Alert from './components/Alert.svelte';
   import AppShell from './components/AppShell.svelte';
   import BrandMark from './components/BrandMark.svelte';
+  import ConfirmModal from './components/ConfirmModal.svelte';
   import ToastContainer from './components/ToastContainer.svelte';
   import { auth } from './lib/auth.svelte';
   import { router } from './lib/router.svelte';
@@ -77,6 +78,13 @@
   <title>{title} · OpenTTD Server Manager</title>
 </svelte:head>
 
+<!-- Here rather than in the application frame: the setup page has something to lose too. -->
+<svelte:window
+  onbeforeunload={(event) => {
+    if (router.dirty) event.preventDefault();
+  }}
+/>
+
 {#if publicRoute}
   <PublicStatus id={publicRoute.params.id} ontitle={(next) => (publicTitle = next)} />
 {:else if auth.phase === 'authenticated'}
@@ -103,6 +111,17 @@
       </p>
     {/if}
   </main>
+{/if}
+
+{#if router.leaving}
+  <ConfirmModal
+    title="Leave without saving?"
+    confirmLabel="Discard and leave"
+    onconfirm={() => router.confirmLeave()}
+    oncancel={() => router.cancelLeave()}
+  >
+    <p>What is on this page is not saved and will be lost.</p>
+  </ConfirmModal>
 {/if}
 
 <ToastContainer />

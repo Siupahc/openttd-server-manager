@@ -17,6 +17,9 @@ import (
 type Credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// Code is a two-factor or recovery code, for accounts that need one: a login
+	// without it is answered with TWO_FACTOR_REQUIRED.
+	Code string `json:"code"`
 }
 
 // SetupRequest is the body of POST /api/v1/auth/setup.
@@ -82,9 +85,7 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if s.setupToken != "" {
 		if ok, retryAfter := s.setups.allow(clientIP(r, s.trustedProxies)); !ok {
-			seconds := max(1, int(math.Ceil(retryAfter.Seconds())))
-			w.Header().Set("Retry-After", strconv.Itoa(seconds))
-			WriteError(w, http.StatusTooManyRequests, CodeRateLimited, "too many setup attempts, try again later")
+			rateLimited(w, retryAfter, "too many setup attempts, try again later")
 			return
 		}
 	}
@@ -121,11 +122,24 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// allowPasswordAttempt applies the per client limit on password checks. If it is
+// exceeded, it answers the request and returns false.
+func (s *Server) allowPasswordAttempt(w http.ResponseWriter, r *http.Request) bool {
+	ok, retryAfter := s.logins.allow(clientIP(r, s.trustedProxies))
+	if !ok {
+		rateLimited(w, retryAfter, "Too many attempts. Wait a minute before trying again.")
+	}
+	return ok
+}
+
+func rateLimited(w http.ResponseWriter, retryAfter time.Duration, message string) {
+	seconds := max(1, int(math.Ceil(retryAfter.Seconds())))
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	WriteError(w, http.StatusTooManyRequests, CodeRateLimited, message)
+}
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if ok, retryAfter := s.logins.allow(clientIP(r, s.trustedProxies)); !ok {
-		seconds := max(1, int(math.Ceil(retryAfter.Seconds())))
-		w.Header().Set("Retry-After", strconv.Itoa(seconds))
-		WriteError(w, http.StatusTooManyRequests, CodeRateLimited, "too many login attempts, try again later")
+	if !s.allowPasswordAttempt(w, r) {
 		return
 	}
 	var creds Credentials
@@ -137,9 +151,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 // startSession logs in and answers with the session cookie.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, creds Credentials, status int) {
-	session, err := s.auth.Login(r.Context(), creds.Username, creds.Password)
+	session, err := s.auth.Login(r.Context(), creds.Username, creds.Password, creds.Code)
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		WriteError(w, http.StatusUnauthorized, CodeInvalidCredentials, auth.ErrInvalidCredentials.Error())
+		return
+	}
+	if writeCodeError(w, http.StatusUnauthorized, err) {
 		return
 	}
 	if err != nil {

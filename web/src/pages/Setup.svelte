@@ -1,17 +1,23 @@
 <script lang="ts">
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import Alert from '../components/Alert.svelte';
   import AuthLayout from '../components/AuthLayout.svelte';
   import FormField from '../components/FormField.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
+  import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
   import { ApiError } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { utf8Length } from '../lib/format';
+
+  /** The account comes first, then the offer to protect it better. */
+  type Step = 'account' | 'offer' | 'two-factor';
 
   type Field = 'token' | 'username' | 'password' | 'confirm';
 
   const USERNAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
+  let step = $state<Step>('account');
   let setupToken = $state('');
   let username = $state('');
   let password = $state('');
@@ -57,6 +63,7 @@
         password,
         setupToken: auth.setupTokenRequired ? setupToken.trim() : undefined,
       });
+      step = 'offer';
     } catch (error) {
       failure = error instanceof ApiError ? error.message : String(error);
     } finally {
@@ -65,91 +72,121 @@
   }
 </script>
 
-<AuthLayout
-  title="Create admin account"
-  description="This account controls every server on this manager."
->
-  <form class="space-y-3" novalidate onsubmit={submit}>
-    {#if failure}
-      <Alert>{failure}</Alert>
-    {/if}
+{#if step === 'account'}
+  <AuthLayout
+    title="Create admin account"
+    description="This account controls every server on this manager."
+  >
+    <form class="space-y-3" novalidate onsubmit={submit}>
+      {#if failure}
+        <Alert>{failure}</Alert>
+      {/if}
 
-    {#if auth.setupTokenRequired}
+      {#if auth.setupTokenRequired}
+        <FormField
+          id="setup-token"
+          label="Setup token"
+          hint="Printed in the manager startup logs (docker compose logs openttd-manager)."
+          error={shown('token')}
+        >
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            id="setup-token"
+            class="input font-mono"
+            autocomplete="one-time-code"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+            autofocus
+            placeholder="Paste the one-time token from logs"
+            aria-invalid={shown('token') !== undefined}
+            aria-describedby="setup-token-help"
+            bind:value={setupToken}
+            onblur={() => (touched.token = setupToken !== '')}
+          />
+        </FormField>
+      {/if}
+
       <FormField
-        id="setup-token"
-        label="Setup token"
-        hint="Printed in the manager startup logs (docker compose logs openttd-manager)."
-        error={shown('token')}
+        id="setup-username"
+        label="Username"
+        hint="3–64 characters: letters, digits, . _ -"
+        error={shown('username')}
       >
         <!-- svelte-ignore a11y_autofocus -->
         <input
-          id="setup-token"
-          class="input font-mono"
-          autocomplete="one-time-code"
+          id="setup-username"
+          class="input"
+          autocomplete="username"
           autocapitalize="off"
           spellcheck="false"
           required
-          autofocus
-          placeholder="Paste the one-time token from logs"
-          aria-invalid={shown('token') !== undefined}
-          aria-describedby="setup-token-help"
-          bind:value={setupToken}
-          onblur={() => (touched.token = setupToken !== '')}
+          autofocus={!auth.setupTokenRequired}
+          aria-invalid={shown('username') !== undefined}
+          aria-describedby="setup-username-help"
+          bind:value={username}
+          onblur={() => (touched.username = username !== '')}
         />
       </FormField>
+
+      <FormField id="setup-password" label="Password" hint="At least 8 characters." error={shown('password')}>
+        <PasswordInput
+          id="setup-password"
+          autocomplete="new-password"
+          required
+          invalid={shown('password') !== undefined}
+          bind:value={password}
+          onblur={() => (touched.password = password !== '')}
+        />
+      </FormField>
+
+      <FormField id="setup-confirm" label="Confirm password" error={shown('confirm')}>
+        <PasswordInput
+          id="setup-confirm"
+          autocomplete="new-password"
+          required
+          invalid={shown('confirm') !== undefined}
+          bind:value={confirm}
+          onblur={() => (touched.confirm = confirm !== '')}
+        />
+      </FormField>
+
+      <button type="submit" class="btn btn-primary w-full !py-2" disabled={submitting}>
+        {#if submitting}
+          <LoaderCircle class="size-4 animate-spin" />
+          Creating account…
+        {:else}
+          Create account
+        {/if}
+      </button>
+    </form>
+  </AuthLayout>
+{:else}
+  <AuthLayout
+    title="Protect your account"
+    description="Two-factor authentication asks for a code from your phone when you sign in."
+  >
+    {#if step === 'offer'}
+      <div class="space-y-3">
+        <p class="text-sm text-muted">
+          This account controls every server. With an authenticator app, a leaked or guessed password
+          is not enough to take it over. It takes a minute.
+        </p>
+        <button type="button" class="btn btn-primary w-full !py-2" onclick={() => (step = 'two-factor')}>
+          <ShieldCheck class="size-4" />
+          Set up two-factor
+        </button>
+        <button type="button" class="btn btn-secondary w-full !py-2" onclick={() => auth.finishSetup()}>
+          Skip for now
+        </button>
+      </div>
+    {:else}
+      <TwoFactorSetup
+        knownPassword={password}
+        cancelLabel="Skip for now"
+        oncancel={() => auth.finishSetup()}
+        ondone={() => auth.finishSetup()}
+      />
     {/if}
-
-    <FormField
-      id="setup-username"
-      label="Username"
-      hint="3–64 characters: letters, digits, . _ -"
-      error={shown('username')}
-    >
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        id="setup-username"
-        class="input"
-        autocomplete="username"
-        autocapitalize="off"
-        spellcheck="false"
-        required
-        autofocus={!auth.setupTokenRequired}
-        aria-invalid={shown('username') !== undefined}
-        aria-describedby="setup-username-help"
-        bind:value={username}
-        onblur={() => (touched.username = username !== '')}
-      />
-    </FormField>
-
-    <FormField id="setup-password" label="Password" hint="At least 8 characters." error={shown('password')}>
-      <PasswordInput
-        id="setup-password"
-        autocomplete="new-password"
-        required
-        invalid={shown('password') !== undefined}
-        bind:value={password}
-        onblur={() => (touched.password = password !== '')}
-      />
-    </FormField>
-
-    <FormField id="setup-confirm" label="Confirm password" error={shown('confirm')}>
-      <PasswordInput
-        id="setup-confirm"
-        autocomplete="new-password"
-        required
-        invalid={shown('confirm') !== undefined}
-        bind:value={confirm}
-        onblur={() => (touched.confirm = confirm !== '')}
-      />
-    </FormField>
-
-    <button type="submit" class="btn btn-primary w-full !py-2" disabled={submitting}>
-      {#if submitting}
-        <LoaderCircle class="size-4 animate-spin" />
-        Creating account…
-      {:else}
-        Create account
-      {/if}
-    </button>
-  </form>
-</AuthLayout>
+  </AuthLayout>
+{/if}

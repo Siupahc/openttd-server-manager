@@ -74,7 +74,7 @@ func setupAdmin(t *testing.T, svc *Service) User {
 
 func login(t *testing.T, svc *Service) Session {
 	t.Helper()
-	session, err := svc.Login(t.Context(), "admin", testPassword)
+	session, err := svc.Login(t.Context(), "admin", testPassword, "")
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
@@ -206,12 +206,12 @@ func TestSetupAdmin(t *testing.T) {
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"id", "username", "role", "createdAt", "updatedAt"} {
+	for _, key := range []string{"id", "username", "role", "createdAt", "updatedAt", "twoFactorEnabled"} {
 		if _, ok := fields[key]; !ok {
 			t.Errorf("JSON key %q missing in %s", key, encoded)
 		}
 	}
-	if len(fields) != 5 {
+	if len(fields) != 6 {
 		t.Errorf("unexpected JSON fields: %s", encoded)
 	}
 
@@ -305,7 +305,7 @@ func TestLoginAndAuthenticate(t *testing.T) {
 		"huge password":  {"admin", strings.Repeat("p", 4096)},
 		"padded":         {"admin", " " + testPassword},
 	} {
-		if _, err := svc.Login(t.Context(), creds[0], creds[1]); !errors.Is(err, ErrInvalidCredentials) {
+		if _, err := svc.Login(t.Context(), creds[0], creds[1], ""); !errors.Is(err, ErrInvalidCredentials) {
 			t.Errorf("%s: err = %v, want ErrInvalidCredentials", name, err)
 		}
 	}
@@ -313,7 +313,7 @@ func TestLoginAndAuthenticate(t *testing.T) {
 		t.Fatalf("failed logins created %d sessions", n)
 	}
 
-	session, err := svc.Login(t.Context(), " ADMIN ", testPassword)
+	session, err := svc.Login(t.Context(), " ADMIN ", testPassword, "")
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
@@ -385,7 +385,7 @@ func TestLoginReportsCorruptedStoredHash(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), `UPDATE users SET password_hash = 'garbage'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Login(t.Context(), "admin", testPassword); !errors.Is(err, ErrInvalidHash) {
+	if _, err := svc.Login(t.Context(), "admin", testPassword, ""); !errors.Is(err, ErrInvalidHash) {
 		t.Errorf("err = %v, want ErrInvalidHash", err)
 	}
 }
@@ -399,7 +399,7 @@ func TestLoginHonoursCancellationWhileWaitingToHash(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := svc.Login(ctx, "admin", testPassword); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := svc.Login(ctx, "admin", testPassword, ""); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("err = %v, want DeadlineExceeded", err)
 	}
 }
