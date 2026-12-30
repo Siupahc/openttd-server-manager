@@ -40,6 +40,10 @@ type ServerService interface {
 
 	UpdateServer(ctx context.Context, id string, req server.UpdateServerRequest) (server.ServerView, error)
 	GetSettings(id string) (server.SettingsResponse, error)
+	// GetAdminAccess answers ErrForbidden for a server that keeps its admin
+	// port to the manager.
+	GetAdminAccess(id string) (server.AdminAccess, error)
+	RotateAdminPassword(ctx context.Context, id string) error
 	PatchSettings(ctx context.Context, id string, patch map[string]any) (server.PatchSettingsResult, error)
 	GetRawConfig(id string, file settings.ConfigFile) (server.RawConfigResponse, error)
 	PutRawConfig(ctx context.Context, id string, file settings.ConfigFile, content string) (server.ServerView, error)

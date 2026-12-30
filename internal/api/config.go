@@ -47,6 +47,25 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, view)
 }
 
+// handleGetAdminAccess tells the admin port of a server and its password, to a
+// signed in user and only for a server that allows it.
+func (s *Server) handleGetAdminAccess(w http.ResponseWriter, r *http.Request) {
+	access, err := s.servers.GetAdminAccess(r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, access)
+}
+
+func (s *Server) handleRotateAdminPassword(w http.ResponseWriter, r *http.Request) {
+	if err := s.servers.RotateAdminPassword(r.Context(), r.PathValue("id")); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeNoContent(w)
+}
+
 // settingsLanguage is the language the settings of a request are described in:
 // the one ?lang= names, else the one the user chose for the UI. A language the
 // catalogs do not exist in gets them in English.

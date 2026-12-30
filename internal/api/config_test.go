@@ -22,6 +22,8 @@ func TestConfigAndSavesRoutesRequireAuth(t *testing.T) {
 		{http.MethodPatch, "/api/v1/servers/a"},
 		{http.MethodGet, "/api/v1/servers/a/settings"},
 		{http.MethodPatch, "/api/v1/servers/a/settings"},
+		{http.MethodGet, "/api/v1/servers/a/admin-access"},
+		{http.MethodPost, "/api/v1/servers/a/admin-access/rotate"},
 		{http.MethodPatch, "/api/v1/auth/me"},
 		{http.MethodGet, "/api/v1/servers/a/config/openttd.cfg"},
 		{http.MethodPut, "/api/v1/servers/a/config/openttd.cfg"},
@@ -279,6 +281,30 @@ func TestConfigWithServerManager(t *testing.T) {
 			t.Errorf("%s: error = %+v", path, got)
 		}
 	}
+}
+
+func TestAdminAccessRoutes(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t, testOptions{})
+	client := env.login(t)
+	call := routeCaller(t, env, client)
+
+	body := call(http.MethodGet, "/api/v1/servers/a/admin-access", "", 200, "admin access a")
+	if got := decode[server.AdminAccess](t, body); got.Port != 14000 || got.Password != "admin-secret" {
+		t.Errorf("admin access = %s", body)
+	}
+	call(http.MethodPost, "/api/v1/servers/a/admin-access/rotate", "", 204, "rotate admin password a")
+
+	// A server that keeps its admin port to the manager tells nothing about it.
+	env.servers.reset(fmt.Errorf("%w: admin port access is not enabled for this server", server.ErrForbidden))
+	resp, text := send(t, client, http.MethodGet, env.url+"/api/v1/servers/a/admin-access", "")
+	expectError(t, resp, text, http.StatusForbidden, CodeForbidden)
+	if strings.Contains(text, "admin-secret") || strings.Contains(text, "14000") {
+		t.Errorf("refusal tells the admin access: %s", text)
+	}
+	env.servers.reset(fmt.Errorf("%w: stop the server before changing its admin password", server.ErrConflict))
+	resp, text = send(t, client, http.MethodPost, env.url+"/api/v1/servers/a/admin-access/rotate", "")
+	expectError(t, resp, text, http.StatusConflict, CodeConflict)
 }
 
 func TestProfileLanguageLocalizesSettings(t *testing.T) {

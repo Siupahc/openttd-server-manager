@@ -89,6 +89,40 @@ const messages: Messages = {
   Discard: 'Zahodit',
   'Save behavior': 'Uložit chování',
 
+  // components/AdminAccessCard.svelte, lib/admin-access.ts
+  'Admin port access enabled': 'Přístup k admin portu povolen',
+  'Admin port access disabled': 'Přístup k admin portu zakázán',
+  'Admin password changed': 'Heslo admin portu změněno',
+  'Update every tool that used the old one.': 'Upravte všechny nástroje, které používaly to původní.',
+  'Reveal the value and copy it by hand.': 'Zobrazte hodnotu a zkopírujte ji ručně.',
+  'Admin port for external tools': 'Admin port pro externí nástroje',
+  'Lets a metrics exporter or a bot connect to the admin port of this server':
+    'Umožní připojit k admin portu tohoto serveru exportér metrik nebo bota',
+  'Share the admin port': 'Sdílet admin port',
+  'Shows the admin port and its password to signed-in users. Whoever has them controls the game completely: console, saves, kicks and bans.':
+    'Zobrazí přihlášeným uživatelům admin port a jeho heslo. Kdo je má, ovládá hru úplně: konzoli, ukládání, vyhazování i bany.',
+  'Admin port': 'Admin port',
+  'This is the port inside the container. Publish it in your Docker setup, or put the tool on the same Docker network, before connecting from elsewhere.':
+    'Jde o port uvnitř kontejneru. Než se k němu připojíte odjinud, publikujte jej v konfiguraci Dockeru, nebo nástroj připojte do stejné sítě Dockeru.',
+  Password: 'Heslo',
+  Hide: 'Skrýt',
+  Reveal: 'Zobrazit',
+  Copy: 'Kopírovat',
+  'Show the credentials': 'Zobrazit přístupové údaje',
+  'Environment for openttd-metrics': 'Proměnné prostředí pro openttd-metrics',
+  'For <link>openttd-metrics</link>, which sends the statistics of the game to InfluxDB and Grafana. <code>OTTD_HOST</code> has to be an address the tool reaches this container at; <code>OTTD_SAVE_DIR</code> is only read if the data directory is mounted into the tool too.':
+    'Pro <link>openttd-metrics</link>, které posílá statistiky hry do InfluxDB a Grafany. <code>OTTD_HOST</code> musí být adresa, na které nástroj tento kontejner dosáhne; <code>OTTD_SAVE_DIR</code> se čte jen tehdy, když je datový adresář připojen i do nástroje.',
+  'Stop the server to change the password: OpenTTD only reads it when it starts.':
+    'Chcete-li heslo změnit, zastavte server: OpenTTD jej načítá jen při startu.',
+  'A new password locks out every tool that has the current one.':
+    'Nové heslo odřízne všechny nástroje, které mají to stávající.',
+  'Change the password': 'Změnit heslo',
+  'While this is off, the password of the admin port stays with the manager. Switching it off later does not take the password back from tools that already have it: change the password for that.':
+    'Dokud je vypnuto, heslo admin portu zůstává jen u manageru. Pozdější vypnutí heslo nástrojům, které jej už mají, neodebere: k tomu heslo změňte.',
+  'Admin port access failed': 'Přístup k admin portu selhal',
+  'Change the admin password?': 'Změnit heslo admin portu?',
+  'The manager makes a new random password. Every tool that connects with the current one stops working until it is given the new one.':
+    'Manager vytvoří nové náhodné heslo. Všechny nástroje, které se připojují tím stávajícím, přestanou fungovat, dokud nedostanou nové.',
 };
 
 export default messages;

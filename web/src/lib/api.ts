@@ -460,6 +460,10 @@ export interface ServerView {
   publicStatus: boolean;
   /** Hostname or IP, without port, shown in invites; empty uses the panel's host. */
   publicHost: string;
+  /** Whether other tools may be given the admin port and its password; see `getAdminAccess`. */
+  adminAccess: boolean;
+  /** The admin port, inside the container. Only set with `adminAccess`. */
+  adminPort?: number;
   createdAt: string;
   updatedAt: string;
   config: ConfigSummary;
@@ -620,6 +624,8 @@ export interface UpdateServerRequest {
   publicStatus?: boolean;
   /** A bare hostname or IP: no scheme, port or path. Empty clears it. */
   publicHost?: string;
+  /** Lets signed in users read the admin port's password, for other tools. */
+  adminAccess?: boolean;
 }
 
 /** Renaming may be applied live over the admin port. */
@@ -631,6 +637,27 @@ export function updateServer(id: string, request: UpdateServerRequest): Promise<
     json: request,
     timeoutMs: UPDATE_TIMEOUT_MS,
   });
+}
+
+// --- Admin port access ------------------------------------------------------
+
+/** What a tool other than the manager needs to connect to a server's admin port. */
+export interface AdminAccess {
+  /** The admin port inside the container. */
+  port: number;
+  password: string;
+  /** A process is using the password right now. */
+  running: boolean;
+}
+
+/** Fails with 403 unless the server has `adminAccess`. */
+export function getAdminAccess(id: string): Promise<AdminAccess> {
+  return apiFetch<AdminAccess>(serverPath(id, '/admin-access'));
+}
+
+/** Replaces the admin password with a new random one. The server has to be stopped. */
+export function rotateAdminPassword(id: string): Promise<void> {
+  return apiFetch<void>(serverPath(id, '/admin-access/rotate'), { method: 'POST' });
 }
 
 // --- Public status ----------------------------------------------------------

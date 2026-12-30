@@ -32,6 +32,7 @@ function server({
     effectiveVersion,
     flavor: 'vanilla',
     publicStatus,
+    adminAccess: false,
     publicHost,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',

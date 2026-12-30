@@ -20,7 +20,11 @@ const (
 	DefaultOpenTTDBin     = "openttd"
 	DefaultPortRangeStart = 3979
 	DefaultPortRangeEnd   = 3999
-	DefaultLogLevel       = "info"
+	// The admin ports of the servers come from a range of their own, which is
+	// only published to let other tools reach them.
+	DefaultAdminPortRangeStart = 14000
+	DefaultAdminPortRangeEnd   = 14999
+	DefaultLogLevel            = "info"
 )
 
 const (
@@ -36,9 +40,14 @@ type Config struct {
 	OpenTTDBin     string
 	PortRangeStart int
 	PortRangeEnd   int
-	LogLevel       string
-	AdminUser      string
-	AdminPassword  string
+	// AdminPortRangeStart and AdminPortRangeEnd bound the admin ports assigned
+	// to new servers (ADMIN_PORT_RANGE_START, ADMIN_PORT_RANGE_END). Ports of
+	// the game range are skipped.
+	AdminPortRangeStart int
+	AdminPortRangeEnd   int
+	LogLevel            string
+	AdminUser           string
+	AdminPassword       string
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
 	// believed (TRUSTED_PROXIES). Empty means that none is.
 	TrustedProxies []netip.Prefix
@@ -105,8 +114,12 @@ func load(getenv func(string) string) (Config, error) {
 		OpenTTDBin:     str("OPENTTD_BIN", DefaultOpenTTDBin),
 		PortRangeStart: port("PORT_RANGE_START", DefaultPortRangeStart),
 		PortRangeEnd:   port("PORT_RANGE_END", DefaultPortRangeEnd),
-		LogLevel:       strings.ToLower(str("LOG_LEVEL", DefaultLogLevel)),
-		AdminUser:      str("ADMIN_USER", ""),
+
+		AdminPortRangeStart: port("ADMIN_PORT_RANGE_START", DefaultAdminPortRangeStart),
+		AdminPortRangeEnd:   port("ADMIN_PORT_RANGE_END", DefaultAdminPortRangeEnd),
+
+		LogLevel:  strings.ToLower(str("LOG_LEVEL", DefaultLogLevel)),
+		AdminUser: str("ADMIN_USER", ""),
 		// Passwords are taken verbatim: surrounding spaces may be intentional.
 		AdminPassword:      getenv("ADMIN_PASSWORD"),
 		TrustedProxies:     trustedProxies,
@@ -146,6 +159,19 @@ func (c Config) Validate() error {
 	if c.PortRangeStart > c.PortRangeEnd {
 		errs = append(errs, fmt.Errorf("PORT_RANGE_START %d must not exceed PORT_RANGE_END %d", c.PortRangeStart, c.PortRangeEnd))
 	}
+	// A zero admin range is one that was not set: the defaults.
+	adminStart, adminEnd := c.AdminPortRange()
+	switch {
+	case adminStart <= 0 || adminStart > maxPort:
+		errs = append(errs, fmt.Errorf("ADMIN_PORT_RANGE_START %d must be between 1 and %d", adminStart, maxPort))
+	case adminEnd <= 0 || adminEnd > maxPort:
+		errs = append(errs, fmt.Errorf("ADMIN_PORT_RANGE_END %d must be between 1 and %d", adminEnd, maxPort))
+	case adminStart > adminEnd:
+		errs = append(errs, fmt.Errorf("ADMIN_PORT_RANGE_START %d must not exceed ADMIN_PORT_RANGE_END %d", adminStart, adminEnd))
+	case adminStart >= c.PortRangeStart && adminEnd <= c.PortRangeEnd:
+		errs = append(errs, fmt.Errorf("admin ports %d-%d must not lie within the game ports %d-%d",
+			adminStart, adminEnd, c.PortRangeStart, c.PortRangeEnd))
+	}
 	if _, err := parseLevel(c.LogLevel); err != nil {
 		errs = append(errs, err)
 	}
@@ -158,6 +184,15 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("ARM64_BUILDS_REPO %q must look like owner/repo", c.ARM64BuildsRepo))
 	}
 	return errors.Join(errs...)
+}
+
+// AdminPortRange returns the first and last admin port assigned to new servers.
+// A Config that names none, such as one built by hand, gets the defaults.
+func (c Config) AdminPortRange() (start, end int) {
+	if c.AdminPortRangeStart == 0 && c.AdminPortRangeEnd == 0 {
+		return DefaultAdminPortRangeStart, DefaultAdminPortRangeEnd
+	}
+	return c.AdminPortRangeStart, c.AdminPortRangeEnd
 }
 
 // validRepo reports whether s is a GitHub "owner/repo" name. The repository
@@ -256,6 +291,8 @@ func (c Config) LogValue() slog.Value {
 		slog.String("openttdBin", c.OpenTTDBin),
 		slog.Int("portRangeStart", c.PortRangeStart),
 		slog.Int("portRangeEnd", c.PortRangeEnd),
+		slog.Int("adminPortRangeStart", c.AdminPortRangeStart),
+		slog.Int("adminPortRangeEnd", c.AdminPortRangeEnd),
 		slog.String("logLevel", c.LogLevel),
 		slog.String("adminUser", c.AdminUser),
 		slog.String("adminPassword", password),

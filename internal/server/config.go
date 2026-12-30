@@ -42,6 +42,9 @@ type UpdateServerRequest struct {
 	// PublicHost is a hostname or IP without scheme, port or path; see
 	// validatePublicHost. Empty clears it.
 	PublicHost *string `json:"publicHost,omitempty"`
+	// AdminAccess lets signed in users read the admin port and its password,
+	// for other tools to connect with; see Manager.GetAdminAccess.
+	AdminAccess *bool `json:"adminAccess,omitempty"`
 }
 
 // fields names what the request changes.
@@ -60,6 +63,7 @@ func (r UpdateServerRequest) fields() []string {
 		{"OpenTTD version", r.OpenTTDVersion != nil},
 		{"public status", r.PublicStatus != nil},
 		{"public host", r.PublicHost != nil},
+		{"admin port access", r.AdminAccess != nil},
 	} {
 		if f.set {
 			names = append(names, f.name)
@@ -366,6 +370,9 @@ func (m *Manager) UpdateServer(ctx context.Context, id string, req UpdateServerR
 	}
 	if req.PublicStatus != nil {
 		rec.PublicStatus = *req.PublicStatus
+	}
+	if req.AdminAccess != nil {
+		rec.AdminAccess = *req.AdminAccess
 	}
 	if req.PublicHost != nil {
 		host, err := validatePublicHost(*req.PublicHost)

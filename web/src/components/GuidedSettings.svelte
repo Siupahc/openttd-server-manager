@@ -9,6 +9,7 @@
   import { isActive } from '../lib/server-meta';
   import { SettingsSession, type SaveOutcome } from '../lib/settings.svelte';
   import { toasts } from '../lib/toasts.svelte';
+  import AdminAccessCard from './AdminAccessCard.svelte';
   import Alert from './Alert.svelte';
   import Card from './Card.svelte';
   import OutdatedNotice from './OutdatedNotice.svelte';
@@ -57,6 +58,20 @@
       .toLowerCase(),
   );
   const showBehavior = $derived(behaviorDirty || behaviorTerms.includes(needle));
+  /** The same for the admin port card, which saves on its own. */
+  const ADMIN_ACCESS_TERMS = [
+    msg('Admin port for external tools'),
+    msg('Share the admin port'),
+    msg('Admin port'),
+    msg('Password'),
+    'openttd-metrics',
+  ];
+  const adminAccessTerms = $derived(
+    ADMIN_ACCESS_TERMS.map((term) => t(term))
+      .join(' ')
+      .toLowerCase(),
+  );
+  const showAdminAccess = $derived(adminAccessTerms.includes(needle));
   const pending = $derived(new Set(server.runtime.pendingRestart));
   const active = $derived(isActive(server.runtime.state));
 
@@ -148,6 +163,9 @@
 <div class="space-y-4">
   <div hidden={!showBehavior}>
     <ServerBehaviorCard {server} ondirty={(dirty) => (behaviorDirty = dirty)} />
+  </div>
+  <div hidden={!showAdminAccess}>
+    <AdminAccessCard {server} />
   </div>
 
   {#if !session.data}

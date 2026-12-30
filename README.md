@@ -29,6 +29,7 @@ A self-hosted control panel built in **Go** and **Svelte**, designed to be fast,
 - **Content & versions:** savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher for vanilla OpenTTD and [JGR's Patch Pack](#jgrs-patch-pack-jgrpp).
 - **Ops-ready:** scheduled backups with 1-click restore, Discord/Slack/HTTP webhooks, activity log, and release update alerts.
 - **English and Czech:** every user picks the [language](#language) of the panel; the OpenTTD settings are described in the words of the game's own translation.
+- **Open to your tools:** a server can [share its admin port](#metrics-and-other-tools-on-the-admin-port) with a metrics exporter or a bot.
 
 ### JGR's Patch Pack (JGRPP)
 
@@ -128,6 +129,38 @@ docker exec openttd-manager openttd-manager reset-2fa <username>
 
 If every code is rejected, the clock of the host is probably wrong: codes depend on the time, with a tolerance of 30 seconds.
 
+### Metrics and other tools on the admin port
+
+Every server has an OpenTTD **admin port**, which the manager itself uses. It is not published and its password is not shown, unless you decide to share it with another tool: a metrics exporter such as [openttd-metrics](https://github.com/petrleocompel/openttd-metrics), a Discord bot, or anything else that speaks the admin protocol.
+
+1. Open the server, go to **Settings** and switch on **Share the admin port** in the card *Admin port for external tools*. The card then shows the port, the password and a ready-made environment for openttd-metrics.
+2. Make the port reachable for the tool. Admin ports are assigned from `ADMIN_PORT_RANGE_START`..`ADMIN_PORT_RANGE_END` (`14000`..`14999` by default), separately from the game ports:
+   - **Same Compose project or Docker network** (recommended): nothing to publish. The tool connects to `openttd-manager:<admin port>`.
+   - **Another host**: publish the ports you need, preferably bound to an address only that host reaches, for example `"10.0.0.5:14000-14009:14000-14009/tcp"`. Narrow the range with the two variables first if you want to publish all of it.
+
+```yaml
+services:
+  openttd-manager:
+    image: ghcr.io/siupahc/openttd-server-manager:latest
+    # ... as above ...
+
+  openttd-metrics:
+    image: ghcr.io/petrleocompel/openttd-metrics:latest
+    restart: unless-stopped
+    environment:
+      OTTD_HOST: openttd-manager           # the service name, on the shared network
+      OTTD_PORT: "14000"                   # the admin port the card shows
+      OTTD_PASSWORD: ${OTTD_ADMIN_PASSWORD}
+      GAME_TAG: main
+      # Optional savegame metrics: the save directory of that server.
+      OTTD_SAVE_DIR: /data/servers/<server id>/save
+      # ... INFLUX_* and the rest: see the openttd-metrics README ...
+    volumes:
+      - ./data:/data:ro
+```
+
+> **The admin port gives full control over the game**: console, saves, kicks and bans. The connection is encrypted and needs the password, but do not publish the port to the internet without a reason. Switching the sharing off later only hides the password again; to lock out a tool that already has it, stop the server and use **Change the password** in the same card.
+
 ### Updating
 
 The web panel notifies you when a new release is available. Update with:
@@ -150,6 +183,8 @@ Updating the image never changes the OpenTTD release of your servers. Every serv
 | `DATA_DIR` | `/data` | Persistent directory (SQLite DB, servers, saves, backups, versions) |
 | `PORT_RANGE_START` | `3979` | First game port auto-assigned to managed servers |
 | `PORT_RANGE_END` | `3999` | Last game port auto-assigned to managed servers |
+| `ADMIN_PORT_RANGE_START` | `14000` | First admin port auto-assigned to managed servers. Not published unless you [share it with other tools](#metrics-and-other-tools-on-the-admin-port) |
+| `ADMIN_PORT_RANGE_END` | `14999` | Last admin port auto-assigned to managed servers. The range must not overlap the game ports |
 | `LOG_LEVEL` | `info` | Log level (`debug`, `info`, `warn`, `error`) |
 | `ADMIN_USER` | *(empty)* | Optional bootstrap admin username (skips interactive setup) |
 | `ADMIN_PASSWORD` | *(empty)* | Optional bootstrap admin password |

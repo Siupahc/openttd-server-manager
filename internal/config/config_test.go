@@ -28,6 +28,9 @@ func TestLoadDefaults(t *testing.T) {
 		PortRangeStart: 3979,
 		PortRangeEnd:   3999,
 		LogLevel:       "info",
+
+		AdminPortRangeStart: 14000,
+		AdminPortRangeEnd:   14999,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -50,6 +53,9 @@ func TestLoadFromEnvironment(t *testing.T) {
 		"ARM64_BUILDS_REPO": "  siupahc/openttd-server-manager  ",
 
 		"OPENTTD_BUNDLED_DIR": " /opt/openttd ",
+
+		"ADMIN_PORT_RANGE_START": "14100",
+		"ADMIN_PORT_RANGE_END":   "14109",
 	}
 	for k, v := range values {
 		t.Setenv(k, v)
@@ -74,6 +80,9 @@ func TestLoadFromEnvironment(t *testing.T) {
 		ARM64BuildsRepo: "siupahc/openttd-server-manager",
 
 		OpenTTDBundledDir: "/opt/openttd",
+
+		AdminPortRangeStart: 14100,
+		AdminPortRangeEnd:   14109,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -88,6 +97,13 @@ func TestLoadInvalid(t *testing.T) {
 		"port too high":    {"PORT_RANGE_END": "65536"},
 		"inverted range":   {"PORT_RANGE_START": "4000", "PORT_RANGE_END": "3999"},
 		"bad log level":    {"LOG_LEVEL": "verbose"},
+
+		"admin port not a number": {"ADMIN_PORT_RANGE_START": "abc"},
+		"admin port zero":         {"ADMIN_PORT_RANGE_START": "0"},
+		"admin port too high":     {"ADMIN_PORT_RANGE_END": "65536"},
+		"admin range inverted":    {"ADMIN_PORT_RANGE_START": "14010", "ADMIN_PORT_RANGE_END": "14000"},
+		"admin range in games":    {"ADMIN_PORT_RANGE_START": "3980", "ADMIN_PORT_RANGE_END": "3990"},
+
 		"proxy host name":  {"TRUSTED_PROXIES": "nginx"},
 		"proxy with port":  {"TRUSTED_PROXIES": "127.0.0.1:80"},
 		"proxy with zone":  {"TRUSTED_PROXIES": "fe80::1%eth0"},
