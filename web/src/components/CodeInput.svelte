@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import FormField from './FormField.svelte';
 
   interface Props {
@@ -32,8 +33,10 @@
 <div>
   <FormField
     {id}
-    label={recovery ? 'Recovery code' : 'Authentication code'}
-    hint={recovery ? 'One of the codes you saved. Each works once.' : 'The 6-digit code your authenticator app shows.'}
+    label={recovery ? t('Recovery code') : t('Authentication code')}
+    hint={recovery
+      ? t('One of the codes you saved. Each works once.')
+      : t('The 6-digit code your authenticator app shows.')}
   >
     <!-- svelte-ignore a11y_autofocus -->
     <input
@@ -59,7 +62,7 @@
       {disabled}
       onclick={toggle}
     >
-      {recovery ? 'Use the authenticator app' : 'Lost your device? Use a recovery code'}
+      {recovery ? t('Use the authenticator app') : t('Lost your device? Use a recovery code')}
     </button>
   {/if}
 </div>

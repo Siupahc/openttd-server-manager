@@ -11,11 +11,13 @@ import {
   logout,
   onUnauthorized,
   setupAdmin,
+  updateProfile,
   type Credentials,
   type SetupCredentials,
   type User,
 } from './api';
 import { clearCommandHistory } from './console.svelte';
+import { i18n, isLocale, t, type Locale } from './i18n.svelte';
 import { lifecycle } from './lifecycle.svelte';
 import { servers } from './servers.svelte';
 import { system } from './system.svelte';
@@ -99,7 +101,7 @@ class AuthStore {
     } catch (error) {
       // Someone else completed the setup in the meantime.
       if (error instanceof ApiError && error.status === 409) {
-        this.#notice = 'An administrator account already exists. Sign in instead.';
+        this.#notice = t('An administrator account already exists. Sign in instead.');
         this.#phase = 'unauthenticated';
       }
       throw error;
@@ -121,6 +123,22 @@ class AuthStore {
     });
   }
 
+  /**
+   * Switches the language of the UI and keeps it with the account, so that it
+   * follows the user to other browsers. Before signing in, it is only kept in
+   * this browser. Throws {@link ApiError} if the account could not be updated;
+   * the UI has switched nonetheless.
+   */
+  async setLanguage(locale: Locale): Promise<void> {
+    i18n.set(locale);
+    const user = untrack(() => this.#user);
+    if (!user || user.language === locale) return;
+    const { user: updated } = await updateProfile({ language: locale });
+    untrack(() => {
+      if (this.#user?.id === updated.id) this.#user = updated;
+    });
+  }
+
   /** Throws {@link ApiError}. */
   async login(credentials: Credentials): Promise<void> {
     const { user } = await login(credentials);
@@ -137,8 +155,8 @@ class AuthStore {
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 401)) {
         toasts.warning(
-          'Sign out not confirmed',
-          'The manager could not be reached, so the session may still be active.',
+          t('Sign out not confirmed'),
+          t('The manager could not be reached, so the session may still be active.'),
         );
       }
     } finally {
@@ -151,7 +169,7 @@ class AuthStore {
     untrack(() => {
       // During the setup, there is a session once the account exists.
       const signedIn = this.#phase === 'authenticated' || (this.#phase === 'setup' && this.#user !== null);
-      if (signedIn) this.#leave('Your session has expired. Sign in again.');
+      if (signedIn) this.#leave(t('Your session has expired. Sign in again.'));
     });
   }
 
@@ -177,6 +195,7 @@ class AuthStore {
       this.#user = user;
       this.#notice = null;
       this.#phase = 'authenticated';
+      this.#adoptLanguage(user);
       ws.connect();
       system.load();
     });
@@ -188,6 +207,14 @@ class AuthStore {
     this.#user = null;
     this.#notice = notice;
     this.#phase = 'unauthenticated';
+  }
+
+  /**
+   * The language kept with the account wins over the one of this browser. An
+   * account that has none keeps following the browser.
+   */
+  #adoptLanguage(user: User): void {
+    if (isLocale(user.language) && user.language !== i18n.current) i18n.set(user.language);
   }
 
   /** Discards everything belonging to a session. */

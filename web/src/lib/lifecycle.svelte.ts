@@ -14,6 +14,7 @@ import {
   unpauseServer,
   type ServerView,
 } from './api';
+import { msg, t } from './i18n.svelte';
 import { servers } from './servers.svelte';
 import { toasts } from './toasts.svelte';
 
@@ -24,6 +25,24 @@ const REQUESTS: Record<LifecycleAction, (id: string) => Promise<ServerView>> = {
   start: startServer,
   stop: stopServer,
   restart: restartServer,
+};
+
+const STILL_WAITING: Record<ServerAction, string> = {
+  start: msg('Still waiting to start {name}'),
+  stop: msg('Still waiting to stop {name}'),
+  restart: msg('Still waiting to restart {name}'),
+  delete: msg('Still waiting to delete {name}'),
+  pause: msg('Still waiting to pause {name}'),
+  unpause: msg('Still waiting to unpause {name}'),
+};
+
+const FAILED: Record<ServerAction, string> = {
+  start: msg('Could not start {name}'),
+  stop: msg('Could not stop {name}'),
+  restart: msg('Could not restart {name}'),
+  delete: msg('Could not delete {name}'),
+  pause: msg('Could not pause {name}'),
+  unpause: msg('Could not unpause {name}'),
 };
 
 class LifecycleStore {
@@ -59,7 +78,7 @@ class LifecycleStore {
     return this.#track(server, 'delete', async () => {
       await deleteServer(server.id, force);
       servers.remove(server.id);
-      toasts.success('Server deleted', server.name);
+      toasts.success(t('Server deleted'), server.name);
     });
   }
 
@@ -86,13 +105,13 @@ class LifecycleStore {
     if (error instanceof ApiError && error.status === 401) return;
     if (error instanceof ApiError && error.code === 'TIMEOUT') {
       toasts.warning(
-        `Still waiting to ${action} ${server.name}`,
-        'The manager has not answered yet. The status will update on its own.',
+        t(STILL_WAITING[action], { name: server.name }),
+        t('The manager has not answered yet. The status will update on its own.'),
       );
       return;
     }
     toasts.error(
-      `Could not ${action} ${server.name}`,
+      t(FAILED[action], { name: server.name }),
       error instanceof Error ? error.message : String(error),
     );
   }

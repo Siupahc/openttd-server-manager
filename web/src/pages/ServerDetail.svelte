@@ -37,6 +37,7 @@
   import { ChatSession } from '../lib/chat.svelte';
   import { now } from '../lib/clock';
   import { formatBytes, formatDateTime, formatDuration } from '../lib/format';
+  import { i18n, t, tn } from '../lib/i18n.svelte';
   import { lifecycle } from '../lib/lifecycle.svelte';
   import { link, router } from '../lib/router.svelte';
   import { isActive, mapLabel } from '../lib/server-meta';
@@ -81,42 +82,42 @@
   $effect(() => chat.setViewing(tab === 'chat'));
 
   const tabs = $derived([
-    { value: 'console' as const, label: 'Console', icon: SquareTerminal },
+    { value: 'console' as const, label: t('Console'), icon: SquareTerminal },
     {
       value: 'chat' as const,
-      label: 'Chat',
+      label: t('Chat'),
       icon: MessagesSquare,
       badge: chat.unread,
-      badgeLabel: 'unread messages',
+      badgeLabel: tn('unread message', 'unread messages', chat.unread),
       badgeTone: 'new' as const,
     },
     {
       value: 'players' as const,
-      label: 'Players',
+      label: t('Players'),
       icon: Users,
       badge: server?.runtime.playerCount,
-      badgeLabel: 'players online',
+      badgeLabel: tn('player online', 'players online', server?.runtime.playerCount ?? 0),
       badgeTone: 'neutral' as const,
     },
     {
       value: 'companies' as const,
-      label: 'Companies',
+      label: t('Companies'),
       icon: Building2,
       badge: server?.runtime.companies.length,
-      badgeLabel: 'companies',
+      badgeLabel: tn('company', 'companies', server?.runtime.companies.length ?? 0),
       badgeTone: 'neutral' as const,
     },
     {
       value: 'settings' as const,
-      label: 'Settings',
+      label: t('Settings'),
       icon: SlidersHorizontal,
       badge: awaitingRestart,
-      badgeLabel: 'changes pending restart',
+      badgeLabel: tn('change pending restart', 'changes pending restart', awaitingRestart),
     },
-    { value: 'newgrfs' as const, label: 'NewGRFs', icon: Blocks },
-    { value: 'saves' as const, label: 'Savegames', icon: HardDrive },
-    { value: 'backups' as const, label: 'Backups', icon: Archive },
-    { value: 'activity' as const, label: 'Activity', icon: History },
+    { value: 'newgrfs' as const, label: t('NewGRFs'), icon: Blocks },
+    { value: 'saves' as const, label: t('Savegames'), icon: HardDrive },
+    { value: 'backups' as const, label: t('Backups'), icon: Archive },
+    { value: 'activity' as const, label: t('Activity'), icon: History },
   ]);
 
   // A panel is built on first use, then only hidden so that unsaved edits and
@@ -135,16 +136,21 @@
     const { runtime, config } = server;
     const sampled = active && runtime.metrics.memoryBytes > 0;
     const startedAt = active ? runtime.startedAt : null;
+    const percent = new Intl.NumberFormat(i18n.tag, {
+      style: 'percent',
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
     return [
-      { label: 'Players', value: `${runtime.playerCount} / ${config.maxClients || '—'}` },
-      { label: 'Game date', value: runtime.gameDate || '—' },
-      { label: 'Map', value: mapLabel(server) },
-      { label: 'CPU', value: sampled ? `${runtime.metrics.cpuPercent.toFixed(1)}%` : '—' },
-      { label: 'Memory', value: sampled ? formatBytes(runtime.metrics.memoryBytes) : '—' },
+      { label: t('Players'), value: `${runtime.playerCount} / ${config.maxClients || '—'}` },
+      { label: t('Game date'), value: runtime.gameDate || '—' },
+      { label: t('Map'), value: mapLabel(server) },
+      { label: t('CPU'), value: sampled ? percent.format(runtime.metrics.cpuPercent / 100) : '—' },
+      { label: t('Memory'), value: sampled ? formatBytes(runtime.metrics.memoryBytes) : '—' },
       {
-        label: 'Uptime',
+        label: t('Uptime'),
         value: startedAt ? formatDuration((now() - Date.parse(startedAt)) / 1_000) : '—',
-        title: startedAt ? `Started ${formatDateTime(startedAt)}` : undefined,
+        title: startedAt ? t('Started {time}', { time: formatDateTime(startedAt) }) : undefined,
       },
     ];
   });
@@ -163,13 +169,13 @@
     {#if !servers.hydrated || pending === 'delete'}
       <LoaderCircle class="mx-auto size-8 animate-spin text-faint" />
       <p class="mt-4 text-sm text-muted" role="status">
-        {pending === 'delete' ? 'Deleting server…' : 'Waiting for live data…'}
+        {pending === 'delete' ? t('Deleting server…') : t('Waiting for live data…')}
       </p>
     {:else}
       <SearchX class="mx-auto size-10 text-faint" />
-      <h2 class="mt-4 text-xl title font-semibold text-fg-strong">Server not found</h2>
-      <p class="mt-2 text-sm text-muted">It may have been deleted.</p>
-      <a href="/" use:link class="btn btn-secondary mt-6">Back to Dashboard</a>
+      <h2 class="mt-4 text-xl title font-semibold text-fg-strong">{t('Server not found')}</h2>
+      <p class="mt-2 text-sm text-muted">{t('It may have been deleted.')}</p>
+      <a href="/" use:link class="btn btn-secondary mt-6">{t('Back to Dashboard')}</a>
     {/if}
   </section>
 {:else}
@@ -177,7 +183,7 @@
     <div class="space-y-3">
       <a href="/" use:link class="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg-strong">
         <ArrowLeft class="size-4" />
-        Dashboard
+        {t('Dashboard')}
       </a>
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="min-w-0 space-y-2">
@@ -202,10 +208,10 @@
     </div>
 
     {#if server.runtime.lastError}
-      <Alert title="Last error">
+      <Alert title={t('Last error')}>
         <p class="font-mono text-xs break-all whitespace-pre-wrap">{server.runtime.lastError}</p>
         {#if server.runtime.exitCode !== null}
-          <p class="mt-1 text-xs text-danger-fg/70">Exit code {server.runtime.exitCode}</p>
+          <p class="mt-1 text-xs text-danger-fg/70">{t('Exit code {code}', { code: server.runtime.exitCode })}</p>
         {/if}
       </Alert>
     {/if}
@@ -222,7 +228,7 @@
     </dl>
 
     <div class="space-y-4">
-      <TabBar label="Server sections" idPrefix="server" {tabs} value={tab} onselect={selectTab} />
+      <TabBar label={t('Server sections')} idPrefix="server" {tabs} value={tab} onselect={selectTab} />
 
       {#if showRestartBanner}
         <PendingRestartBanner {server} />

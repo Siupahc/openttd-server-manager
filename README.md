@@ -28,6 +28,7 @@ A self-hosted control panel built in **Go** and **Svelte**, designed to be fast,
 - **Map & config editor:** full solo-style world generation options, guided OpenTTD settings, and raw INI editor.
 - **Content & versions:** savegame/scenario manager, built-in BaNaNaS NewGRF browser (with dependencies), and multi-version OpenTTD switcher for vanilla OpenTTD and [JGR's Patch Pack](#jgrs-patch-pack-jgrpp).
 - **Ops-ready:** scheduled backups with 1-click restore, Discord/Slack/HTTP webhooks, activity log, and release update alerts.
+- **English and Czech:** every user picks the [language](#language) of the panel; the OpenTTD settings are described in the words of the game's own translation.
 
 ### JGR's Patch Pack (JGRPP)
 
@@ -46,6 +47,12 @@ The UI ships with two themes. Switch between them in **System → Appearance** o
 **Pixel**: warm bevelled panels and pixel type, inspired by the classic game look.
 
 ![Dashboard in the Pixel theme](assets/screenshots/dashboard-pixel.png)
+
+### Language
+
+The panel speaks **English** and **Czech**. Pick the language in **System → Appearance**, or on the sign-in page. The choice is saved with your account, so it follows you to every browser; until you choose, the panel follows the language of the browser.
+
+The OpenTTD settings (their names, help texts and the names of their values) are taken from the Czech translation of OpenTTD and of JGR's Patch Pack, so they read the same as in the game. What the manager logs and what OpenTTD itself answers, such as console output and some error details, stays in English.
 
 ---
 

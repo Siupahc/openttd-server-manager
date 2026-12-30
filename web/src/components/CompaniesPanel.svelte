@@ -14,7 +14,8 @@
   import { companyName, companyNumber } from '../lib/companies';
   import { EconomySession } from '../lib/economy.svelte';
   import { errorMessage, isUnauthorized } from '../lib/errors';
-  import { gameBlocker } from '../lib/server-meta';
+  import { rich, t, tn } from '../lib/i18n.svelte';
+  import { gameBlocker, LANDSCAPES } from '../lib/server-meta';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
   import BuildActivityCard from './BuildActivityCard.svelte';
@@ -47,7 +48,7 @@
       (company) => company.id === asked.id && company.managerName === asked.managerName,
     );
   });
-  const targetBlocker = $derived(target ? resetBlocker(target) : 'This company no longer exists.');
+  const targetBlocker = $derived(target ? resetBlocker(target) : t('This company no longer exists.'));
   const targetPlayers = $derived(target?.playerCount ?? 0);
   /** The company being written to, unless it is gone. */
   const messageTarget = $derived(
@@ -60,12 +61,13 @@
     const first = formatGameDate(game.firstDate, false);
     const last = formatGameDate(game.lastDate, false);
     const dates = first === last ? first : `${first} – ${last}`;
-    return `${dates}, ${game.landscape} ${game.mapWidth}×${game.mapHeight}`;
+    const landscape = LANDSCAPES.find((option) => option.value === game.landscape)?.label ?? game.landscape;
+    return `${dates}, ${t(landscape)} ${game.mapWidth}×${game.mapHeight}`;
   }
 
   function resetBlocker(company: Company): string | null {
     if (blocker) return blocker;
-    return company.isAI ? 'AI companies cannot be reset.' : null;
+    return company.isAI ? t('AI companies cannot be reset.') : null;
   }
 
   function playersOf(company: Company): Player[] {
@@ -82,9 +84,11 @@
     busy = true;
     try {
       await resetCompany(server.id, companyId, force);
-      toasts.success('Company reset', label);
+      toasts.success(t('Company reset'), label);
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not reset ${label}`, errorMessage(error));
+      if (!isUnauthorized(error)) {
+        toasts.error(t('Could not reset {company}', { company: label }), errorMessage(error));
+      }
     } finally {
       busy = false;
       confirming = null;
@@ -98,10 +102,12 @@
     sending = true;
     try {
       await sendChat(server.id, { scope: 'company', targetId: company.id, message });
-      toasts.success('Message sent', label);
+      toasts.success(t('Message sent'), label);
       messagingId = null;
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not message ${label}`, errorMessage(error));
+      if (!isUnauthorized(error)) {
+        toasts.error(t('Could not message {company}', { company: label }), errorMessage(error));
+      }
     } finally {
       sending = false;
     }
@@ -110,27 +116,30 @@
 
 <div class="space-y-6">
   {#if session.error}
-    <Alert title={session.history ? 'The history may be out of date' : 'Could not load the economy'}>
+    <Alert title={session.history ? t('The history may be out of date') : t('Could not load the economy')}>
       {session.error}
       <button type="button" class="ml-2 underline underline-offset-2" onclick={() => session.load()}>
-        Retry
+        {t('Retry')}
       </button>
     </Alert>
   {/if}
 
-  <Card title="Economy trends" description="Recorded monthly in game, and kept when the server restarts">
+  <Card
+    title={t('Economy trends')}
+    description={t('Recorded monthly in game, and kept when the server restarts')}
+  >
     {#snippet actions()}
       {#if session.previousGames.length > 0}
         <select
           class="input !w-auto max-w-full !py-1 text-xs"
-          aria-label="Recorded game"
+          aria-label={t('Recorded game')}
           value={session.selected === null ? '' : String(session.selected)}
           onchange={(event) => {
             const { value } = event.currentTarget;
             void session.select(value === '' ? null : Number(value));
           }}
         >
-          <option value="">Current game</option>
+          <option value="">{t('Current game')}</option>
           {#each session.previousGames as game (game.id)}
             <option value={String(game.id)}>{gameLabel(game)}</option>
           {/each}
@@ -141,9 +150,9 @@
       <p class="flex items-center justify-center gap-2 py-12 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-          Loading the history…
+          {t('Loading the history…')}
         {:else}
-          The history is not available.
+          {t('The history is not available.')}
         {/if}
       </p>
     {:else}
@@ -153,15 +162,15 @@
 
   <BuildActivityCard serverId={server.id} {active} />
 
-  <section class="space-y-3" aria-label="Companies">
+  <section class="space-y-3" aria-label={t('Companies')}>
     <h3 class="text-sm title font-semibold text-fg-strong">
-      Companies
+      {t('Companies')}
       <span class="ml-1 font-mono text-subtle tabular-nums">{companies.length}</span>
     </h3>
     {#if companies.length === 0}
       <div class="rounded-xl border border-dashed border-line px-4 py-12 text-center text-sm text-subtle">
         <Building2 class="mx-auto mb-2 size-7 text-faint" />
-        {blocker ?? 'No company has been founded in this game yet.'}
+        {blocker ?? t('No company has been founded in this game yet.')}
       </div>
     {:else}
       <div class="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
@@ -187,8 +196,11 @@
 
 {#if confirming}
   <ConfirmModal
-    title="Reset company {companyNumber(confirming.id)} “{companyName(confirming, confirming.id)}”?"
-    confirmLabel="Reset company"
+    title={t('Reset company {number} “{name}”?', {
+      number: companyNumber(confirming.id),
+      name: companyName(confirming, confirming.id),
+    })}
+    confirmLabel={t('Reset company')}
     {busy}
     confirmDisabled={targetBlocker !== null || (targetPlayers > 0 && !moveFirst)}
     onconfirm={confirm}
@@ -197,18 +209,28 @@
     }}
   >
     <p>
-      This <strong class="text-fg">permanently removes the company</strong> from the game, with its
-      vehicles and property. It cannot be undone.
+      {#each rich(t('This <strong>permanently removes the company</strong> from the game, with its vehicles and property. It cannot be undone.')) as part, index (index)}
+        {#if part.slot === 'strong'}<strong class="text-fg">{part.text}</strong>{:else}{part.text}{/if}
+      {/each}
     </p>
     {#if targetPlayers > 0}
       <div class="space-y-2 rounded-lg border border-warn/30 bg-warn/10 p-3 text-warn-fg">
         <p>
-          {targetPlayers} player{targetPlayers === 1 ? ' is' : 's are'} still in this company. OpenTTD
-          only removes a company nobody is in.
+          {tn(
+            '{count} player is still in this company. OpenTTD only removes a company nobody is in.',
+            '{count} players are still in this company. OpenTTD only removes a company nobody is in.',
+            targetPlayers,
+          )}
         </p>
         <label class="flex cursor-pointer items-start gap-3">
           <input type="checkbox" class="checkbox mt-0.5" disabled={busy} bind:checked={moveFirst} />
-          <span>Move the {targetPlayers} online player{targetPlayers === 1 ? '' : 's'} to spectators first</span>
+          <span>
+            {tn(
+              'Move the {count} online player to spectators first',
+              'Move the {count} online players to spectators first',
+              targetPlayers,
+            )}
+          </span>
         </label>
       </div>
     {/if}
@@ -220,7 +242,10 @@
 
 {#if messageTarget}
   <CompanyMessageModal
-    title="Message company {companyNumber(messageTarget.id)} “{companyName(messageTarget, messageTarget.id)}”"
+    title={t('Message company {number} “{name}”', {
+      number: companyNumber(messageTarget.id),
+      name: companyName(messageTarget, messageTarget.id),
+    })}
     online={messageTarget.playerCount}
     busy={sending}
     onsend={sendMessage}

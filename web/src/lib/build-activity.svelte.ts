@@ -12,23 +12,28 @@ import {
   type CommandCategory,
 } from './api';
 import { errorMessage, isUnauthorized } from './errors';
+import { msg } from './i18n.svelte';
 import { ws } from './ws.svelte';
 
+/** The labels are marked for translation: pass them to `t()` where they are shown. */
 export const RANGES: readonly { value: ActivityRange; label: string }[] = [
-  { value: '1h', label: '1 hour' },
-  { value: '24h', label: '24 hours' },
-  { value: '7d', label: '7 days' },
-  { value: '30d', label: '30 days' },
+  { value: '1h', label: msg('1 hour') },
+  { value: '24h', label: msg('24 hours') },
+  { value: '7d', label: msg('7 days') },
+  { value: '30d', label: msg('30 days') },
 ];
 
-/** In the order they are stacked, which the chart colours are made for. */
+/**
+ * In the order they are stacked, which the chart colours are made for. The labels
+ * are marked for translation: pass them to `t()` where they are shown.
+ */
 export const CATEGORIES: readonly { key: CommandCategory; label: string; fill: string; dot: string }[] = [
-  { key: 'build', label: 'Construction', fill: 'fill-chart-1', dot: 'bg-chart-1' },
-  { key: 'vehicles', label: 'Vehicles', fill: 'fill-chart-2', dot: 'bg-chart-2' },
-  { key: 'orders', label: 'Orders', fill: 'fill-chart-3', dot: 'bg-chart-3' },
-  { key: 'landscape', label: 'Landscaping', fill: 'fill-chart-4', dot: 'bg-chart-4' },
-  { key: 'demolish', label: 'Demolition', fill: 'fill-chart-5', dot: 'bg-chart-5' },
-  { key: 'other', label: 'Other', fill: 'fill-chart-rest', dot: 'bg-chart-rest' },
+  { key: 'build', label: msg('Construction'), fill: 'fill-chart-1', dot: 'bg-chart-1' },
+  { key: 'vehicles', label: msg('Vehicles'), fill: 'fill-chart-2', dot: 'bg-chart-2' },
+  { key: 'orders', label: msg('Orders'), fill: 'fill-chart-3', dot: 'bg-chart-3' },
+  { key: 'landscape', label: msg('Landscaping'), fill: 'fill-chart-4', dot: 'bg-chart-4' },
+  { key: 'demolish', label: msg('Demolition'), fill: 'fill-chart-5', dot: 'bg-chart-5' },
+  { key: 'other', label: msg('Other'), fill: 'fill-chart-rest', dot: 'bg-chart-rest' },
 ];
 
 export function countActions(counts: CategoryCounts): number {

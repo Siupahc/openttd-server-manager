@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { link } from '../lib/router.svelte';
   import { openttdView, type Tone } from '../lib/status';
   import { system } from '../lib/system.svelte';
@@ -27,7 +28,7 @@
 <a
   href="/system"
   use:link
-  title="OpenTTD runtime: {jgrpp ? formatVersionLabel(reported) : detail}"
+  title={t('OpenTTD runtime: {version}', { version: jgrpp ? formatVersionLabel(reported) : detail })}
   class="flex min-w-0 items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs transition-colors hover:border-line-strong"
 >
   <span class={jgrpp ? 'text-special-fg' : 'text-subtle'}>{jgrpp ? 'JGRPP' : 'OpenTTD'}</span>

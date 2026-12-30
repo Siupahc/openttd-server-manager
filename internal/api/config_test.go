@@ -22,6 +22,7 @@ func TestConfigAndSavesRoutesRequireAuth(t *testing.T) {
 		{http.MethodPatch, "/api/v1/servers/a"},
 		{http.MethodGet, "/api/v1/servers/a/settings"},
 		{http.MethodPatch, "/api/v1/servers/a/settings"},
+		{http.MethodPatch, "/api/v1/auth/me"},
 		{http.MethodGet, "/api/v1/servers/a/config/openttd.cfg"},
 		{http.MethodPut, "/api/v1/servers/a/config/openttd.cfg"},
 		{http.MethodGet, "/api/v1/servers/a/saves"},
@@ -277,5 +278,78 @@ func TestConfigWithServerManager(t *testing.T) {
 		if got := errorOf(t, call(http.MethodGet, "/api/v1/servers/nope"+path, "", 404)); got.Message != "server not found" {
 			t.Errorf("%s: error = %+v", path, got)
 		}
+	}
+}
+
+func TestProfileLanguageLocalizesSettings(t *testing.T) {
+	t.Parallel()
+	env := newTestEnv(t, testOptions{})
+	client := env.login(t)
+	get := func(path string) string {
+		t.Helper()
+		resp, body := send(t, client, http.MethodGet, env.url+path, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: status %d, body %.300s", path, resp.StatusCode, body)
+		}
+		return body
+	}
+	maxTrainLength := func(body string) settings.SettingDef {
+		t.Helper()
+		for _, def := range decode[SettingsCatalogResponse](t, body).Catalog {
+			if def.ID == "vehicle.max_train_length" {
+				return def
+			}
+		}
+		t.Fatalf("catalog has no vehicle.max_train_length: %.300s", body)
+		return settings.SettingDef{}
+	}
+	english := maxTrainLength(get("/api/v1/settings/catalog"))
+	if english.UnitLabel != "" {
+		t.Errorf("English catalog has a unit label %q", english.UnitLabel)
+	}
+
+	// Asked for by the request.
+	czech := maxTrainLength(get("/api/v1/settings/catalog?lang=cs"))
+	if czech.Label == english.Label || czech.Description == english.Description || czech.Label == "" {
+		t.Errorf("Czech catalog is not translated: %+v", czech)
+	}
+	if czech.Unit != english.Unit || czech.UnitLabel == "" || czech.UnitLabel == english.Unit {
+		t.Errorf("Czech unit = %q (%q), English %q", czech.Unit, czech.UnitLabel, english.Unit)
+	}
+	// A language the catalog does not exist in is English.
+	if got := maxTrainLength(get("/api/v1/settings/catalog?lang=xx")); got.Label != english.Label {
+		t.Errorf("unknown language: label %q", got.Label)
+	}
+
+	// Chosen by the user, for good.
+	resp, body := send(t, client, http.MethodPatch, env.url+"/api/v1/auth/me", `{"language":"xx"}`)
+	expectError(t, resp, body, http.StatusBadRequest, CodeInvalidInput)
+	resp, body = send(t, client, http.MethodPatch, env.url+"/api/v1/auth/me", `{"language":"cs"}`)
+	if got := decode[UserResponse](t, body); resp.StatusCode != http.StatusOK || got.User.Language != "cs" {
+		t.Fatalf("set language: status %d, body %s", resp.StatusCode, body)
+	}
+	if got := decode[UserResponse](t, get("/api/v1/auth/me")); got.User.Language != "cs" {
+		t.Errorf("me.language = %q", got.User.Language)
+	}
+	if got := maxTrainLength(get("/api/v1/settings/catalog")); got.Label != czech.Label {
+		t.Errorf("catalog of a Czech user: label %q, want %q", got.Label, czech.Label)
+	}
+	// The request still wins.
+	if got := maxTrainLength(get("/api/v1/settings/catalog?lang=en")); got.Label != english.Label {
+		t.Errorf("lang=en for a Czech user: label %q", got.Label)
+	}
+	categories := decode[SettingsCatalogResponse](t, get("/api/v1/settings/catalog")).Categories
+	if len(categories) == 0 || categories[0].Label == "Network & Server" {
+		t.Errorf("categories of a Czech user = %+v", categories)
+	}
+
+	// An empty body changes nothing, an empty language follows the browser again.
+	resp, body = send(t, client, http.MethodPatch, env.url+"/api/v1/auth/me", `{}`)
+	if got := decode[UserResponse](t, body); resp.StatusCode != http.StatusOK || got.User.Language != "cs" {
+		t.Errorf("empty update: status %d, body %s", resp.StatusCode, body)
+	}
+	resp, body = send(t, client, http.MethodPatch, env.url+"/api/v1/auth/me", `{"language":""}`)
+	if got := decode[UserResponse](t, body); resp.StatusCode != http.StatusOK || got.User.Language != "" {
+		t.Errorf("clear language: status %d, body %s", resp.StatusCode, body)
 	}
 }

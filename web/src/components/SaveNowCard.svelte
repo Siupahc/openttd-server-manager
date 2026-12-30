@@ -3,6 +3,7 @@
   import Save from '@lucide/svelte/icons/save';
   import { saveNow, type SaveFile, type ServerView } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { t } from '../lib/i18n.svelte';
   import { checkSaveStem } from '../lib/saves.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import Card from './Card.svelte';
@@ -27,8 +28,8 @@
     stem !== '' && (files?.some((file) => file.path === `${stem}.sav`) ?? false),
   );
   const blocker = $derived.by((): string | null => {
-    if (server.runtime.state !== 'running') return 'Start the server to save the running game.';
-    return server.runtime.adminConnected ? null : 'Waiting for the Admin Port connection…';
+    if (server.runtime.state !== 'running') return t('Start the server to save the running game.');
+    return server.runtime.adminConnected ? null : t('Waiting for the Admin Port connection…');
   });
 
   async function submit(event: SubmitEvent): Promise<void> {
@@ -39,7 +40,7 @@
     try {
       const file = await saveNow(server.id, stem);
       name = '';
-      toasts.success('Game saved', file.path);
+      toasts.success(t('Game saved'), file.path);
       onsaved();
     } catch (error) {
       if (!isUnauthorized(error)) failure = errorMessage(error);
@@ -49,9 +50,9 @@
   }
 </script>
 
-<Card title="Save now" description="Write the running game to a savegame">
+<Card title={t('Save now')} description={t('Write the running game to a savegame')}>
   <form class="space-y-2 p-4 sm:p-5" novalidate onsubmit={submit}>
-    <label for="{id}-name" class="block text-sm font-medium text-fg-soft">Save name</label>
+    <label for="{id}-name" class="block text-sm font-medium text-fg-soft">{t('Save name')}</label>
     <div class="flex flex-wrap gap-2">
       <input
         id="{id}-name"
@@ -74,10 +75,10 @@
       >
         {#if busy}
           <LoaderCircle class="size-4 animate-spin" />
-          Saving…
+          {t('Saving…')}
         {:else}
           <Save class="size-4" />
-          Save Now
+          {t('Save Now')}
         {/if}
       </button>
     </div>
@@ -93,7 +94,9 @@
       {failure ??
         invalid ??
         blocker ??
-        (replaces ? `Replaces the existing ${stem}.sav.` : 'The .sav extension is added for you.')}
+        (replaces
+          ? t('Replaces the existing {file}.', { file: `${stem}.sav` })
+          : t('The .sav extension is added for you.'))}
     </p>
   </form>
 </Card>

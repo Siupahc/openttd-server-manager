@@ -4,6 +4,7 @@
   import { banPlayer, kickPlayer, type Player, type ServerView } from '../lib/api';
   import { BansSession, checkReason } from '../lib/bans.svelte';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { rich, t } from '../lib/i18n.svelte';
   import { gameBlocker } from '../lib/server-meta';
   import { toasts } from '../lib/toasts.svelte';
   import { ws } from '../lib/ws.svelte';
@@ -50,15 +51,20 @@
     try {
       if (action === 'kick') {
         await kickPlayer(server.id, clientId, note);
-        toasts.success('Player kicked', name);
+        toasts.success(t('Player kicked'), name);
       } else {
         const { bannedIp } = await banPlayer(server.id, clientId, note);
-        toasts.success('Player banned', bannedIp ? `${name} · ${bannedIp}` : name);
+        toasts.success(t('Player banned'), bannedIp ? `${name} · ${bannedIp}` : name);
         // Without a live connection the new list is not pushed.
         if (!ws.isConnected) void bans.load();
       }
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not ${action} ${name}`, errorMessage(error));
+      if (!isUnauthorized(error)) {
+        toasts.error(
+          action === 'kick' ? t('Could not kick {name}', { name }) : t('Could not ban {name}', { name }),
+          errorMessage(error),
+        );
+      }
     } finally {
       busy = false;
       confirming = null;
@@ -68,8 +74,11 @@
 
 <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]">
   <Card
-    title="Online players"
-    description="{server.runtime.playerCount} of {server.config.maxClients || '—'} slots in use"
+    title={t('Online players')}
+    description={t('{used} of {limit} slots in use', {
+      used: server.runtime.playerCount,
+      limit: server.config.maxClients || '—',
+    })}
   >
     {#if blocker && players.length > 0}
       <p class="border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="status">
@@ -79,7 +88,7 @@
     {#if players.length === 0}
       <div class="px-4 py-12 text-center text-sm text-subtle">
         <Users class="mx-auto mb-2 size-6 text-faint" />
-        {server.runtime.state === 'running' ? 'No players connected' : (blocker ?? 'No players connected')}
+        {server.runtime.state === 'running' ? t('No players connected') : (blocker ?? t('No players connected'))}
       </div>
     {:else}
       <ul class="divide-y divide-line/70">
@@ -102,8 +111,10 @@
 {#if confirming}
   {@const { action, player } = confirming}
   <ConfirmModal
-    title={action === 'kick' ? `Kick “${player.name}”?` : `Ban “${player.name}”?`}
-    confirmLabel={action === 'kick' ? 'Kick player' : 'Ban player'}
+    title={action === 'kick'
+      ? t('Kick “{name}”?', { name: player.name })
+      : t('Ban “{name}”?', { name: player.name })}
+    confirmLabel={action === 'kick' ? t('Kick player') : t('Ban player')}
     {busy}
     confirmDisabled={!target || blocker !== null || reasonError !== undefined}
     onconfirm={confirm}
@@ -112,20 +123,26 @@
     }}
   >
     {#if action === 'kick'}
-      <p>The player is disconnected, but may join again.</p>
+      <p>{t('The player is disconnected, but may join again.')}</p>
     {:else}
       <p>
-        Address
-        <code class="font-mono break-all text-fg">{target?.hostname || player.hostname || 'unknown'}</code>
-        is banned, and everyone connected from it is disconnected.
+        {#each rich(t('Address {address} is banned, and everyone connected from it is disconnected.')) as part, index (index)}
+          {#if part.slot === 'address'}
+            <code class="font-mono break-all text-fg">{target?.hostname || player.hostname || t('unknown')}</code>
+          {:else}{part.text}{/if}
+        {/each}
       </p>
       <p class="rounded-lg border border-warn/30 bg-warn/10 p-3 text-warn-fg">
-        The ban <strong>persists across restarts</strong> until you remove it from the ban list.
+        {#each rich(t('The ban <strong>persists across restarts</strong> until you remove it from the ban list.')) as part, index (index)}
+          {#if part.slot === 'strong'}<strong>{part.text}</strong>{:else}{part.text}{/if}
+        {/each}
       </p>
     {/if}
     <div>
       <label for="{id}-reason" class="mb-1 block font-medium text-fg-soft">
-        Reason <span class="font-normal text-subtle">(optional)</span>
+        {#each rich(t('Reason <optional>(optional)</optional>')) as part, index (index)}
+          {#if part.slot === 'optional'}<span class="font-normal text-subtle">{part.text}</span>{:else}{part.text}{/if}
+        {/each}
       </label>
       <input
         id="{id}-reason"
@@ -143,11 +160,11 @@
         }}
       />
       <p id="{id}-reason-help" class="mt-1 text-xs {reasonError ? 'text-danger-fg' : 'text-subtle'}">
-        {reasonError ?? 'Shown to the player.'}
+        {reasonError ?? t('Shown to the player.')}
       </p>
     </div>
     {#if !busy && !target}
-      <p class="text-danger-fg" role="alert">This player is no longer connected.</p>
+      <p class="text-danger-fg" role="alert">{t('This player is no longer connected.')}</p>
     {:else if !busy && blocker}
       <p class="text-danger-fg" role="alert">{blocker}</p>
     {/if}

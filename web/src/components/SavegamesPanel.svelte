@@ -6,6 +6,7 @@
   import { onMount, untrack } from 'svelte';
   import { deleteSave, loadSave, type SaveFile, type SaveKind, type ServerView } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { rich, t, tn } from '../lib/i18n.svelte';
   import { SAVE_KINDS, SavesSession } from '../lib/saves.svelte';
   import { servers } from '../lib/servers.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -43,17 +44,24 @@
     ),
   );
   const pills = $derived([
-    { value: 'all' as Filter, label: 'All', count: files.length },
+    { value: 'all' as Filter, label: t('All'), count: files.length },
     ...KINDS.map((kind) => ({
       value: kind as Filter,
-      label: SAVE_KINDS[kind].plural,
+      label: t(SAVE_KINDS[kind].plural),
       count: files.filter((file) => file.kind === kind).length,
     })),
   ]);
   const loadBlocker = $derived.by((): string | null => {
-    if (server.runtime.state !== 'running') return 'The server is not running.';
-    return server.runtime.adminConnected ? null : 'Waiting for the Admin Port connection…';
+    if (server.runtime.state !== 'running') return t('The server is not running.');
+    return server.runtime.adminConnected ? null : t('Waiting for the Admin Port connection…');
   });
+
+  /** Shown before the startup save is deleted. */
+  const startupWarning = $derived(
+    server.loadLatestAutosave
+      ? t('This is the <strong>startup save</strong>. Without it, the server starts with a new map when there is no autosave.')
+      : t('This is the <strong>startup save</strong>. Without it, the server starts with a new map.'),
+  );
 
   onMount(() => session.start());
 
@@ -69,15 +77,19 @@
       if (action === 'load') {
         const since = servers.mark();
         servers.upsert(await loadSave(server.id, file.path), since);
-        toasts.success('Loading savegame', file.path);
+        toasts.success(t('Loading savegame'), file.path);
       } else {
         await deleteSave(server.id, file.path);
-        toasts.success('Savegame deleted', file.path);
+        toasts.success(t('Savegame deleted'), file.path);
         session.changed();
       }
     } catch (error) {
       if (!isUnauthorized(error)) {
-        toasts.error(`Could not ${action} ${file.name}`, errorMessage(error));
+        const title =
+          action === 'load'
+            ? t('Could not load {name}', { name: file.name })
+            : t('Could not delete {name}', { name: file.name });
+        toasts.error(title, errorMessage(error));
       }
     } finally {
       busy = false;
@@ -101,26 +113,26 @@
   </div>
 
   {#if session.error}
-    <Alert title={session.files ? 'The list may be out of date' : 'Could not load the savegames'}>
+    <Alert title={session.files ? t('The list may be out of date') : t('Could not load the savegames')}>
       {session.error}
       <button type="button" class="ml-2 underline underline-offset-2" onclick={() => session.load()}>
-        Retry
+        {t('Retry')}
       </button>
     </Alert>
   {/if}
 
-  <Card title="Savegames" description="Updated live">
+  <Card title={t('Savegames')} description={t('Updated live')}>
     {#snippet actions()}
       <label class="relative">
-        <span class="sr-only">Search savegames by filename</span>
+        <span class="sr-only">{t('Search savegames by filename')}</span>
         <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-        <input type="search" class="input !w-44 !py-1 !pl-8 text-xs sm:!w-56" placeholder="Search filenames…" bind:value={query} />
+        <input type="search" class="input !w-44 !py-1 !pl-8 text-xs sm:!w-56" placeholder={t('Search filenames…')} bind:value={query} />
       </label>
       <button
         type="button"
         class="btn btn-secondary !px-2 !py-1.5"
-        aria-label="Refresh the list"
-        title="Refresh"
+        aria-label={t('Refresh the list')}
+        title={t('Refresh')}
         disabled={session.loading}
         onclick={() => session.load()}
       >
@@ -129,24 +141,24 @@
     {/snippet}
 
     <div class="border-b border-line px-4 py-3 sm:px-5">
-      <PillGroup label="Savegame kind" options={pills} value={filter} onselect={(next) => (filter = next)} />
+      <PillGroup label={t('Savegame kind')} options={pills} value={filter} onselect={(next) => (filter = next)} />
     </div>
 
     {#if session.files === null}
       <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-          Loading savegames…
+          {t('Loading savegames…')}
         {:else}
-          The savegames are not available.
+          {t('The savegames are not available.')}
         {/if}
       </p>
     {:else if visible.length === 0}
       <div class="px-4 py-10 text-center text-sm text-subtle">
         <HardDrive class="mx-auto mb-2 size-6 text-faint" />
         {files.length === 0
-          ? 'No savegame yet. Save the running game or upload a file.'
-          : 'No savegame matches these filters.'}
+          ? t('No savegame yet. Save the running game or upload a file.')
+          : t('No savegame matches these filters.')}
       </div>
     {:else}
       <ul class="divide-y divide-line/70">
@@ -168,8 +180,10 @@
 {#if confirming}
   {@const { action, file } = confirming}
   <ConfirmModal
-    title={action === 'load' ? `Load “${file.name}” now?` : `Delete “${file.name}”?`}
-    confirmLabel={action === 'load' ? 'Load now' : 'Delete savegame'}
+    title={action === 'load'
+      ? t('Load “{name}” now?', { name: file.name })
+      : t('Delete “{name}”?', { name: file.name })}
+    confirmLabel={action === 'load' ? t('Load now') : t('Delete savegame')}
     {busy}
     confirmDisabled={action === 'load' && loadBlocker !== null}
     onconfirm={confirm}
@@ -179,26 +193,29 @@
   >
     {#if action === 'load'}
       <p>
-        This <strong class="text-fg">replaces the active game</strong> for all connected players.
-        Progress since the last save is lost.
+        {#each rich(t('This <strong>replaces the active game</strong> for all connected players. Progress since the last save is lost.')) as part, index (index)}
+          {#if part.slot === 'strong'}<strong class="text-fg">{part.text}</strong>{:else}{part.text}{/if}
+        {/each}
       </p>
       {#if server.runtime.playerCount > 0}
         <p class="text-warn-fg">
-          {server.runtime.playerCount === 1
-            ? '1 player is connected.'
-            : `${server.runtime.playerCount} players are connected.`}
+          {tn('{count} player is connected.', '{count} players are connected.', server.runtime.playerCount)}
         </p>
       {/if}
       {#if loadBlocker}
         <p class="text-danger-fg">{loadBlocker}</p>
       {/if}
     {:else}
-      <p><code class="font-mono break-all text-fg">{file.path}</code> is deleted permanently.</p>
+      <p>
+        {#each rich(t('{file} is deleted permanently.')) as part, index (index)}
+          {#if part.slot === 'file'}<code class="font-mono break-all text-fg">{file.path}</code>{:else}{part.text}{/if}
+        {/each}
+      </p>
       {#if file.path === server.startupSave}
         <p class="rounded-lg border border-warn/30 bg-warn/10 p-3 text-warn-fg">
-          This is the <strong>startup save</strong>. Without it, the server starts with a new map{server.loadLatestAutosave
-            ? ' when there is no autosave'
-            : ''}.
+          {#each rich(startupWarning) as part, index (index)}
+            {#if part.slot === 'strong'}<strong>{part.text}</strong>{:else}{part.text}{/if}
+          {/each}
         </p>
       {/if}
     {/if}

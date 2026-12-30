@@ -14,6 +14,7 @@
   import StatusPill from '../components/StatusPill.svelte';
   import TwoFactorCard from '../components/TwoFactorCard.svelte';
   import { formatClock, formatDateTime, formatDuration, formatLatency, formatVersion } from '../lib/format';
+  import { t, tn } from '../lib/i18n.svelte';
   import { openttdView } from '../lib/status';
   import { system } from '../lib/system.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -25,8 +26,8 @@
   });
 
   async function refresh(): Promise<void> {
-    if (await system.refresh()) toasts.success('System info refreshed');
-    else toasts.error('Refresh failed', system.error?.message);
+    if (await system.refresh()) toasts.success(t('System info refreshed'));
+    else toasts.error(t('Refresh failed'), system.error?.message);
   }
 
   const openttd = $derived(openttdView(system.info, system.error));
@@ -36,20 +37,24 @@
     if (!info) return [];
     const { start, end } = info.portRange;
     return [
-      { label: 'Manager version', value: formatVersion(info.version), mono: true },
-      { label: 'Go version', value: info.goVersion, mono: true },
-      { label: 'OS / architecture', value: `${info.os}/${info.arch}`, mono: true },
-      { label: 'OpenTTD binary', value: info.openttdBin, mono: true },
+      { label: t('Manager version'), value: formatVersion(info.version), mono: true },
+      { label: t('Go version'), value: info.goVersion, mono: true },
+      { label: t('OS / architecture'), value: `${info.os}/${info.arch}`, mono: true },
+      { label: t('OpenTTD binary'), value: info.openttdBin, mono: true },
       {
-        label: 'OpenTTD version',
-        value: info.openttdAvailable ? info.openttdVersion || 'Unknown' : 'Not detected',
+        label: t('OpenTTD version'),
+        value: info.openttdAvailable ? info.openttdVersion || t('Unknown') : t('Not detected'),
         mono: true,
       },
-      { label: 'Game port range', value: `${start}–${end} (${end - start + 1} ports)`, mono: true },
-      { label: 'Data directory', value: info.dataDir, mono: true },
-      { label: 'Uptime', value: formatDuration(info.uptimeSeconds), mono: true },
       {
-        label: 'Fetched at',
+        label: t('Game port range'),
+        value: tn('{start}–{end} ({count} port)', '{start}–{end} ({count} ports)', end - start + 1, { start, end }),
+        mono: true,
+      },
+      { label: t('Data directory'), value: info.dataDir, mono: true },
+      { label: t('Uptime'), value: formatDuration(info.uptimeSeconds), mono: true },
+      {
+        label: t('Fetched at'),
         value: system.fetchedAt === null ? '—' : formatDateTime(system.fetchedAt),
       },
     ];
@@ -58,32 +63,42 @@
   const connection = $derived.by((): Detail[] => {
     const pong = ws.lastPong;
     return [
-      { label: 'Endpoint', value: socketUrl(), mono: true },
+      { label: t('Endpoint'), value: socketUrl(), mono: true },
       {
-        label: 'Backend version',
+        label: t('Backend version'),
         value: ws.serverVersion ? formatVersion(ws.serverVersion) : '—',
         mono: true,
       },
-      { label: 'Server time at hello', value: ws.serverTime ? formatDateTime(ws.serverTime) : '—' },
+      { label: t('Server time at hello'), value: ws.serverTime ? formatDateTime(ws.serverTime) : '—' },
       {
-        label: 'Last event',
+        label: t('Last event'),
         value: ws.lastEventAt === null ? '—' : formatClock(ws.lastEventAt),
         mono: true,
       },
-      { label: 'Latency', value: ws.latencyMs === null ? '—' : formatLatency(ws.latencyMs), mono: true },
+      { label: t('Latency'), value: ws.latencyMs === null ? '—' : formatLatency(ws.latencyMs), mono: true },
       {
-        label: 'Last pong',
-        value: pong
-          ? `${formatClock(pong.receivedAt)}${pong.serverTimestamp ? ` (server: ${pong.serverTimestamp})` : ''}`
-          : '—',
+        label: t('Last pong'),
+        value: !pong
+          ? '—'
+          : pong.serverTimestamp
+            ? t('{time} (server: {timestamp})', {
+                time: formatClock(pong.receivedAt),
+                timestamp: pong.serverTimestamp,
+              })
+            : formatClock(pong.receivedAt),
         mono: true,
       },
       {
-        label: 'Reconnection',
+        label: t('Reconnection'),
         value:
-          ws.status === 'reconnecting'
-            ? `Attempt ${ws.reconnectAttempt}${ws.retryDelayMs === null ? ', in progress' : `, after a ${ws.retryDelayMs / 1000}s backoff`}`
-            : 'Idle',
+          ws.status !== 'reconnecting'
+            ? t('Idle')
+            : ws.retryDelayMs === null
+              ? t('Attempt {attempt}, in progress', { attempt: ws.reconnectAttempt })
+              : t('Attempt {attempt}, after a {seconds}s backoff', {
+                  attempt: ws.reconnectAttempt,
+                  seconds: ws.retryDelayMs / 1000,
+                }),
       },
     ];
   });
@@ -93,12 +108,12 @@
   <TwoFactorCard />
 
   <div class="grid items-start gap-6 xl:grid-cols-2">
-    <Card title="Runtime" description="The manager and the OpenTTD build it uses by default">
+    <Card title={t('Runtime')} description={t('The manager and the OpenTTD build it uses by default')}>
       {#snippet actions()}
-        <StatusPill tone={openttd.tone} label="OpenTTD: {openttd.label}" />
+        <StatusPill tone={openttd.tone} label={t('OpenTTD: {status}', { status: openttd.label })} />
         <button type="button" class="btn btn-secondary" disabled={system.loading} onclick={refresh}>
           <RefreshCw class="size-4 {system.loading ? 'animate-spin' : ''}" />
-          Refresh
+          {t('Refresh')}
         </button>
       {/snippet}
 
@@ -111,7 +126,7 @@
           <p>
             {system.error.message}
             <span class="font-mono text-xs text-warn-fg/70">({system.error.code})</span>
-            {#if system.info}<br />Showing the last known values.{/if}
+            {#if system.info}<br />{t('Showing the last known values.')}{/if}
           </p>
         </div>
       {/if}
@@ -120,23 +135,23 @@
         <DetailList items={runtime} />
       {:else}
         <p class="px-5 py-10 text-center text-sm text-subtle">
-          {system.loading ? 'Loading system information…' : 'System information is unavailable.'}
+          {system.loading ? t('Loading system information…') : t('System information is unavailable.')}
         </p>
       {/if}
     </Card>
 
-    <Card title="Live connection" description="Pushes server states, logs and players to this page">
+    <Card title={t('Live connection')} description={t('Pushes server states, logs and players to this page')}>
       {#snippet actions()}
         <ConnectionBadge />
         {#if ws.status === 'disconnected'}
           <button type="button" class="btn btn-secondary" onclick={() => ws.connect()}>
             <Plug class="size-4" />
-            Connect
+            {t('Connect')}
           </button>
         {:else}
           <button type="button" class="btn btn-secondary" onclick={() => ws.disconnect()}>
             <Unplug class="size-4" />
-            Disconnect
+            {t('Disconnect')}
           </button>
         {/if}
       {/snippet}

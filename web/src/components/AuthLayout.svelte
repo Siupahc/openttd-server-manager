@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import BrandMark from './BrandMark.svelte';
+  import LanguagePicker from './LanguagePicker.svelte';
 
   interface Props {
     title: string;
@@ -23,6 +24,9 @@
     </div>
     <div class="surface p-5 signal:shadow-xl signal:shadow-black/30">
       {@render children()}
+    </div>
+    <div class="mt-4">
+      <LanguagePicker compact />
     </div>
   </div>
 </main>

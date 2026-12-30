@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Flavor } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
 
   interface Props {
     label: string;
@@ -12,7 +13,7 @@
 
 <span
   class="badge {mono ? 'font-mono' : ''} {flavor === 'jgrpp' ? '!tone-special' : ''}"
-  title={flavor === 'jgrpp' ? "JGR's Patch Pack" : 'Vanilla OpenTTD'}
+  title={flavor === 'jgrpp' ? "JGR's Patch Pack" : t('Vanilla OpenTTD')}
 >
   {label}
 </span>

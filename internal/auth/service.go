@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +55,9 @@ type User struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 	// TwoFactorEnabled tells whether signing in takes a code too.
 	TwoFactorEnabled bool `json:"twoFactorEnabled"`
+	// Language is the language of the UI the user chose, one of Languages.
+	// Empty means none: the UI then follows the browser.
+	Language string `json:"language"`
 }
 
 // Session is a freshly created login session.
@@ -348,8 +352,8 @@ func (s *Service) findUser(ctx context.Context, username string) (user User, pas
 	}
 	var createdAt, updatedAt string
 	err = s.db.QueryRowContext(ctx,
-		`SELECT id, username, role, created_at, updated_at, totp_secret <> '', password_hash FROM users WHERE username = ?`, name,
-	).Scan(&user.ID, &user.Username, &user.Role, &createdAt, &updatedAt, &user.TwoFactorEnabled, &passwordHash)
+		`SELECT id, username, role, created_at, updated_at, totp_secret <> '', language, password_hash FROM users WHERE username = ?`, name,
+	).Scan(&user.ID, &user.Username, &user.Role, &createdAt, &updatedAt, &user.TwoFactorEnabled, &user.Language, &passwordHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, "", false, nil
 	}
@@ -383,11 +387,11 @@ func (s *Service) AuthenticateSession(ctx context.Context, rawToken string) (Ses
 	var user User
 	var sessionID, expires, createdAt, updatedAt string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT s.id, s.expires_at, u.id, u.username, u.role, u.created_at, u.updated_at, u.totp_secret <> ''
+		`SELECT s.id, s.expires_at, u.id, u.username, u.role, u.created_at, u.updated_at, u.totp_secret <> '', u.language
 		   FROM sessions s
 		   JOIN users u ON u.id = s.user_id
 		  WHERE s.token_hash = ?`, tokenHash,
-	).Scan(&sessionID, &expires, &user.ID, &user.Username, &user.Role, &createdAt, &updatedAt, &user.TwoFactorEnabled)
+	).Scan(&sessionID, &expires, &user.ID, &user.Username, &user.Role, &createdAt, &updatedAt, &user.TwoFactorEnabled, &user.Language)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SessionInfo{}, ErrUnauthorized
 	}
@@ -410,6 +414,27 @@ func (s *Service) AuthenticateSession(ctx context.Context, rawToken string) (Ses
 		return SessionInfo{}, fmt.Errorf("authenticate: %w", err)
 	}
 	return SessionInfo{TokenHash: tokenHash, ExpiresAt: expiresAt, User: user}, nil
+}
+
+// Languages are the languages of the UI a user can choose, English first.
+var Languages = []string{"en", "cs"}
+
+// SetLanguage records the language of the UI a user chose: one of Languages, or
+// the empty string to follow the browser again. Another value yields an error
+// wrapping ErrInvalidInput, and an unknown user ErrUnauthorized.
+func (s *Service) SetLanguage(ctx context.Context, userID, language string) error {
+	if language != "" && !slices.Contains(Languages, language) {
+		return fmt.Errorf("%w: language must be one of %s", ErrInvalidInput, strings.Join(Languages, ", "))
+	}
+	changed, err := affected(s.db.ExecContext(ctx,
+		`UPDATE users SET language = ?, updated_at = ? WHERE id = ?`, language, formatTime(s.timestamp()), userID))
+	if err != nil {
+		return fmt.Errorf("set language: %w", err)
+	}
+	if !changed {
+		return ErrUnauthorized
+	}
+	return nil
 }
 
 // Logout ends the session identified by rawToken. Unknown tokens are ignored.

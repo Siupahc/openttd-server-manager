@@ -11,6 +11,7 @@
   import { formatGameDate, gameDay, niceTicks, spread } from '../lib/chart';
   import { VEHICLE_KINDS, companyName, companyNumber, totalCount } from '../lib/companies';
   import { formatCurrency, formatCurrencyCompact, formatDateTime, formatNumber, formatTime } from '../lib/format';
+  import { msg, t } from '../lib/i18n.svelte';
   import { companyColour } from '../lib/openttd-colors';
   import CompanySwatch from './CompanySwatch.svelte';
   import PillGroup from './PillGroup.svelte';
@@ -45,24 +46,36 @@
   }
 
   const METRICS: readonly MetricView[] = [
-    { value: 'value', label: 'Company Value', currency: true },
-    { value: 'money', label: 'Cash', currency: true },
+    { value: 'value', label: msg('Company Value'), currency: true },
+    { value: 'money', label: msg('Cash'), currency: true },
     {
       value: 'result',
-      label: 'Monthly Result',
+      label: msg('Monthly Result'),
       currency: true,
-      hint: 'How much cash, less the loan, grew or shrank per month, whatever the money was made or spent with',
+      hint: msg(
+        'How much cash, less the loan, grew or shrank per month, whatever the money was made or spent with.',
+      ),
     },
-    { value: 'income', label: 'Annual Income', currency: true, hint: 'So far in the current year' },
-    { value: 'cargo', label: 'Cargo', currency: false, hint: 'Units delivered in the last finished quarter' },
-    { value: 'performance', label: 'Performance', currency: false, hint: 'Rating of the last finished quarter, up to 1,000' },
-    { value: 'vehicles', label: 'Vehicles', currency: false },
-    { value: 'stations', label: 'Stations', currency: false },
+    { value: 'income', label: msg('Annual Income'), currency: true, hint: msg('So far in the current year.') },
+    {
+      value: 'cargo',
+      label: msg('Cargo'),
+      currency: false,
+      hint: msg('Units delivered in the last finished quarter.'),
+    },
+    {
+      value: 'performance',
+      label: msg('Performance'),
+      currency: false,
+      hint: msg('Rating of the last finished quarter, up to 1,000.'),
+    },
+    { value: 'vehicles', label: msg('Vehicles'), currency: false },
+    { value: 'stations', label: msg('Stations'), currency: false },
   ];
   const PERIODS: readonly { value: Period; label: string }[] = [
-    { value: 'all', label: 'Whole game' },
-    { value: '10', label: 'Last 10 years' },
-    { value: '2', label: 'Last 2 years' },
+    { value: 'all', label: msg('Whole game') },
+    { value: '10', label: msg('Last 10 years') },
+    { value: '2', label: msg('Last 2 years') },
   ];
   const YEAR = 365.25;
   const MONTH = YEAR / 12;
@@ -92,14 +105,20 @@
   let highlighted = $state<number | null>(null);
   const hidden = new SvelteSet<number>();
 
-  const view = $derived(METRICS.find((candidate) => candidate.value === metric) ?? METRICS[0]);
+  /** The metrics in the language of the UI. */
+  const metrics = $derived(
+    METRICS.map(
+      (entry): MetricView => ({ ...entry, label: t(entry.label), hint: entry.hint && t(entry.hint) }),
+    ),
+  );
+  const view = $derived(metrics.find((candidate) => candidate.value === metric) ?? metrics[0]);
 
   const counted = $derived(metric === 'vehicles' || metric === 'stations' ? metric : null);
   const kinds = $derived<{ value: Kind; label: string }[]>([
-    { value: 'all', label: 'All' },
+    { value: 'all', label: t('All') },
     ...VEHICLE_KINDS.map(({ key, label, station }) => ({
       value: key,
-      label: metric === 'stations' ? station : label,
+      label: t(metric === 'stations' ? station : label),
     })),
   ]);
 
@@ -111,7 +130,7 @@
   const periods = $derived(
     PERIODS.filter(
       ({ value }) => value === 'all' || lastDay - (recordedDays[0] ?? 0) > Number(value) * YEAR,
-    ),
+    ).map((option) => ({ ...option, label: t(option.label) })),
   );
   /** Index of the first snapshot shown. */
   const start = $derived.by((): number => {
@@ -332,27 +351,26 @@
 {#if recorded.length < 2}
   <div class="px-4 py-12 text-center text-sm text-subtle">
     <ChartLine class="mx-auto mb-2 size-7 text-faint" />
-    <p class="font-medium text-fg-soft">Not enough data for a trend yet</p>
+    <p class="font-medium text-fg-soft">{t('Not enough data for a trend yet')}</p>
     <p class="mx-auto mt-1 max-w-md">
-      Snapshots arrive monthly in game while companies exist. The chart appears with the second one{recorded.length ===
-      1
-        ? ' (one recorded so far)'
-        : ''}.
+      {recorded.length === 1
+        ? t('Snapshots arrive monthly in game while companies exist. The chart appears with the second one (one recorded so far).')
+        : t('Snapshots arrive monthly in game while companies exist. The chart appears with the second one.')}
     </p>
   </div>
 {:else}
   <div class="space-y-3 p-4 sm:px-5">
     <div class="flex flex-wrap items-center gap-2">
       <PillGroup
-        label="Metric"
+        label={t('Metric')}
         variant="segmented"
-        options={METRICS}
+        options={metrics}
         value={metric}
         onselect={(next) => (metric = next)}
       />
       {#if periods.length > 1}
         <PillGroup
-          label="Period"
+          label={t('Period')}
           variant="segmented"
           options={periods}
           value={periods.some(({ value }) => value === period) ? period : 'all'}
@@ -364,10 +382,10 @@
       {/if}
     </div>
     {#if counted}
-      <PillGroup label="Kind" options={kinds} value={kind} onselect={(next) => (kind = next)} />
+      <PillGroup label={t('Kind')} options={kinds} value={kind} onselect={(next) => (kind = next)} />
     {/if}
     {#if view.hint}
-      <p class="text-xs text-subtle">{view.hint}.</p>
+      <p class="text-xs text-subtle">{view.hint}</p>
     {/if}
 
     <div class="relative min-w-0" bind:clientWidth={width}>
@@ -380,7 +398,10 @@
           height={HEIGHT}
           class="block touch-pan-y select-none"
           role="img"
-          aria-label="{view.label} of each company over game time. Use the arrow keys to read values, or the table below."
+          aria-label={t(
+            '{metric} of each company over game time. Use the arrow keys to read values, or the table below.',
+            { metric: view.label },
+          )}
           tabindex="0"
           onpointermove={track}
           onpointerdown={track}
@@ -485,20 +506,20 @@
                 <span class="font-mono text-fg-strong tabular-nums">{format(row.value)}</span>
               </li>
             {:else}
-              <li class="text-subtle">No visible company</li>
+              <li class="text-subtle">{t('No visible company')}</li>
             {/each}
           </ul>
         </div>
       {/if}
     </div>
 
-    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Companies shown in the chart">
+    <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('Companies shown in the chart')}>
       {#each series as entry (entry.id)}
         {@const visible = !hidden.has(entry.id)}
         <button
           type="button"
           aria-pressed={visible}
-          title={visible ? 'Hide from the chart' : 'Show in the chart'}
+          title={visible ? t('Hide from the chart') : t('Show in the chart')}
           class="inline-flex max-w-full items-center gap-1.5 rounded-pill border px-2.5 py-1 text-xs transition-colors {visible
             ? 'border-line-strong bg-raised/60 text-fg hover:border-line-hover'
             : 'border-line text-subtle line-through hover:text-muted'}"
@@ -510,25 +531,25 @@
         >
           <CompanySwatch colour={visible ? entry.colour : null} class="size-2" />
           <span class="max-w-48 truncate">{companyNumber(entry.companyId)} {entry.name}</span>
-          {#if gone(entry)}<span class="text-subtle">(gone)</span>{/if}
+          {#if gone(entry)}<span class="text-subtle">{t('(gone)')}</span>{/if}
         </button>
       {/each}
       {#if shown.length < series.length}
         <button type="button" class="px-1 text-xs text-muted underline underline-offset-2 hover:text-fg-strong" onclick={() => hidden.clear()}>
-          Show all
+          {t('Show all')}
         </button>
       {/if}
     </div>
 
     <details class="text-xs" bind:open={tableOpen}>
-      <summary class="w-fit text-muted hover:text-fg-strong">Show as table</summary>
+      <summary class="w-fit text-muted hover:text-fg-strong">{t('Show as table')}</summary>
       {#if tableOpen}
         <div class="mt-2 max-h-64 overflow-auto rounded-lg border border-line">
           <table class="w-full text-right whitespace-nowrap">
-            <caption class="sr-only">{view.label} by game date, newest first</caption>
+            <caption class="sr-only">{t('{metric} by game date, newest first', { metric: view.label })}</caption>
             <thead class="sticky top-0 bg-surface text-muted">
               <tr>
-                <th scope="col" class="px-3 py-1.5 text-left font-medium">Game date</th>
+                <th scope="col" class="px-3 py-1.5 text-left font-medium">{t('Game date')}</th>
                 {#each shown as entry (entry.id)}
                   <th scope="col" class="px-3 py-1.5 font-medium">{companyNumber(entry.companyId)} {entry.name}</th>
                 {/each}

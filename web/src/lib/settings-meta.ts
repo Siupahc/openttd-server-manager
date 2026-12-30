@@ -1,12 +1,14 @@
 /** Labels and validation rules for the guided settings. */
 import type { Flavor, SettingApplyMode, SettingDef, SettingValue } from './api';
 import { utf8Length } from './format';
+import { i18n, msg, t, tn } from './i18n.svelte';
 import { JGRPP_MAX_MAP_TILES_BITS } from './server-meta';
 
 /** A staged edit; `null` is a number input left empty. */
 export type DraftValue = SettingValue | null;
 
 export interface ApplyModeView {
+  /** Marked for translation, as is `description`: pass them to `t()` where they are shown. */
   label: string;
   description: string;
   classes: string;
@@ -14,18 +16,18 @@ export interface ApplyModeView {
 
 export const APPLY_MODES: Record<SettingApplyMode, ApplyModeView> = {
   live: {
-    label: 'Live',
-    description: 'Takes effect immediately on a running server',
+    label: msg('Live'),
+    description: msg('Takes effect immediately on a running server'),
     classes: '!tone-ok',
   },
   restart_required: {
-    label: 'Restart',
-    description: 'Takes effect after a server restart',
+    label: msg('Restart'),
+    description: msg('Takes effect after a server restart'),
     classes: '!tone-warn',
   },
   new_game_only: {
-    label: 'New map',
-    description: 'Only affects newly generated maps',
+    label: msg('New map'),
+    description: msg('Only affects newly generated maps'),
     classes: '!tone-info',
   },
 };
@@ -34,24 +36,24 @@ const RAW_PREFIX = 'raw:';
 
 /** Readable form of an entry of `pendingRestart`. */
 export function pendingLabel(id: string): string {
-  if (id === 'newgrf') return 'NewGRFs';
-  if (id === 'openttd_version') return 'OpenTTD version';
-  return id.startsWith(RAW_PREFIX) ? `${id.slice(RAW_PREFIX.length)} (raw edit)` : id;
+  if (id === 'newgrf') return t('NewGRFs');
+  if (id === 'openttd_version') return t('OpenTTD version');
+  return id.startsWith(RAW_PREFIX) ? t('{file} (raw edit)', { file: id.slice(RAW_PREFIX.length) }) : id;
 }
 
 export function formatNumber(value: number): string {
-  return value.toLocaleString('en-US');
+  return value.toLocaleString(i18n.tag);
 }
 
 /** Human form of a setting value, for hints. */
 export function describeValue(def: SettingDef, value: SettingValue): string {
-  if (def.type === 'bool') return value ? 'On' : 'Off';
+  if (def.type === 'bool') return value ? t('On') : t('Off');
   if (def.type === 'enum') {
     return def.options?.find((option) => option.value === value)?.label ?? String(value);
   }
   // Years read better without a thousands separator.
   if (typeof value === 'number') return def.unit === 'year' ? String(value) : formatNumber(value);
-  return value === '' ? 'empty' : String(value);
+  return value === '' ? t('empty') : String(value);
 }
 
 export const ID_TIMEKEEPING = 'economy.timekeeping_units';
@@ -66,17 +68,21 @@ export interface ValidationContext {
   lookup?: (id: string) => DraftValue | undefined;
 }
 
-/** Why a setting shows its default and cannot be edited: calendar timekeeping fixes it. */
-export const CALENDAR_LOCK_HINT = 'Requires Wallclock timekeeping (Calendar always uses 12).';
+/**
+ * Why a setting shows its default and cannot be edited: calendar timekeeping fixes it.
+ * Marked for translation: pass it to `t()` where it is shown.
+ */
+export const CALENDAR_LOCK_HINT = msg('Requires Wallclock timekeeping (Calendar always uses 12).');
 
 /** The "range" part of a hint, mentioning what 0 stands for when it is allowed. */
 export function rangeHint(def: SettingDef): string | undefined {
   if (def.min === undefined || def.max === undefined) return undefined;
-  const range = `${describeValue(def, def.min)} – ${describeValue(def, def.max)}`;
-  if (!def.allowZero) return `Range ${range}`;
-  const zero = def.id === ID_MINUTES_PER_YEAR ? '0 (frozen calendar)' : '0 (auto / off)';
+  const range = { min: describeValue(def, def.min), max: describeValue(def, def.max) };
   // A range that already starts at 0 needs no separate mention.
-  return def.min <= 0 ? `Range ${range}` : `${zero} or ${range}`;
+  if (!def.allowZero || def.min <= 0) return t('Range {min} – {max}', range);
+  return def.id === ID_MINUTES_PER_YEAR
+    ? t('0 (frozen calendar) or {min} – {max}', range)
+    : t('0 (auto / off) or {min} – {max}', range);
 }
 
 function validateInteger(
@@ -84,19 +90,24 @@ function validateInteger(
   value: DraftValue,
   context: ValidationContext,
 ): string | undefined {
-  if (typeof value !== 'number') return 'Enter a number.';
-  if (!Number.isInteger(value)) return 'Enter a whole number.';
+  if (typeof value !== 'number') return t('Enter a number.');
+  if (!Number.isInteger(value)) return t('Enter a whole number.');
   const { min, max, step, allowZero } = def;
   if (!(allowZero && value === 0)) {
     if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
       if (def.id === ID_MINUTES_PER_YEAR && allowZero) {
-        return `Must be 0 (frozen) or between ${formatNumber(min ?? 0)} and ${formatNumber(max ?? 0)} in wallclock mode.`;
+        return t('Must be 0 (frozen) or between {min} and {max} in wallclock mode.', {
+          min: formatNumber(min ?? 0),
+          max: formatNumber(max ?? 0),
+        });
       }
-      const range = `${describeValue(def, min ?? 0)} to ${describeValue(def, max ?? 0)}`;
-      return allowZero ? `Enter 0 or a number from ${range}.` : `Enter a number from ${range}.`;
+      const range = { min: describeValue(def, min ?? 0), max: describeValue(def, max ?? 0) };
+      return allowZero
+        ? t('Enter 0 or a number from {min} to {max}.', range)
+        : t('Enter a number from {min} to {max}.', range);
     }
     if (step !== undefined && step > 1 && value % step !== 0) {
-      return `Use a multiple of ${formatNumber(step)}.`;
+      return t('Use a multiple of {step}.', { step: formatNumber(step) });
     }
   }
   return validateAcrossSettings(def, value, context);
@@ -119,29 +130,33 @@ function validateAcrossSettings(
   if (def.id === ID_MINUTES_PER_YEAR && typeof value === 'number' && value !== 12) {
     const timekeeping = lookup(ID_TIMEKEEPING);
     if (timekeeping !== undefined && timekeeping !== '1') {
-      return 'Calendar timekeeping always uses 12 minutes.';
+      return t('Calendar timekeeping always uses 12 minutes.');
     }
   }
   if (flavor === 'jgrpp' && (def.id === ID_MAP_X || def.id === ID_MAP_Y)) {
     const selfBits = numericBits(value);
     const otherBits = numericBits(lookup(def.id === ID_MAP_X ? ID_MAP_Y : ID_MAP_X));
     if (selfBits !== undefined && otherBits !== undefined && selfBits + otherBits > JGRPP_MAX_MAP_TILES_BITS) {
-      return `Width and height together are limited to 2^${JGRPP_MAX_MAP_TILES_BITS} tiles (256M): reduce one of them.`;
+      return t('Width and height together are limited to 2^{bits} tiles (256M): reduce one of them.', {
+        bits: JGRPP_MAX_MAP_TILES_BITS,
+      });
     }
   }
   return undefined;
 }
 
 function validateText(def: SettingDef, value: DraftValue): string | undefined {
-  if (typeof value !== 'string') return 'Enter a value.';
+  if (typeof value !== 'string') return t('Enter a value.');
   // An empty password is how one is removed.
   if (def.type === 'password' && value === '') return undefined;
-  if (def.type === 'string' && !value.trim()) return 'A value is required.';
-  if (/\p{Cc}/u.test(value)) return 'Line breaks and control characters are not allowed.';
+  if (def.type === 'string' && !value.trim()) return t('A value is required.');
+  if (/\p{Cc}/u.test(value)) return t('Line breaks and control characters are not allowed.');
   const text = def.type === 'string' ? value.trim() : value;
-  if (def.maxBytes && utf8Length(text) > def.maxBytes) return `Use at most ${def.maxBytes} bytes.`;
-  if (def.type === 'password' && text === '*') return 'OpenTTD reads “*” as no password.';
-  return text.endsWith('\\') ? 'The value must not end with a backslash.' : undefined;
+  if (def.maxBytes && utf8Length(text) > def.maxBytes) {
+    return tn('Use at most {count} byte.', 'Use at most {count} bytes.', def.maxBytes);
+  }
+  if (def.type === 'password' && text === '*') return t('OpenTTD reads “*” as no password.');
+  return text.endsWith('\\') ? t('The value must not end with a backslash.') : undefined;
 }
 
 /** Mirrors the manager's checks, which remain the authority. */
@@ -159,7 +174,7 @@ export function validateSetting(
     case 'enum':
       // Another version may lack the option. Cross-setting rules apply as well
       // (such as JGRPP map_x + map_y <= 28).
-      if (!def.options?.some((option) => option.value === value)) return 'This version does not have this option.';
+      if (!def.options?.some((option) => option.value === value)) return t('This version does not have this option.');
       return validateAcrossSettings(def, value, context);
     case 'bool':
       return undefined;

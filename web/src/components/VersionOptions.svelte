@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { InstalledVersion } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { compareVersions, formatVersionLabel } from '../lib/versions.svelte';
 
   interface Props {
@@ -16,7 +17,7 @@
 
   function label(entry: InstalledVersion): string {
     const name = formatVersionLabel(entry.version, entry.flavor);
-    return bundledVersion && entry.version === bundledVersion ? `${name} (bundled)` : name;
+    return bundledVersion && entry.version === bundledVersion ? t('{version} (bundled)', { version: name }) : name;
   }
 
   function newestFirst(flavor: InstalledVersion['flavor']): InstalledVersion[] {
@@ -33,7 +34,7 @@
   <option value="">{defaultLabel}</option>
 {/if}
 {#if vanilla.length > 0}
-  <optgroup label="Vanilla OpenTTD">
+  <optgroup label={t('Vanilla OpenTTD')}>
     {#each vanilla as entry (entry.version)}
       <option value={entry.version}>{label(entry)}</option>
     {/each}

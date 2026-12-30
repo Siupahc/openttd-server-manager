@@ -10,6 +10,7 @@ import {
 } from './api';
 import { errorMessage, isUnauthorized } from './errors';
 import { formatBytes } from './format';
+import { t } from './i18n.svelte';
 import { LiveResource } from './live.svelte';
 import { toasts } from './toasts.svelte';
 
@@ -79,12 +80,16 @@ export function installedDefault(catalog: VersionCatalog | null): string {
   return version !== '' && catalog?.installed.some((entry) => entry.version === version) ? version : '';
 }
 
+/** The translated label of the "default version" choice. */
 export function defaultVersionLabel(catalog: VersionCatalog | null): string {
-  if (!catalog?.defaultVersion) return 'Default';
+  if (!catalog?.defaultVersion) return t('Default');
   const flavor = catalog.defaultFlavor ?? flavorOf(catalog.defaultVersion);
-  return flavor === 'jgrpp'
-    ? `Default (${formatVersionLabel(catalog.defaultVersion, flavor)})`
-    : `Default (${stripFlavor(catalog.defaultVersion)})`;
+  return t('Default ({version})', {
+    version:
+      flavor === 'jgrpp'
+        ? formatVersionLabel(catalog.defaultVersion, flavor)
+        : stripFlavor(catalog.defaultVersion),
+  });
 }
 
 const VERSION_PATTERN = /(\d+)\.(\d+)(?:\.(\d+))?(?:-(\S+))?/;
@@ -123,10 +128,13 @@ class Installations {
     this.#pending.add(version);
     try {
       const installed = await installVersion(version);
-      toasts.success(`${formatVersionLabel(installed.version, installed.flavor)} installed`, formatBytes(installed.sizeBytes));
+      toasts.success(
+        t('{version} installed', { version: formatVersionLabel(installed.version, installed.flavor) }),
+        formatBytes(installed.sizeBytes),
+      );
     } catch (error) {
       if (!isUnauthorized(error)) {
-        toasts.error(`Could not install ${formatVersionLabel(version)}`, errorMessage(error));
+        toasts.error(t('Could not install {version}', { version: formatVersionLabel(version) }), errorMessage(error));
       }
     } finally {
       this.#pending.delete(version);

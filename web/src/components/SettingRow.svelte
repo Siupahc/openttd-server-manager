@@ -4,6 +4,7 @@
   import Undo2 from '@lucide/svelte/icons/undo-2';
   import type { SettingDef } from '../lib/api';
   import { utf8Length } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
   import {
     APPLY_MODES,
     CALENDAR_LOCK_HINT,
@@ -42,18 +43,18 @@
 
   const hint = $derived.by((): string => {
     if (lockedByCalendar) {
-      return CALENDAR_LOCK_HINT;
+      return t(CALENDAR_LOCK_HINT);
     }
     const parts: string[] = [];
     if (def.type === 'int') {
       const range = rangeHint(def);
       if (range) parts.push(range);
-      if (def.step !== undefined && def.step > 1) parts.push(`steps of ${describeValue(def, def.step)}`);
+      if (def.step !== undefined && def.step > 1) parts.push(t('steps of {step}', { step: describeValue(def, def.step) }));
     }
     if (def.maxBytes && (def.type === 'string' || def.type === 'password')) {
-      parts.push(`${utf8Length(text)} / ${def.maxBytes} bytes`);
+      parts.push(t('{used} / {limit} bytes', { used: utf8Length(text), limit: def.maxBytes }));
     }
-    if (def.type !== 'password') parts.push(`Default: ${describeValue(def, def.default)}`);
+    if (def.type !== 'password') parts.push(t('Default: {value}', { value: describeValue(def, def.default) }));
     return parts.join(' · ');
   });
 </script>
@@ -66,19 +67,19 @@
   <div class="min-w-0 space-y-1">
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
       <label id="{id}-label" for={id} class="text-sm font-medium text-fg-strong">{def.label}</label>
-      <span class="badge {mode.classes}" title={mode.description}>{mode.label}</span>
+      <span class="badge {mode.classes}" title={t(mode.description)}>{t(mode.label)}</span>
       {#if def.jgrppOnly}
-        <span class="badge !tone-special" title="This setting only exists in JGR's Patch Pack">JGRPP</span>
+        <span class="badge !tone-special" title={t("This setting only exists in JGR's Patch Pack")}>JGRPP</span>
       {/if}
       {#if pendingRestart}
         <span class="badge !rounded-pill !border-warn/50 !bg-warn/20 !text-warn-fg">
-          Pending restart
+          {t('Pending restart')}
         </span>
       {/if}
       {#if dirty}
         <span class="inline-flex items-center gap-1 text-xs text-accent-fg">
           <span class="size-1.5 rounded-pill bg-accent-hi"></span>
-          Modified
+          {t('Modified')}
         </span>
       {/if}
     </div>
@@ -89,7 +90,7 @@
   <div class="min-w-0 space-y-1">
     <div class="flex items-center gap-2 md:justify-end">
       {#if def.type === 'bool'}
-        <span class="text-xs text-subtle" aria-hidden="true">{value ? 'On' : 'Off'}</span>
+        <span class="text-xs text-subtle" aria-hidden="true">{value ? t('On') : t('Off')}</span>
         <Switch
           {id}
           labelledby="{id}-label"
@@ -115,7 +116,7 @@
           }
         />
         {#if def.unit}
-          <span class="shrink-0 text-xs text-subtle">{def.unit}</span>
+          <span class="shrink-0 text-xs text-subtle">{def.unitLabel ?? def.unit}</span>
         {/if}
       {:else if def.type === 'enum'}
         <select
@@ -147,7 +148,7 @@
           <PasswordInput
             {id}
             autocomplete="new-password"
-            placeholder={clearing ? 'Will be cleared' : 'Leave blank to keep current'}
+            placeholder={clearing ? t('Will be cleared') : t('Leave blank to keep current')}
             invalid={error !== undefined}
             {disabled}
             bind:value={
@@ -163,8 +164,8 @@
         <button
           type="button"
           class="shrink-0 rounded p-1 text-subtle hover:text-fg-strong disabled:opacity-50"
-          aria-label="Undo the change to {def.label}"
-          title="Undo this change"
+          aria-label={t('Undo the change to {name}', { name: def.label })}
+          title={t('Undo this change')}
           {disabled}
           onclick={() => session.reset(def.id)}
         >
@@ -176,14 +177,14 @@
     {#if def.type === 'password'}
       <div class="flex flex-wrap items-center gap-2 md:justify-end">
         {#if clearing}
-          <span class="badge !tone-danger">Will be cleared</span>
+          <span class="badge !tone-danger">{t('Will be cleared')}</span>
         {:else}
           <span
             class="badge {secretSet
               ? '!tone-ok'
               : ''}"
           >
-            {secretSet ? 'Set' : 'Not set'}
+            {secretSet ? t('Set') : t('Not set')}
           </span>
         {/if}
         {#if dirty}
@@ -194,19 +195,19 @@
             onclick={() => session.reset(def.id)}
           >
             <Undo2 class="size-3.5" />
-            Undo
+            {t('Undo')}
           </button>
         {/if}
         {#if secretSet && !clearing}
           <button
             type="button"
             class="btn btn-secondary !px-2 !py-0.5 text-xs !text-danger-fg"
-            aria-label="Clear {def.label}"
+            aria-label={t('Clear {name}', { name: def.label })}
             {disabled}
             onclick={() => session.clearSecret(def)}
           >
             <Trash2 class="size-3.5" />
-            Clear
+            {t('Clear')}
           </button>
         {/if}
       </div>

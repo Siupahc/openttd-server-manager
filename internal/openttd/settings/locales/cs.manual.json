@@ -1,0 +1,951 @@
+{
+  "categories": {
+    "network": {
+      "label": "Síť a server",
+      "description": "Identita serveru, přístup, limity hráčů, časové limity a automatická údržba."
+    },
+    "autosave": {
+      "label": "Automatické ukládání",
+      "description": "Jak často server ukládá hru a kolik automatických uložení uchovává."
+    },
+    "world": {
+      "label": "Svět a tvorba mapy",
+      "description": "Klima, velikost mapy, letopočty, terén a krajina nově vytvářených světů."
+    },
+    "time": {
+      "label": "Čas a hodiny",
+      "description": "Délka dne, měření času podle hodin a nastavení času jízdních řádů."
+    },
+    "difficulty": {
+      "label": "Obtížnost",
+      "description": "Půjčky, ceny, poruchy, katastrofy, dotace a konkurenční AI."
+    },
+    "economy": {
+      "label": "Ekonomika a města",
+      "description": "Model ekonomiky, růst měst, produkce nákladu, hlukové limity a akce společností."
+    },
+    "vehicles": {
+      "label": "Vozidla a příkazy",
+      "description": "Limity vozidel, fyzika, zastarávání a chování při nakládání ve stanicích."
+    },
+    "construction": {
+      "label": "Výstavba a stanice",
+      "description": "Pravidla výstavby, limity rychlosti akcí, návěstidla a oblast pokrytí stanic."
+    },
+    "linkgraph": {
+      "label": "Distribuce nákladu",
+      "description": "Módy distribuce nákladu (CargoDist), časování přepočtů a poptávka cestujících a nákladu."
+    },
+    "pathfinding": {
+      "label": "Hledání cesty",
+      "description": "Pravidla čekání u návěstidel a penalizace hledače cesty YAPF pro vlaky, silniční vozidla a lodě."
+    },
+    "scripts": {
+      "label": "AI a herní skripty",
+      "description": "Dostupnost AI v síťové hře, omezení vozidel a limity prostředků skriptů."
+    }
+  },
+  "units": {
+    "%": "%",
+    "MB": "MB",
+    "£": "£",
+    "km-ish/h": "km-ish/h",
+    "attempts": "pokusů",
+    "bytes": "bajtů",
+    "days": "dní",
+    "frames": "snímků",
+    "hours": "hodin",
+    "levels": "úrovní",
+    "minutes": "minut",
+    "months": "měsíců",
+    "opcodes": "operací",
+    "seconds": "sekund",
+    "ticks": "cyklů",
+    "tiles": "polí",
+    "year": "rok",
+    "years": "let"
+  },
+  "settings": {
+    "network.server_name": {
+      "label": "Název serveru",
+      "description": "Název, který hráči uvidí v seznamu serverů."
+    },
+    "network.server_password": {
+      "label": "Heslo serveru",
+      "description": "Heslo potřebné pro připojení k serveru. Je-li prázdné, může se připojit kdokoli."
+    },
+    "network.rcon_password": {
+      "label": "Heslo RCON",
+      "description": "Heslo pro příkazy vzdálené konzole zadávané klienty ze hry. Je-li prázdné, je vzdálená konzole vypnutá."
+    },
+    "network.server_game_type": {
+      "label": "Viditelnost serveru",
+      "description": "Určuje, zda se server registruje u koordinátoru her OpenTTD (Game Coordinator).",
+      "options": {
+        "local": "Místní (nezveřejňuje se)",
+        "public": "Veřejný (v online seznamu)",
+        "invite-only": "Pouze pozvánky"
+      }
+    },
+    "network.max_clients": {
+      "label": "Nejvyšší počet hráčů",
+      "description": "Nejvyšší počet současně připojených klientů."
+    },
+    "network.max_companies": {
+      "label": "Maximální počet společností",
+      "description": "Nejvyšší počet společností ve hře."
+    },
+    "network.min_active_clients": {
+      "label": "Minimální počet aktivních hráčů",
+      "description": "Hra je pozastavena, dokud je ve společnostech aktivních méně hráčů, než udává tato hodnota. Při hodnotě 0 se hra nepozastavuje nikdy."
+    },
+    "network.pause_on_join": {
+      "label": "Pozastavit hru při připojování",
+      "description": "Pozastaví hru, dokud se klient připojuje."
+    },
+    "network.autoclean_companies": {
+      "label": "Odstraňovat opuštěné společnosti",
+      "description": "Automaticky odstraňuje společnosti bez hráčů podle limitů níže."
+    },
+    "network.autoclean_protected": {
+      "label": "Lhůta pro odstranění prázdných společností",
+      "description": "Počet měsíců bez hráčů, po kterých je společnost odstraněna. Hodnota 0 tento limit vypne."
+    },
+    "network.autoclean_novehicles": {
+      "label": "Lhůta pro odstranění společností bez vozidel",
+      "description": "Počet měsíců bez hráčů, po kterých je odstraněna společnost, která nevlastní žádná vozidla. Hodnota 0 tento limit vypne."
+    },
+    "network.autoclean_unprotected": {
+      "label": "Lhůta pro odstranění společností bez hesla",
+      "description": "Počet měsíců bez hráčů, po kterých je odstraněna společnost bez hesla, pokud je zapnuto odstraňování opuštěných společností. Hodnota 0 tento limit vypne."
+    },
+    "network.restart_game_year": {
+      "label": "Rok restartu mapy",
+      "description": "Jakmile hra dosáhne tohoto kalendářního roku, vytvoří se nová mapa. Hodnota 0 tuto funkci vypne."
+    },
+    "network.restart_hours": {
+      "label": "Doba hry do restartu mapy",
+      "description": "Po tomto počtu hodin nepozastavené hry se vytvoří nová mapa. Hodnota 0 tuto funkci vypne."
+    },
+    "network.reload_cfg": {
+      "label": "Načíst konfiguraci znovu při nové mapě",
+      "description": "Při každém spuštění nové hry na serveru se znovu načte soubor openttd.cfg."
+    },
+    "network.max_init_time": {
+      "label": "Max. doba úvodního spojení",
+      "description": "Počet herních snímků, které má klient na dokončení úvodního navázání spojení. Hodnota 0 limit vypne."
+    },
+    "network.max_join_time": {
+      "label": "Max. doba připojování",
+      "description": "Počet herních snímků, které má klient na dokončení připojení k serveru. Hodnota 0 limit vypne."
+    },
+    "network.max_download_time": {
+      "label": "Max. doba stahování mapy",
+      "description": "Počet herních snímků, které má klient na stažení mapy, než bude odpojen. Hodnota 0 limit vypne."
+    },
+    "network.max_password_time": {
+      "label": "Max. doba zadávání hesla",
+      "description": "Počet herních snímků, které má klient na zadání hesla serveru. Hodnota 0 limit vypne."
+    },
+    "network.max_lag_time": {
+      "label": "Max. zpoždění klienta",
+      "description": "Počet herních snímků, o které se klient může zpozdit za serverem, než bude odpojen. Hodnota 0 limit vypne."
+    },
+    "network.commands_per_frame": {
+      "label": "Příkazy klienta za snímek",
+      "description": "Nejvyšší počet příkazů, které může klient odeslat za jeden herní snímek, než bude omezen."
+    },
+    "network.commands_per_frame_server": {
+      "label": "Příkazy serveru za snímek",
+      "description": "Nejvyšší počet příkazů, které může server zpracovat za jeden herní snímek."
+    },
+    "network.max_commands_in_queue": {
+      "label": "Max. počet příkazů ve frontě",
+      "description": "Nejvyšší počet příkazů povolený v odchozí frontě klienta."
+    },
+    "network.bytes_per_frame": {
+      "label": "Bajtů za snímek",
+      "description": "Průměrný počet bajtů za snímek vyhrazený pro odesílání mapy připojujícím se klientům."
+    },
+    "network.bytes_per_frame_burst": {
+      "label": "Nárazový limit bajtů za snímek",
+      "description": "Nejvyšší nárazový počet bajtů za snímek odeslaný připojujícím se klientům."
+    },
+    "network.settings_password": {
+      "label": "Heslo pro nastavení",
+      "description": "Heslo, které připojenému klientovi umožní měnit nastavení hry, podobně jako vzdálená konzole umožňuje zadávat příkazy. Je-li prázdné, nemůže nastavení měnit nikdo."
+    },
+    "network.max_auth_failures": {
+      "label": "Max. počet neúspěšných přihlášení",
+      "description": "Počet chybných hesel (serveru, vzdálené konzole nebo nastavení), které může klient odeslat, než bude vyhozen. Při hodnotě 0 není vyhozen nikdy."
+    },
+    "gui.autosave_interval": {
+      "label": "Interval automatického ukládání",
+      "description": "Počet minut skutečného času mezi automatickými uloženími. Hodnota 0 automatické ukládání vypne."
+    },
+    "gui.max_num_autosaves": {
+      "label": "Počet automatických uložení",
+      "description": "Počet souborů automatického uložení, které se uchovávají a postupně přepisují."
+    },
+    "gui.keep_all_autosave": {
+      "label": "Uchovávat všechna automatická uložení",
+      "description": "Automatická uložení se pojmenovávají podle společnosti a data, místo aby se přepisoval pevný počet souborů."
+    },
+    "gui.autosave_on_exit": {
+      "label": "Automaticky uložit při ukončení",
+      "description": "Při vypnutí serveru se hra automaticky uloží do souboru exit.sav."
+    },
+    "gui.autosave_realtime": {
+      "label": "Automaticky ukládat podle skutečného času",
+      "description": "Interval automatického ukládání se měří ve skutečně uplynulém čase; je-li hra pozastavena, počká ukládání na další změnu. Je-li vypnuto, počítá se interval v herním čase."
+    },
+    "gui.max_num_lt_autosaves": {
+      "label": "Počet dlouhodobých automatických uložení",
+      "description": "Počet souborů dlouhodobého automatického uložení (ltautosave), které se uchovávají, než se přepíše nejstarší. Vytvářejí se společně s běžnými automatickými uloženími, pro která musí být vyhrazen alespoň jeden soubor."
+    },
+    "misc.savegame_format": {
+      "label": "Komprese uložených her",
+      "description": "Jak se komprimují hry ukládané serverem. Volba „Automaticky“ vybere nejlepší formát, který server podporuje. Projeví se při startu serveru.",
+      "options": {
+        "": "Automaticky (nejlepší dostupný)",
+        "zstd": "Zstandard (rychlý, pro síťovou hru)",
+        "lzma": "LZMA (nejmenší soubory, pomalý)",
+        "zlib": "Zlib (vyvážený)",
+        "lzo": "LZO (velmi rychlý, větší soubory)",
+        "none": "Žádná (bez komprese)"
+      }
+    },
+    "game_creation.landscape": {
+      "options": {
+        "temperate": "krajina mírného pásma",
+        "arctic": "subarktická krajina",
+        "tropic": "subtropická krajina",
+        "toyland": "Země hraček"
+      }
+    },
+    "game_creation.map_x": {
+      "label": "Šířka mapy",
+      "description": "Šířka nových map v polích."
+    },
+    "game_creation.map_y": {
+      "label": "Výška mapy",
+      "description": "Výška nových map v polích."
+    },
+    "game_creation.starting_year": {
+      "label": "Počáteční rok",
+      "description": "Kalendářní rok, ve kterém začínají nové hry."
+    },
+    "game_creation.town_name": {
+      "label": "Názvy měst",
+      "description": "Styl názvů měst vytvářených na nových mapách.",
+      "options": {
+        "english": "Anglická (původní)",
+        "french": "Francouzská",
+        "german": "Německá",
+        "american": "Anglická (další)",
+        "latin": "Latinskoamerická",
+        "silly": "Anglická (legrační)",
+        "swedish": "Švédská",
+        "dutch": "Holandská",
+        "finnish": "Finská",
+        "polish": "Polská",
+        "slovak": "Slovenská",
+        "norwegian": "Norská",
+        "hungarian": "Maďarská",
+        "austrian": "Rakouská",
+        "romanian": "Rumunská",
+        "czech": "Česká",
+        "swiss": "Švýcarská",
+        "danish": "Dánská",
+        "turkish": "Turecká",
+        "italian": "Italská",
+        "catalan": "Katalánská"
+      }
+    },
+    "difficulty.number_towns": {
+      "label": "Množství měst",
+      "description": "Kolik měst vznikne na nových mapách. Volba „vlastní“ použije hodnotu nastavení „Vlastní počet měst“."
+    },
+    "game_creation.custom_town_number": {
+      "label": "Vlastní počet měst",
+      "description": "Přesný počet měst, která se vytvoří, je-li Množství měst nastaveno na „vlastní“."
+    },
+    "game_creation.custom_industry_number": {
+      "label": "Vlastní množství průmyslu",
+      "description": "Přesný počet průmyslových podniků, které se vytvoří, je-li Množství průmyslu nastaveno na „vlastní“."
+    },
+    "game_creation.custom_terrain_type": {
+      "label": "Vlastní maximální výška terénu",
+      "description": "Maximální výšková úroveň terénu, je-li Výchozí maximální výška terénu nastavena na „Vlastní výška“."
+    },
+    "difficulty.quantity_sea_lakes": {
+      "label": "Úroveň moře",
+      "description": "Množství moří a jezer na nových mapách."
+    },
+    "game_creation.custom_sea_level": {
+      "label": "Vlastní úroveň moře",
+      "description": "Procento mapy pokryté mořem, je-li Úroveň moře nastavena na „Uživatelský“."
+    },
+    "game_creation.amount_of_rivers": {
+      "options": {
+        "4": "Velice mnoho",
+        "5": "Extrémně mnoho"
+      }
+    },
+    "game_creation.min_river_length": {
+      "label": "Minimální délka řek",
+      "description": "Minimální délka řek vytvářených na nových mapách."
+    },
+    "game_creation.river_route_random": {
+      "label": "Náhodnost říčního toku",
+      "description": "Určuje, jak moc se řeky klikatí, místo aby tekly přímo z kopce."
+    },
+    "game_creation.water_borders": {
+      "label": "Okraje mapy (vodní hranice)",
+      "description": "Bitová maska okrajů tvořených vodou (SV=1, JV=2, JZ=4, SZ=8; 15=všude voda, 16=náhodně)."
+    },
+    "game_creation.heightmap_height": {
+      "label": "Nejvyšší vrchol výškové mapy",
+      "description": "Maximální výška terénu při vytváření mapy z výškové mapy."
+    },
+    "game_creation.heightmap_rotation": {
+      "description": "Směr, kterým se výškové mapy při importu otáčejí."
+    },
+    "game_creation.climate_threshold_mode": {
+      "options": {
+        "0": "podle pokrytí",
+        "1": "ruční"
+      }
+    },
+    "game_creation.lake_size": {
+      "description": "Určuje velikost jezer, která se vytváří podél řek. Hodnota 0 znamená žádná jezera."
+    },
+    "game_creation.wetlands_percentage": {
+      "label": "Podíl mokřadů",
+      "description": "Procento jezer, která se místo toho vytvoří jako mokřady."
+    },
+    "game_creation.rivers_top_of_hill": {
+      "label": "Řeky pramení na vrcholcích kopců",
+      "description": "Prameny řek musí ležet poblíž vrcholků kopců."
+    },
+    "game_creation.better_town_placement": {
+      "label": "Lepší umisťování měst",
+      "description": "Při umisťování města se dává přednost místům u moře, jezer nebo řek, případně v údolí."
+    },
+    "game_creation.better_town_placement_radius": {
+      "label": "Poloměr hledání lepšího umístění města",
+      "description": "Jak daleko se hledá lepší místo pro město."
+    },
+    "difficulty.max_loan": {
+      "description": "Jak moc si může společnost půjčit (bez ohledu na inflaci). Zadává se v násobcích 10 000; hodnota 0 znamená žádnou půjčku."
+    },
+    "difficulty.vehicle_breakdowns": {
+      "options": {
+        "64": "výrazně snížené"
+      }
+    },
+    "difficulty.town_council_tolerance": {
+      "options": {
+        "3": "Nezaujatý (bez vlivu na počínání společnosti)"
+      }
+    },
+    "difficulty.subsidy_duration": {
+      "description": "Nastav počet roků, po které je dotace přiznaná. Při hodnotě 0 se nové dotace nenabízejí."
+    },
+    "difficulty.line_reverse_mode": {
+      "label": "Zakázat otáčení vlaků ve stanicích",
+      "description": "Je-li zapnuto, vlaky se neotáčejí v průjezdných stanicích, i kdyby po otočení vedla k jejich dalšímu cíli kratší cesta."
+    },
+    "difficulty.train_flip_reverse_allowed": {
+      "description": "Zvolte, kde mohou vlaky obrátit směr jízdy. Při volbě „Kdekoliv“ se vlaky mohou otočit kdekoli. Při volbě „Jen na konci tratě“ se vlaky neotočí ve stanicích, pokud je možná cesta vpřed. Při volbě „Nikde“ se vlaky nemohou otočit a v případě potřeby pojedou pozpátku, ale sníženou rychlostí, pokud zadní vozidlo nemá řídicí kabinu."
+    },
+    "difficulty.max_no_competitors": {
+      "label": "Maximální počet protivníků",
+      "description": "Nejvyšší počet konkurenčních společností řízených AI, které mohou být ve hře."
+    },
+    "difficulty.competitors_interval": {
+      "label": "Interval zakládání konkurenčních AI společností",
+      "description": "Počet minut mezi zakládáním nových konkurenčních AI společností. Při hodnotě 0 se zakládají co nejdříve."
+    },
+    "difficulty.vehicle_costs_in_depot": {
+      "description": "Nastaví provozní náklady pro vozidla, která čekají v depech nebo hangárech na odjezd podle jízdního řádu (nikoli zastavené). Hodnota N znamená 1/N běžných nákladů, vyšší hodnota je tedy levnější."
+    },
+    "difficulty.vehicle_costs_when_stopped": {
+      "description": "Nastaví provozní náklady pro vozidla, která stojí ve stanici nebo v zastávce. Ovlivní také vlaky čekající u návěstidla. Hodnota N znamená 1/N běžných nákladů, vyšší hodnota je tedy levnější."
+    },
+    "difficulty.max_reliability_floor": {
+      "label": "Dolní mez maximální spolehlivosti",
+      "description": "Při uvedení vozidla se jeho maximální spolehlivost náhodně zvolí mezi touto hodnotou a 100 %. Vysoké hodnoty dají všem vozidlům vysokou spolehlivost, nízké zvyšují vliv náhody. V rozehrané hře může být potřeba příkaz resetengines."
+    },
+    "difficulty.reliability_decay_speed": {
+      "label": "Rychlost poklesu spolehlivosti",
+      "description": "Jak rychle klesá spolehlivost vozidel. Vyšší hodnota znamená rychlejší pokles.",
+      "options": {
+        "-5": "x1/32",
+        "-4": "x1/16",
+        "-3": "x1/8",
+        "-2": "x1/4",
+        "-1": "x1/2"
+      }
+    },
+    "economy.cargo_aging_rate": {
+      "description": "Nastav, jak rychle klesá hodnota nákladu naloženého ve vozidle. Při hodnotě 0 náklad na hodnotě neztrácí."
+    },
+    "economy.allow_town_level_crossings": {
+      "label": "Povolit městům stavět železniční přejezdy"
+    },
+    "economy.station_noise_level": {
+      "description": "Povolit městům blokovat stavbu letiště na základě jejich úrovně přijatelnosti hluku, která je založena na populaci města a velikosti a vzdálenosti letiště. Pokud je toto nastavení zakázáno, města povolují pouze dvě letiště, pokud není postoj místní autority nastaven na „Nezaujatý“"
+    },
+    "economy.mod_road_rebuild": {
+      "label": "Odstraňovat nesmyslné části silnic",
+      "description": "Umožní městům při stavbě silnic odstraňovat nadbytečná nebo nevhodná pole silnic."
+    },
+    "economy.dist_local_authority": {
+      "label": "Dosah místní správy",
+      "description": "Největší vzdálenost od středu města (v polích), do které sahá pravomoc jeho místní správy."
+    },
+    "economy.town_noise_population[0]": {
+      "label": "Počet obyvatel na jednotku hluku (shovívavý postoj)",
+      "description": "Počet obyvatel města potřebný na každou další jednotku tolerance hluku letišť při shovívavém postoji městské správy."
+    },
+    "economy.town_noise_population[1]": {
+      "label": "Počet obyvatel na jednotku hluku (tolerantní postoj)",
+      "description": "Počet obyvatel města potřebný na každou další jednotku tolerance hluku letišť při tolerantním postoji městské správy."
+    },
+    "economy.town_noise_population[2]": {
+      "label": "Počet obyvatel na jednotku hluku (zaujatý postoj)",
+      "description": "Počet obyvatel města potřebný na každou další jednotku tolerance hluku letišť při zaujatém postoji městské správy."
+    },
+    "economy.town_noise_population[3]": {
+      "label": "Počet obyvatel na jednotku hluku (nezaujatý postoj)",
+      "description": "Počet obyvatel města potřebný na každou další jednotku tolerance hluku letišť při nezaujatém postoji městské správy."
+    },
+    "economy.town_max_road_slope": {
+      "description": "Nastaví maximální délku souvisle stoupajícího úseku silnice vystavěného městem. Tím lze předejít vzniku dlouhých, přímých městských silnic rostoucích na horské štíty nebo z nich. Hodnota 0 znamená žádné omezení."
+    },
+    "economy.allow_town_road_branch_non_build": {
+      "label": "Města smějí odbočovat ze silnic, které sama stavět nemohou",
+      "description": "Umožní městům vytvářet křižovatky na typech silnic, které dovolují domy, ale které města sama stavět nemohou. Omezí se tím řazení domů do dlouhých řad podél silnic postavených hráči a tyto silnice nebudou brzdit růst měst."
+    },
+    "economy.default_allow_town_growth": {
+      "label": "Města smějí ve výchozím stavu růst",
+      "description": "Výchozí stav přepínače růstu jednotlivých měst: zda města smějí růst."
+    },
+    "economy.min_town_land_area": {
+      "description": "Města se mohou vytvořit jen na souvislých plošinách minimálně této velikosti. Hodnota 0 kontrolu vypne."
+    },
+    "economy.min_city_land_area": {
+      "description": "Velkoměsta se mohou vytvořit jen na souvislých plošinách minimálně této velikosti. Hodnota 0 kontrolu vypne."
+    },
+    "economy.industry_event_rate": {
+      "label": "Četnost událostí průmyslu",
+      "description": "Četnost událostí průmyslu (změny produkce, otevírání a zavírání) za ekonomické období při měření času podle hodin, nebo za měsíc či rok při měření času podle kalendáře."
+    },
+    "economy.town_cargo_scale_mode": {
+      "label": "Režim násobení produkce nákladu městy",
+      "description": "Určuje, zda se násobek produkce nákladu městy navíc násobí faktorem délky dne.",
+      "options": {
+        "0": "Normální",
+        "1": "Násobit faktorem délky dne"
+      }
+    },
+    "economy.industry_cargo_scale_mode": {
+      "label": "Režim násobení produkce nákladu průmyslem",
+      "description": "Určuje, zda se násobek produkce nákladu průmyslem navíc násobí faktorem délky dne.",
+      "options": {
+        "0": "Normální",
+        "1": "Násobit faktorem délky dne"
+      }
+    },
+    "economy.disable_inflation_newgrf_flag": {
+      "label": "Ignorovat příznak inflace z NewGRF",
+      "description": "Vypne příznak NewGRF, který ovlivňuje inflaci."
+    },
+    "economy.linear_maintenance": {
+      "label": "Lineární růst nákladů na údržbu",
+      "description": "Náklady na údržbu infrastruktury rostou lineárně místo polynomiálně."
+    },
+    "economy.min_years_for_shares": {
+      "description": "Určuje stáří společnosti, od kterého mohou ostatní společnosti kupovat a prodávat její akcie. Hodnota 0 znamená žádné omezení."
+    },
+    "economy.infrastructure_sharing[0]": {
+      "description": "Umožní společnostem používat železnice ostatních společností."
+    },
+    "economy.infrastructure_sharing[1]": {
+      "description": "Umožní společnostem používat silniční zastávky a depa ostatních společností."
+    },
+    "economy.infrastructure_sharing[2]": {
+      "description": "Umožní společnostem používat doky a lodní depa ostatních společností."
+    },
+    "economy.infrastructure_sharing[3]": {
+      "description": "Umožní společnostem používat letiště ostatních společností."
+    },
+    "economy.sharing_fee[0]": {
+      "label": "Poplatek za použití železniční dopravní cesty (za 1000 tun)"
+    },
+    "economy.sharing_fee[1]": {
+      "label": "Poplatek za zastavení silničních vozidel ve stanovištích (za den)"
+    },
+    "economy.sharing_fee[2]": {
+      "label": "Poplatek za dokování lodí (za den)"
+    },
+    "economy.sharing_fee[3]": {
+      "label": "Letištní poplatky za letadlo (za den)"
+    },
+    "economy.sharing_payment_in_debt": {
+      "description": "Umožní společnostem se záporným zůstatkem platit poplatky za sdílení infrastruktury."
+    },
+    "economy.tick_rate": {
+      "label": "Délka herního cyklu",
+      "description": "Počet milisekund na jeden herní cyklus.",
+      "options": {
+        "0": "30 ms/cyklus (tradiční)",
+        "1": "27 ms/cyklus (moderní)"
+      }
+    },
+    "vehicle.plane_speed": {
+      "options": {
+        "1": "1/1 (plná rychlost)",
+        "2": "1/2",
+        "3": "1/3",
+        "4": "1/4 (výchozí)"
+      }
+    },
+    "vehicle.aircraft_range": {
+      "description": "Pokud je povoleno, mohou NewGRF omezovat maximální dolet letadel."
+    },
+    "vehicle.freight_trains": {
+      "label": "Násobitel hmotnosti nákladu pro simulaci těžkých vlaků"
+    },
+    "vehicle.road_side": {
+      "label": "Strana silnice, po které jezdí silniční vozidla",
+      "description": "Zvol, na které straně silnice jezdí silniční vozidla.",
+      "options": {
+        "left": "Vlevo",
+        "right": "Vpravo"
+      }
+    },
+    "vehicle.dynamic_engines": {
+      "label": "Více sad vozidel z NewGRF",
+      "description": "Umožní, aby ve hře současně existovala vozidla z více sad NewGRF."
+    },
+    "vehicle.extend_vehicle_life": {
+      "label": "Prodloužení životnosti vozidel",
+      "description": "Počet let přidaných k základní životnosti všech vozidel."
+    },
+    "order.improved_load": {
+      "label": "Vylepšený algoritmus nakládání",
+      "description": "Vozidla se ve stanici nakládají postupně jedno po druhém, místo aby se náklad dělil mezi všechna čekající vozidla."
+    },
+    "order.gradual_loading": {
+      "label": "Postupné nakládání",
+      "description": "Vozidla se nakládají a vykládají postupně, nikoli najednou."
+    },
+    "order.selectgoods": {
+      "label": "Doručovat náklad jen na vyžádání",
+      "description": "Stanice začne přijímat náklad z průmyslu teprve poté, co si pro něj poprvé přijede vozidlo."
+    },
+    "vehicle.train_braking_model": {
+      "options": {
+        "0": "Originální",
+        "1": "Realistický (Expertní)"
+      }
+    },
+    "vehicle.realistic_braking_aspect_limited": {
+      "options": {
+        "0": "Vypnuto",
+        "1": "Zapnuto (Expertní, Obtížné)"
+      }
+    },
+    "vehicle.limit_train_acceleration": {
+      "label": "Omezit zrychlení vlaků",
+      "description": "Při realistickém brždění se omezí také zrychlení vlaků, aby cestující nerozlili své nápoje."
+    },
+    "vehicle.track_edit_ignores_realistic_braking": {
+      "label": "Úpravy tratě ignorují realistické brždění",
+      "description": "Umožní při úpravách tratě ignorovat realistické brždění: rezervace jedoucích vlaků lze upravit nebo odstranit, což může vést k nerealistickému brždění."
+    },
+    "vehicle.train_acc_braking_percent": {
+      "label": "Násobek zrychlení a brždění vlaků",
+      "description": "Procento, kterým se násobí zrychlení a brždění vlaků, aniž by se měnila jejich maximální rychlost."
+    },
+    "vehicle.train_self_collision": {
+      "label": "Povolit srážku vlaku se sebou samým",
+      "description": "Vlak na okružní trati havaruje, narazí-li do vlastních vagonů. Je-li vypnuto, takové srážky se ignorují."
+    },
+    "vehicle.non_leading_engines_keep_name": {
+      "label": "Nevedoucí lokomotivy si ponechají vlastní jména",
+      "description": "Lokomotiva s vlastním jménem si jej ponechá i po přesunu na jiné než první místo ve vlaku."
+    },
+    "vehicle.slow_road_vehicles_in_curves": {
+      "description": "Je-li zapnuto, silniční vozidla při průjezdu zatáčkou zpomalují. (Pouze s realistickým modelem zrychlování.)"
+    },
+    "vehicle.ship_collision_avoidance": {
+      "label": "Lodě se snaží vyhýbat kolizím",
+      "description": "Pokud je zapnuto, lodě se pokouší vyhýbat se jedna druhé. Nejlepší výsledky v kombinaci s vypnutými zatáčkami o 90 stupňů."
+    },
+    "vehicle.no_expire_vehicles_after": {
+      "label": "Vozidlům se nezastaví výroba po roce",
+      "description": "Vozidla, která by se jinak po tomto roce přestala vyrábět, zůstanou dostupná navždy. Hodnota 0 nastavení vypne."
+    },
+    "vehicle.no_introduce_vehicles_after": {
+      "label": "Neuvádět nová vozidla od roku",
+      "description": "Vozidla, která by jinak byla uvedena během tohoto roku nebo po něm, nebudou uvedena nikdy. Hodnota 0 nastavení vypne."
+    },
+    "vehicle.vehicle_intro_randomisation": {
+      "label": "Náhodně posouvat data uvedení vozidel",
+      "description": "Data uvedení vozidel se náhodně posunou až o jeden a půl roku."
+    },
+    "vehicle.improved_breakdowns": {
+      "description": "Použije vylepšený model poruch z JGRPP."
+    },
+    "vehicle.repair_cost": {
+      "label": "Náklady na opravu vozidel (1/N ceny vozidla)"
+    },
+    "construction.build_on_slopes": {
+      "label": "Stavba na svazích",
+      "description": "Povolí stavbu na svazích a na pobřeží."
+    },
+    "construction.freeform_edges": {
+      "label": "Volné okraje mapy",
+      "description": "Umožní, aby pevnina sahala až k okrajům mapy, místo aby mapu obklopovala voda."
+    },
+    "construction.map_height_limit": {
+      "description": "Nastav maximální výšku terénu. S hodnotou 0 (automaticky) bude po vygenerování terénu vybrána dobrá hodnota."
+    },
+    "construction.extra_tree_placement": {
+      "options": {
+        "0": "Růst, ale nerozšiřovat (rozbije pilu)"
+      }
+    },
+    "construction.road_stop_on_town_road": {
+      "label": "Povolit průjezdné zastávky na silnicích vlastněných městy"
+    },
+    "construction.terraform_per_64k_frames": {
+      "label": "Limit rychlosti úprav terénu",
+      "description": "Počet akcí úpravy terénu doplněných za 65 536 herních snímků (65 536 = 1 pole za snímek). 0 = vypnuto."
+    },
+    "construction.terraform_frame_burst": {
+      "label": "Nárazový limit úprav terénu",
+      "description": "Nejvyšší počet polí, jejichž terén může společnost upravit v jedné dávce."
+    },
+    "construction.clear_per_64k_frames": {
+      "label": "Limit rychlosti čištění polí",
+      "description": "Počet akcí čištění polí doplněných za 65 536 herních snímků. 0 = vypnuto."
+    },
+    "construction.clear_frame_burst": {
+      "label": "Nárazový limit čištění polí",
+      "description": "Nejvyšší počet polí, která může společnost vyčistit v jedné dávce."
+    },
+    "construction.tree_per_64k_frames": {
+      "label": "Limit rychlosti sázení stromů",
+      "description": "Počet akcí sázení stromů doplněných za 65 536 herních snímků. 0 = vypnuto."
+    },
+    "construction.tree_frame_burst": {
+      "label": "Nárazový limit sázení stromů",
+      "description": "Nejvyšší počet stromů, které může společnost zasadit v jedné dávce."
+    },
+    "construction.build_object_per_64k_frames": {
+      "label": "Limit rychlosti stavby objektů",
+      "description": "Počet akcí stavby objektů doplněných za 65 536 herních snímků. 0 = vypnuto."
+    },
+    "construction.build_object_frame_burst": {
+      "label": "Nárazový limit stavby objektů",
+      "description": "Nejvyšší počet polí objektů, která může společnost postavit v jedné dávce."
+    },
+    "construction.purchase_land_per_64k_frames": {
+      "label": "Limit rychlosti nákupu pozemků",
+      "description": "Počet akcí nákupu pozemků doplněných za 65 536 herních snímků. 0 = vypnuto."
+    },
+    "construction.purchase_land_frame_burst": {
+      "label": "Nárazový limit nákupu pozemků",
+      "description": "Nejvyšší počet polí, která může společnost koupit v jedné dávce."
+    },
+    "construction.map_edge_mode": {
+      "label": "Chování okrajů mapy",
+      "description": "Určuje, zda lze okraje mapy zvednout nad hladinu moře a jak se zobrazuje prázdnota za mapou. „Vodní okraje“ drží okraje na úrovni moře. „Nekonečná voda“ navíc zobrazuje oblast za mapou jako vodu.",
+      "options": {
+        "0": "Výchozí",
+        "1": "Vodní okraje",
+        "2": "Nekonečná voda"
+      }
+    },
+    "construction.flood_from_edges": {
+      "label": "Voda zaplavuje od okrajů mapy",
+      "description": "Voda se z okraje mapy rozlévá na okrajová pole na úrovni moře."
+    },
+    "construction.chunnel": {
+      "description": "Povolí tunely pod vodními plochami na úrovni moře. Na každém konci musí vzdálenost mezi tunelem a pobřežními poli zůstat ve stanovených mezích."
+    },
+    "construction.purchase_land_permitted": {
+      "options": {
+        "0": "Ne",
+        "1": "Ano, po jednom políčku",
+        "2": "Ano, velké oblasti jedním kliknutím"
+      }
+    },
+    "construction.purchased_land_clear_ground": {
+      "label": "Zobrazovat zakoupené pozemky jako volná pole",
+      "description": "Zakoupené pozemky se zobrazují s povrchem volných polí (holá zem, tráva, pobřeží, sníh, poušť...)."
+    },
+    "construction.no_expire_objects_after": {
+      "label": "Objekty nezastarají po roce",
+      "description": "Objekty, které by jinak po tomto roce zastaraly a nadále by nebylo možné je stavět, zůstanou dostupné navždy. Hodnota 0 nastavení vypne."
+    },
+    "construction.allow_road_stops_under_bridges": {
+      "label": "Povolit silniční a tramvajové zastávky pod mosty",
+      "description": "Povolí silniční a tramvajové zastávky pod mosty. Průjezdné zastávky potřebují volnou výšku 1 úrovně, neprůjezdné zastávky 2 úrovní. Zastávky z NewGRF mohou mít vlastní pravidla."
+    },
+    "construction.allow_docks_under_bridges": {
+      "label": "Povolit doky pod mosty",
+      "description": "Povolí doky pod mosty s volnou výškou alespoň 2 úrovní. Může to vést ke grafickým problémům."
+    },
+    "construction.rail_custom_bridge_heads": {
+      "label": "Povolit vlastní předmostí železničních mostů",
+      "description": "Umožní, aby železniční mosty měly vlastní rovná vjezdová a výjezdová pole, která nemusí vést přímo."
+    },
+    "construction.road_custom_bridge_heads": {
+      "label": "Povolit vlastní předmostí silničních mostů",
+      "description": "Umožní, aby silniční mosty měly vlastní rovná vjezdová a výjezdová pole, která nemusí vést přímo."
+    },
+    "construction.convert_town_road_no_houses": {
+      "label": "Povolit převod městských silnic na typy nedovolující domy",
+      "description": "Umožní hráčům převádět silnice vlastněné městem na typ silnice, který nedovoluje domy. Ve výchozím stavu vypnuto, protože to může městům zcela znemožnit stavbu domů a vést k jejich zmenšování."
+    },
+    "station.station_size_rating_cargo_amount": {
+      "label": "Kapacita stanice a vliv množství čekajícího nákladu na hodnocení závisí na její velikosti"
+    },
+    "station.station_delivery_mode": {
+      "label": "Rozdělování doručeného nákladu mezi průmysl",
+      "description": "Způsob, jímž se náklad ze stanice dopravuje do průmyslových objektů v jejím těsném okolí. „Originální“ předá veškerý náklad nejbližšímu průmyslu (měřeno od cedule stanice), „Vyvážený“ jej rozdělí rovnoměrně mezi všechny přijímající průmysly v oblasti pokrytí.",
+      "options": {
+        "0": "Originální",
+        "1": "Vyvážený"
+      }
+    },
+    "station.truncate_cargo": {
+      "label": "Stanice mohou zahazovat náklad",
+      "description": "Stanice zahazují náklad, pokud ho čeká příliš mnoho nebo je hodnocení nízké. Vypnutím se zachová veškerý čekající náklad."
+    },
+    "linkgraph.distribution_pax": {
+      "options": {
+        "1": "Asymetrický",
+        "20": "Asymetrický (rovnoměrné rozložení)",
+        "21": "Asymetrický (nejbližší)"
+      },
+      "description": "\"Symetricky\" znamená, že ze stanice A do stanice B pojede zhruba stejný počet cestujících jako ze stanice B do stanice A. \"Asymetricky\" znamená, že v obou směrech může cestovat libovolný počet cestujících. \"Manuální\" znamená, že u cestujících nebude probíhat žádná automatická distribuce."
+    },
+    "linkgraph.distribution_mail": {
+      "options": {
+        "1": "Asymetrický",
+        "20": "Asymetrický (rovnoměrné rozložení)",
+        "21": "Asymetrický (nejbližší)"
+      }
+    },
+    "linkgraph.distribution_armoured": {
+      "options": {
+        "1": "Asymetrický",
+        "20": "Asymetrický (rovnoměrné rozložení)",
+        "21": "Asymetrický (nejbližší)"
+      }
+    },
+    "linkgraph.distribution_default": {
+      "options": {
+        "1": "Asymetrický",
+        "20": "Asymetrický (rovnoměrné rozložení)",
+        "21": "Asymetrický (nejbližší)"
+      }
+    },
+    "linkgraph.recalc_interval": {
+      "label": "Interval aktualizace grafu spojení"
+    },
+    "linkgraph.recalc_time": {
+      "label": "Doba přepočtu grafu distribuce"
+    },
+    "linkgraph.aircraft_link_scale": {
+      "description": "Zvýší cenu (míru délky) cest, které využívají letadla, takže budou vypadat delší/klikatější, než ve skutečnosti jsou. Tím lze u přímo létajících letadel a jejich tras snížit náchylnost k neúnosnému překračování kapacity."
+    },
+    "pf.roadveh_queue": {
+      "label": "Řazení silničních vozidel do fronty",
+      "description": "Umožní silničním vozidlům čekat ve frontě u obsazených zastávek, místo aby se otáčela."
+    },
+    "pf.reserve_paths": {
+      "label": "Vždy rezervovat vlakovou cestu",
+      "description": "Vlaky si rezervují cestu i při průjezdu kolem obyčejných návěstidel."
+    },
+    "pf.wait_oneway_signal": {
+      "label": "Čekání u jednosměrného návěstidla",
+      "description": "Počet dní, po které vlak čeká u červeného jednosměrného návěstidla, než se otočí (255 = nikdy)."
+    },
+    "pf.wait_twoway_signal": {
+      "label": "Čekání u obousměrného návěstidla",
+      "description": "Počet dní, po které vlak čeká u červeného obousměrného návěstidla, než se otočí (255 = nikdy)."
+    },
+    "pf.wait_for_pbs_path": {
+      "label": "Čekání u PBS návěstidla",
+      "description": "Počet dní, po které vlak čeká u PBS návěstidla, než se otočí (255 = nikdy)."
+    },
+    "pf.path_backoff_interval": {
+      "label": "Interval opakování rezervace cesty",
+      "description": "Počet herních cyklů, po které vlak čeká, než znovu zkusí rezervovat zablokovanou cestu."
+    },
+    "pf.back_of_one_way_pbs_waiting_point": {
+      "label": "Cesta až k zadní straně jednosměrných PBS návěstidel",
+      "description": "Je-li zapnuto, může hledač cesty YAPF postavit vlakovou cestu až k zadní straně neprůjezdných PBS návěstidel."
+    },
+    "pf.yapf.max_search_nodes": {
+      "label": "YAPF: max. počet prohledaných uzlů",
+      "description": "Nejvyšší počet uzlů, které YAPF prohledá, než hledání cesty vzdá."
+    },
+    "pf.yapf.disable_node_optimization": {
+      "label": "YAPF: vypnout optimalizaci uzlů",
+      "description": "Prohledává se každý kus trati, místo aby se přeskakovalo k další křižovatce. Je to pomalejší a hodí se jen k ladění hledače cesty."
+    },
+    "pf.yapf.maximum_go_to_depot_penalty": {
+      "label": "YAPF: max. penalizace při hledání depa",
+      "description": "Nejvyšší cena cesty, kterou vozidlo přijme při hledání blízkého depa."
+    },
+    "pf.yapf.rail_crossing_penalty": {
+      "label": "YAPF: penalizace za železniční přejezd",
+      "description": "Penalizace hledání cesty za průjezd vlaku přes železniční přejezd."
+    },
+    "pf.yapf.rail_curve45_penalty": {
+      "label": "YAPF: penalizace za oblouk trati 45°",
+      "description": "Penalizace hledání cesty za oblouk trati o 45 stupňů."
+    },
+    "pf.yapf.rail_curve90_penalty": {
+      "label": "YAPF: penalizace za oblouk trati 90°",
+      "description": "Penalizace hledání cesty za oblouk trati o 90 stupňů."
+    },
+    "pf.yapf.rail_depot_reverse_penalty": {
+      "label": "YAPF: penalizace za otočení v depu",
+      "description": "Penalizace hledání cesty za otočení vlaku v depu."
+    },
+    "pf.yapf.rail_doubleslip_penalty": {
+      "label": "YAPF: penalizace za křižovatkovou výhybku",
+      "description": "Penalizace hledání cesty za průjezd křižovatkovou výhybkou."
+    },
+    "pf.yapf.rail_firstred_exit_penalty": {
+      "label": "YAPF: penalizace za první červené odjezdové návěstidlo",
+      "description": "Penalizace hledání cesty v případě, že první odjezdové návěstidlo na cestě je červené."
+    },
+    "pf.yapf.rail_firstred_penalty": {
+      "label": "YAPF: penalizace za první červené návěstidlo",
+      "description": "Penalizace hledání cesty v případě, že první návěstidlo na cestě je červené."
+    },
+    "pf.yapf.rail_firstred_twoway_eol": {
+      "label": "YAPF: červené obousměrné návěstidlo je konec trati",
+      "description": "YAPF považuje červené obousměrné obyčejné návěstidlo za neprůjezdný konec trati."
+    },
+    "pf.yapf.rail_lastred_exit_penalty": {
+      "label": "YAPF: penalizace za poslední červené odjezdové návěstidlo",
+      "description": "Penalizace hledání cesty v případě, že poslední odjezdové návěstidlo před cílem je červené."
+    },
+    "pf.yapf.rail_lastred_penalty": {
+      "label": "YAPF: penalizace za poslední červené návěstidlo",
+      "description": "Penalizace hledání cesty v případě, že poslední návěstidlo před cílem je červené."
+    },
+    "pf.yapf.rail_longer_platform_penalty": {
+      "label": "YAPF: základní penalizace za delší nástupiště",
+      "description": "Základní penalizace za volbu nástupiště delšího než vlak."
+    },
+    "pf.yapf.rail_longer_platform_per_tile_penalty": {
+      "label": "YAPF: penalizace za každé pole delšího nástupiště",
+      "description": "Dodatečná penalizace za každé pole, o které je nástupiště delší než vlak."
+    },
+    "pf.yapf.rail_look_ahead_max_signals": {
+      "label": "YAPF: počet návěstidel pro výhled",
+      "description": "Nejvyšší počet návěstidel na cestě vpřed, která se zohledňují při penalizaci za červená návěstidla."
+    },
+    "pf.yapf.rail_look_ahead_signal_p0": {
+      "label": "YAPF: polynom výhledu, člen p0",
+      "description": "Konstantní člen (p0) polynomu, kterým YAPF penalizuje červená návěstidla na cestě vpřed."
+    },
+    "pf.yapf.rail_look_ahead_signal_p1": {
+      "label": "YAPF: polynom výhledu, člen p1",
+      "description": "Lineární člen (p1) polynomu, kterým YAPF penalizuje červená návěstidla na cestě vpřed."
+    },
+    "pf.yapf.rail_look_ahead_signal_p2": {
+      "label": "YAPF: polynom výhledu, člen p2",
+      "description": "Kvadratický člen (p2) polynomu, kterým YAPF penalizuje červená návěstidla na cestě vpřed."
+    },
+    "pf.yapf.rail_pbs_cross_penalty": {
+      "label": "YAPF: penalizace za křížení rezervovaného pole",
+      "description": "Penalizace hledání cesty za křížení pole rezervovaného jiným vlakem."
+    },
+    "pf.yapf.rail_pbs_signal_back_penalty": {
+      "label": "YAPF: penalizace za průjezd PBS návěstidlem zezadu",
+      "description": "Penalizace hledání cesty za průjezd PBS návěstidlem zezadu."
+    },
+    "pf.yapf.rail_pbs_station_penalty": {
+      "label": "YAPF: penalizace za rezervované nástupiště",
+      "description": "Penalizace hledání cesty za cestu na již rezervované nástupiště stanice."
+    },
+    "pf.yapf.rail_shorter_platform_penalty": {
+      "label": "YAPF: základní penalizace za kratší nástupiště",
+      "description": "Základní penalizace za volbu nástupiště kratšího než vlak."
+    },
+    "pf.yapf.rail_shorter_platform_per_tile_penalty": {
+      "label": "YAPF: penalizace za každé chybějící pole nástupiště",
+      "description": "Dodatečná penalizace za každé pole, o které je nástupiště kratší než vlak."
+    },
+    "pf.yapf.rail_slope_penalty": {
+      "label": "YAPF: penalizace za stoupání trati",
+      "description": "Penalizace hledání cesty za každé pole trati ve stoupání."
+    },
+    "pf.yapf.rail_station_penalty": {
+      "label": "YAPF: penalizace za průjezd jinou stanicí",
+      "description": "Penalizace hledání cesty za každé pole při průjezdu vlaku jinou než cílovou stanicí."
+    },
+    "pf.yapf.road_crossing_penalty": {
+      "label": "YAPF: penalizace za přejezd pro silniční vozidla",
+      "description": "Penalizace hledání cesty za přejezd silničních vozidel přes železniční trať."
+    },
+    "pf.yapf.road_curve_penalty": {
+      "label": "YAPF: penalizace za zatáčku na silnici",
+      "description": "Penalizace hledání cesty za zatáčky na silnici."
+    },
+    "pf.yapf.road_slope_penalty": {
+      "label": "YAPF: penalizace za stoupání silnice",
+      "description": "Penalizace hledání cesty za každé pole silnice ve stoupání."
+    },
+    "pf.yapf.road_stop_bay_occupied_penalty": {
+      "label": "YAPF: penalizace za obsazenou neprůjezdnou zastávku",
+      "description": "Penalizace hledání cesty za cestu do obsazené neprůjezdné zastávky."
+    },
+    "pf.yapf.road_stop_occupied_penalty": {
+      "label": "YAPF: penalizace za obsazenou průjezdnou zastávku",
+      "description": "Penalizace hledání cesty za cestu do obsazené průjezdné zastávky."
+    },
+    "pf.yapf.road_stop_penalty": {
+      "label": "YAPF: penalizace za průjezdnou zastávku",
+      "description": "Penalizace hledání cesty za průjezd zastávkou, která není cílem."
+    },
+    "pf.yapf.ship_curve45_penalty": {
+      "label": "YAPF: penalizace za otočení lodi o 45°",
+      "description": "Penalizace hledání cesty za otočení lodi o 45 stupňů."
+    },
+    "pf.yapf.ship_curve90_penalty": {
+      "label": "YAPF: penalizace za otočení lodi o 90°",
+      "description": "Penalizace hledání cesty za otočení lodi o 90 stupňů."
+    },
+    "script.script_max_opcode_till_suspend": {
+      "label": "Počet operací (opcodes) před pozastavením skriptu"
+    }
+  },
+  "jgrpp": {
+    "game_creation.map_x": {
+      "description": "Šířka nových map v polích, nejvýše 1 048 576. Součin šířky a výšky nesmí překročit 268 435 456 polí (2^28)."
+    },
+    "game_creation.map_y": {
+      "description": "Výška nových map v polích, nejvýše 1 048 576. Součin šířky a výšky nesmí překročit 268 435 456 polí (2^28)."
+    },
+    "game_creation.min_river_length": {
+      "description": "Minimální délka řek. Toto nastavení zároveň ovládá tvorbu jezer."
+    },
+    "game_creation.river_route_random": {
+      "description": "Vyber, jak moc budou trasy říčních koryt náhodné"
+    }
+  }
+}

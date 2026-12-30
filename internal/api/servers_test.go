@@ -455,7 +455,7 @@ func TestMethodNotAllowedListsMethods(t *testing.T) {
 		"/api/health":               "GET, HEAD",
 		"/api/ws":                   "GET, HEAD",
 		"/api/v1/auth/status":       "GET, HEAD",
-		"/api/v1/auth/me":           "GET, HEAD",
+		"/api/v1/auth/me":           "GET, HEAD, PATCH",
 		"/api/v1/auth/setup":        "POST",
 		"/api/v1/auth/login":        "POST",
 		"/api/v1/auth/logout":       "POST",

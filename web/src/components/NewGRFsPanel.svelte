@@ -18,6 +18,7 @@
     type ServerView,
   } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { rich, t } from '../lib/i18n.svelte';
   import { LiveResource } from '../lib/live.svelte';
   import {
     formatParams,
@@ -146,9 +147,9 @@
       active.apply(() => response.entries ?? []);
       draft = null;
       library.changed();
-      toasts.success('NewGRFs saved', 'They apply to newly generated games.');
+      toasts.success(t('NewGRFs saved'), t('They apply to newly generated games.'));
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error('Could not save the NewGRFs', errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not save the NewGRFs'), errorMessage(error));
     } finally {
       saving = false;
     }
@@ -159,27 +160,28 @@
   <div class="flex items-start gap-3 rounded-xl border border-info/30 bg-info/10 p-3 text-sm text-info-fg">
     <Info class="mt-0.5 size-4.5 shrink-0" />
     <p class="min-w-0">
-      NewGRF changes apply when a <strong>new game is generated</strong>. Existing savegames carry their
-      own NewGRFs and keep using them.
+      {#each rich(t('NewGRF changes apply when a <strong>new game is generated</strong>. Existing savegames carry their own NewGRFs and keep using them.')) as part, index (index)}
+        {#if part.slot === 'strong'}<strong>{part.text}</strong>{:else}{part.text}{/if}
+      {/each}
     </p>
   </div>
 
   {#if active.error}
-    <Alert title={active.data ? 'The list may be out of date' : 'Could not load the active NewGRFs'}>
+    <Alert title={active.data ? t('The list may be out of date') : t('Could not load the active NewGRFs')}>
       {active.error}
       <button type="button" class="ml-2 underline underline-offset-2" onclick={() => active.load()}>
-        Retry
+        {t('Retry')}
       </button>
     </Alert>
   {/if}
 
   <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
-    <Card title="Active NewGRFs" description="Loaded from top to bottom">
+    <Card title={t('Active NewGRFs')} description={t('Loaded from top to bottom')}>
       {#snippet actions()}
         {#if dirty}
-          <span class="badge !tone-warn">Unsaved changes</span>
+          <span class="badge !tone-warn">{t('Unsaved changes')}</span>
           <button type="button" class="btn btn-secondary !px-2.5 !py-1 text-xs" disabled={saving} onclick={() => (draft = null)}>
-            Discard
+            {t('Discard')}
           </button>
         {/if}
         <button
@@ -193,18 +195,18 @@
           {:else}
             <Save class="size-3.5" />
           {/if}
-          Save Changes
+          {t('Save Changes')}
         </button>
       {/snippet}
 
       {#if outdated}
         <p class="border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="alert">
-          The saved list changed while you were editing. Saving overwrites it; discard to see it.
+          {t('The saved list changed while you were editing. Saving overwrites it; discard to see it.')}
         </p>
       {/if}
       {#if dirty && missingCount > 0}
         <p class="border-b border-danger/20 bg-danger/10 px-4 py-2 text-xs text-danger-fg sm:px-5" role="alert">
-          Remove the NewGRFs missing from the library, or upload them again, before saving.
+          {t('Remove the NewGRFs missing from the library, or upload them again, before saving.')}
         </p>
       {/if}
 
@@ -212,15 +214,15 @@
         <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
           {#if active.loading}
             <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-            Loading NewGRFs…
+            {t('Loading NewGRFs…')}
           {:else}
-            The active NewGRFs are not available.
+            {t('The active NewGRFs are not available.')}
           {/if}
         </p>
       {:else if rows.length === 0}
         <div class="px-4 py-10 text-center text-sm text-subtle">
           <Blocks class="mx-auto mb-2 size-6 text-faint" />
-          No NewGRF is active on this server.
+          {t('No NewGRF is active on this server.')}
         </div>
       {:else}
         <ol class="divide-y divide-line/70">
@@ -234,7 +236,7 @@
                   <span class="min-w-0 text-sm font-medium break-words text-fg-strong">{row.name || row.filename || row.grfid}</span>
                   <span class="badge font-mono" title="GRF ID">{row.grfid}</span>
                   {#if isMissing(row)}
-                    <span class="badge !border-danger/40 !bg-danger/15 !text-danger-fg">Missing from library</span>
+                    <span class="badge !border-danger/40 !bg-danger/15 !text-danger-fg">{t('Missing from library')}</span>
                   {/if}
                 </div>
                 <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
@@ -244,12 +246,12 @@
                   {/if}
                 </p>
                 <div class="flex flex-wrap items-center gap-2">
-                  <label for="{id}-params-{index}" class="text-xs text-subtle">Parameters</label>
+                  <label for="{id}-params-{index}" class="text-xs text-subtle">{t('Parameters')}</label>
                   <input
                     id="{id}-params-{index}"
                     type="text"
                     class="input flex-1 basis-40 !py-1 font-mono text-xs"
-                    placeholder="None, or e.g. 1, 0, 42"
+                    placeholder={t('None, or e.g. 1, 0, 42')}
                     autocomplete="off"
                     spellcheck="false"
                     aria-invalid={problem !== undefined}
@@ -264,13 +266,13 @@
                 {/if}
               </div>
               <div class="flex shrink-0 flex-col gap-1 sm:flex-row">
-                <button type="button" class="btn btn-secondary !px-2 !py-1.5" aria-label="Move {row.name} up" title="Move up" disabled={saving || index === 0} onclick={() => move(index, -1)}>
+                <button type="button" class="btn btn-secondary !px-2 !py-1.5" aria-label={t('Move {name} up', { name: row.name })} title={t('Move up')} disabled={saving || index === 0} onclick={() => move(index, -1)}>
                   <ArrowUp class="size-3.5" />
                 </button>
-                <button type="button" class="btn btn-secondary !px-2 !py-1.5" aria-label="Move {row.name} down" title="Move down" disabled={saving || index === rows.length - 1} onclick={() => move(index, 1)}>
+                <button type="button" class="btn btn-secondary !px-2 !py-1.5" aria-label={t('Move {name} down', { name: row.name })} title={t('Move down')} disabled={saving || index === rows.length - 1} onclick={() => move(index, 1)}>
                   <ArrowDown class="size-3.5" />
                 </button>
-                <button type="button" class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg" aria-label="Remove {row.name}" title="Remove" disabled={saving} onclick={() => remove(index)}>
+                <button type="button" class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg" aria-label={t('Remove {name}', { name: row.name })} title={t('Remove')} disabled={saving} onclick={() => remove(index)}>
                   <X class="size-3.5" />
                 </button>
               </div>
@@ -280,38 +282,41 @@
       {/if}
     </Card>
 
-    <Card title="Add from library" description={full ? `At most ${MAX_ACTIVE_NEWGRFS} can be active` : 'NewGRFs not active yet'}>
+    <Card
+      title={t('Add from library')}
+      description={full ? t('At most {max} can be active', { max: MAX_ACTIVE_NEWGRFS }) : t('NewGRFs not active yet')}
+    >
       {#snippet actions()}
-        <a href="/newgrfs" use:link class="text-xs text-accent-fg underline underline-offset-2">Manage library</a>
+        <a href="/newgrfs" use:link class="text-xs text-accent-fg underline underline-offset-2">{t('Manage library')}</a>
       {/snippet}
 
       {#if library.error}
         <p class="border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="alert">
           {library.error}
-          <button type="button" class="ml-2 underline underline-offset-2" onclick={() => library.load()}>Retry</button>
+          <button type="button" class="ml-2 underline underline-offset-2" onclick={() => library.load()}>{t('Retry')}</button>
         </p>
       {/if}
 
       {#if library.data === null}
         <p class="py-8 text-center text-sm text-subtle" role="status">
-          {library.loading ? 'Loading the library…' : 'The library is not available.'}
+          {library.loading ? t('Loading the library…') : t('The library is not available.')}
         </p>
       {:else if library.data.length === 0}
         <p class="px-4 py-8 text-center text-sm text-subtle">
-          The library is empty.
-          <a href="/newgrfs" use:link class="text-accent-fg underline underline-offset-2">Upload NewGRFs</a>
+          {t('The library is empty.')}
+          <a href="/newgrfs" use:link class="text-accent-fg underline underline-offset-2">{t('Upload NewGRFs')}</a>
         </p>
       {:else}
         <div class="border-b border-line px-4 py-3 sm:px-5">
           <label class="relative block">
-            <span class="sr-only">Search the library</span>
+            <span class="sr-only">{t('Search the library')}</span>
             <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-            <input type="search" class="input !py-1 !pl-8 text-xs" placeholder="Name, GRF ID or file…" bind:value={query} />
+            <input type="search" class="input !py-1 !pl-8 text-xs" placeholder={t('Name, GRF ID or file…')} bind:value={query} />
           </label>
         </div>
         {#if matches.length === 0}
           <p class="px-4 py-8 text-center text-sm text-subtle">
-            {available.length === 0 ? 'Every NewGRF of the library is active.' : 'No NewGRF matches this search.'}
+            {available.length === 0 ? t('Every NewGRF of the library is active.') : t('No NewGRF matches this search.')}
           </p>
         {:else}
           <ul class="max-h-96 divide-y divide-line/70 overflow-y-auto">
@@ -323,9 +328,9 @@
                     {item.grfid} · v{item.version} · {item.filename}
                   </p>
                 </div>
-                <button type="button" class="btn btn-secondary !px-2.5 !py-1 text-xs" aria-label="Add {item.name}" disabled={full || saving || active.data === null} onclick={() => add(item)}>
+                <button type="button" class="btn btn-secondary !px-2.5 !py-1 text-xs" aria-label={t('Add {name}', { name: item.name })} disabled={full || saving || active.data === null} onclick={() => add(item)}>
                   <Plus class="size-3.5" />
-                  Add
+                  {t('Add')}
                 </button>
               </li>
             {/each}

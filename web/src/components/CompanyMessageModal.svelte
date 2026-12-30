@@ -5,6 +5,7 @@
   import { MAX_CHAT_BYTES } from '../lib/chat.svelte';
   import { showModal } from '../lib/dialog';
   import { utf8Length } from '../lib/format';
+  import { t, tn } from '../lib/i18n.svelte';
 
   interface Props {
     title: string;
@@ -50,11 +51,11 @@
       </div>
       <div class="space-y-2 text-sm text-muted">
         <label class="block space-y-1.5">
-          <span class="label">Message</span>
+          <span class="label">{t('Message')}</span>
           <textarea
             class="input min-h-24 resize-y"
             rows="4"
-            placeholder="Write a message to the company…"
+            placeholder={t('Write a message to the company…')}
             autocomplete="off"
             maxlength={MAX_CHAT_BYTES}
             aria-invalid={tooLong}
@@ -70,27 +71,31 @@
         </label>
         <div class="flex flex-wrap items-start justify-between gap-x-3 text-xs">
           {#if online === 0}
-            <p class="min-w-0 flex-1 text-warn-fg">Nobody is in this company, so nobody will read it.</p>
+            <p class="min-w-0 flex-1 text-warn-fg">{t('Nobody is in this company, so nobody will read it.')}</p>
           {:else}
             <p class="min-w-0 flex-1 text-subtle">
-              Shown in the company chat to {online} online player{online === 1 ? '' : 's'}.
+              {tn(
+                'Shown in the company chat to {count} online player.',
+                'Shown in the company chat to {count} online players.',
+                online,
+              )}
             </p>
           {/if}
           <span class="font-mono tabular-nums {tooLong ? 'text-danger-fg' : 'text-subtle'}">
-            {bytes} / {MAX_CHAT_BYTES} bytes
+            {t('{used} / {limit} bytes', { used: bytes, limit: MAX_CHAT_BYTES })}
           </span>
         </div>
       </div>
     </div>
     <div class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
-      <button type="button" class="btn btn-secondary" disabled={busy} onclick={oncancel}>Cancel</button>
+      <button type="button" class="btn btn-secondary" disabled={busy} onclick={oncancel}>{t('Cancel')}</button>
       <button type="submit" class="btn btn-primary" disabled={!canSend}>
         {#if busy}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
         {:else}
           <SendHorizontal class="size-4" />
         {/if}
-        Send message
+        {t('Send message')}
       </button>
     </div>
   </form>

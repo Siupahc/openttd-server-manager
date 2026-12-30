@@ -7,6 +7,7 @@
   import { tick } from 'svelte';
   import type { SvelteMap } from 'svelte/reactivity';
   import type { Flavor, SettingCategory, SettingDef } from '../lib/api';
+  import { t, tn } from '../lib/i18n.svelte';
   import {
     CALENDAR_LOCK_HINT,
     describeValue,
@@ -105,7 +106,7 @@
   });
 
   const pills = $derived([
-    { value: ALL, label: 'All', count: matches.length },
+    { value: ALL, label: t('All'), count: matches.length },
     ...relevantCategories.map(({ id, label }) => ({
       value: id,
       label,
@@ -146,60 +147,66 @@
 
   function hintOf(def: SettingDef): string {
     if (isLockedByCalendar(def)) {
-      return CALENDAR_LOCK_HINT;
+      return t(CALENDAR_LOCK_HINT);
     }
     const parts: string[] = [];
     if (def.type === 'int') {
       const range = rangeHint(def);
       if (range) parts.push(range);
-      if (def.step !== undefined && def.step > 1) parts.push(`steps of ${describeValue(def, def.step)}`);
+      if (def.step !== undefined && def.step > 1) parts.push(t('steps of {value}', { value: describeValue(def, def.step) }));
     }
-    parts.push(`Default: ${describeValue(def, def.default)}`);
+    parts.push(t('Default: {value}', { value: describeValue(def, def.default) }));
     return parts.join(' · ');
   }
 </script>
 
 <Card
-  title="Locked game rules"
-  description="Settings that cannot be changed once the map has started. Leave at default or customize before creating the server."
+  title={t('Locked game rules')}
+  description={t(
+    'Settings that cannot be changed once the map has started. Leave at default or customize before creating the server.',
+  )}
 >
   {#if loading && defs.length === 0}
     <p class="flex items-center justify-center gap-2 py-10 text-sm text-muted" role="status">
       <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-      Loading game rules…
+      {t('Loading game rules…')}
     </p>
   {:else if loadError && defs.length === 0}
     <div class="p-4 sm:p-5">
-      <Alert tone="warn" title="Could not load locked game rules">
+      <Alert tone="warn" title={t('Could not load locked game rules')}>
         <p>{loadError}</p>
         <button type="button" class="btn btn-secondary mt-2" {disabled} onclick={onretry}>
           <RefreshCw class="size-4" />
-          Retry
+          {t('Retry')}
         </button>
       </Alert>
     </div>
   {:else}
     <details bind:open>
       <summary class="px-4 py-3 text-sm font-medium text-fg-soft hover:text-fg-strong sm:px-5">
-        {defs.length} rules, {dirtyCount === 0 ? 'all at their default' : `${dirtyCount} changed`}
+        {dirtyCount === 0
+          ? tn('{count} rule, at its default', '{count} rules, all at their default', defs.length)
+          : tn('{count} rule, {changed} changed', '{count} rules, {changed} changed', defs.length, {
+              changed: dirtyCount,
+            })}
       </summary>
       <div class="space-y-3 border-y border-line p-4 sm:p-5">
         <div class="flex flex-wrap items-center gap-3">
           <label class="relative min-w-0 flex-1 basis-56">
-            <span class="sr-only">Search locked game rules</span>
+            <span class="sr-only">{t('Search locked game rules')}</span>
             <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
-            <input type="search" class="input !pl-9" placeholder="Search locked rules…" bind:value={query} />
+            <input type="search" class="input !pl-9" placeholder={t('Search locked rules…')} bind:value={query} />
           </label>
           {#if flavor === 'jgrpp'}
             <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
               <input type="checkbox" class="checkbox" bind:checked={jgrppOnly} />
-              JGRPP only ({jgrppCount})
+              {t('JGRPP only ({count})', { count: jgrppCount })}
             </label>
           {/if}
           {#if dirtyCount > 0}
             <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
               <input type="checkbox" class="checkbox" bind:checked={modifiedOnly} />
-              Modified ({dirtyCount})
+              {t('Modified ({count})', { count: dirtyCount })}
             </label>
             <button
               type="button"
@@ -208,22 +215,23 @@
               onclick={() => drafts.clear()}
             >
               <RotateCcw class="size-3.5" />
-              Reset all
+              {t('Reset all')}
             </button>
           {/if}
         </div>
-        <PillGroup label="Locked rule category" options={pills} value={category} onselect={(next) => (category = next)} />
+        <PillGroup label={t('Locked rule category')} options={pills} value={category} onselect={(next) => (category = next)} />
         {#if invalidDefs.length > 0}
           <p class="text-xs text-danger-fg" aria-live="polite">
-            {invalidDefs.length} invalid {invalidDefs.length === 1 ? 'value' : 'values'}:
-            {invalidDefs.map((def) => def.label).join(', ')}.
+            {tn('{count} invalid value: {names}.', '{count} invalid values: {names}.', invalidDefs.length, {
+              names: invalidDefs.map((def) => def.label).join(', '),
+            })}
           </p>
         {/if}
       </div>
 
       {#if groups.length === 0}
         <div class="px-4 py-10 text-center text-sm text-subtle">
-          <p>No locked rule matches these filters.</p>
+          <p>{t('No locked rule matches these filters.')}</p>
           <button
             type="button"
             class="btn btn-secondary mt-3"
@@ -235,7 +243,7 @@
             }}
           >
             <X class="size-4" />
-            Reset filters
+            {t('Reset filters')}
           </button>
         </div>
       {:else}
@@ -262,12 +270,12 @@
                       <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <label id="{id}-label" for={id} class="text-sm font-medium text-fg-strong">{def.label}</label>
                         {#if def.jgrppOnly}
-                          <span class="badge !tone-special" title="This setting only exists in JGR's Patch Pack">JGRPP</span>
+                          <span class="badge !tone-special" title={t("This setting only exists in JGR's Patch Pack")}>JGRPP</span>
                         {/if}
                         {#if dirty}
                           <span class="inline-flex items-center gap-1 text-xs text-accent-fg">
                             <span class="size-1.5 rounded-pill bg-accent-hi"></span>
-                            Modified
+                            {t('Modified')}
                           </span>
                         {/if}
                       </div>
@@ -278,7 +286,7 @@
                     <div class="min-w-0 space-y-1">
                       <div class="flex items-center gap-2 md:justify-end">
                         {#if def.type === 'bool'}
-                          <span class="text-xs text-subtle" aria-hidden="true">{value ? 'On' : 'Off'}</span>
+                          <span class="text-xs text-subtle" aria-hidden="true">{value ? t('On') : t('Off')}</span>
                           <Switch
                             {id}
                             labelledby="{id}-label"
@@ -304,7 +312,7 @@
                             }
                           />
                           {#if def.unit}
-                            <span class="shrink-0 text-xs text-subtle">{def.unit}</span>
+                            <span class="shrink-0 text-xs text-subtle">{def.unitLabel ?? def.unit}</span>
                           {/if}
                         {:else if def.type === 'enum'}
                           <select
@@ -336,8 +344,8 @@
                           <button
                             type="button"
                             class="shrink-0 rounded p-1 text-subtle hover:text-fg-strong disabled:opacity-50"
-                            aria-label="Reset {def.label} to default"
-                            title="Reset to default"
+                            aria-label={t('Reset {name} to default', { name: def.label })}
+                            title={t('Reset to default')}
                             disabled={rowDisabled}
                             onclick={() => drafts.delete(def.id)}
                           >

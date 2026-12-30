@@ -2,6 +2,7 @@
 import { untrack } from 'svelte';
 import { ApiError, getServerLogs, type LogEntry } from './api';
 import { utf8Length } from './format';
+import { t } from './i18n.svelte';
 import { ws, type ServerMessage } from './ws.svelte';
 
 const TOPICS = ['logs', 'console', 'metrics'] as const;
@@ -192,7 +193,7 @@ export class ConsoleSession {
       const command = input.trim();
       if (!command || this.#pendingCommand !== null) return false;
       if (utf8Length(command) > MAX_COMMAND_BYTES) {
-        this.#commandError = `Commands are limited to ${MAX_COMMAND_BYTES} bytes.`;
+        this.#commandError = t('Commands are limited to {limit} bytes.', { limit: MAX_COMMAND_BYTES });
         return false;
       }
       const requestId = nextRequestId();
@@ -202,14 +203,14 @@ export class ConsoleSession {
         data: { command, requestId },
       });
       if (!sent) {
-        this.#commandError = 'Not connected to the manager.';
+        this.#commandError = t('Not connected to the manager.');
         return false;
       }
       this.#requestId = requestId;
       this.#pendingCommand = command;
       this.#commandError = null;
       this.#resultTimer = setTimeout(
-        () => this.#settle(`No result received for “${command}”.`),
+        () => this.#settle(t('No result received for “{command}”.', { command })),
         RESULT_TIMEOUT_MS,
       );
       this.#remember(command);
@@ -221,7 +222,7 @@ export class ConsoleSession {
   connectionLost(): void {
     untrack(() => {
       if (this.#pendingCommand !== null) {
-        this.#settle('Connection lost before the command result arrived.');
+        this.#settle(t('Connection lost before the command result arrived.'));
       }
     });
   }

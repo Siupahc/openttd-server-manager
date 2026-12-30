@@ -4,6 +4,7 @@
   import { ApiError, enableTwoFactor, prepareTwoFactor, type TwoFactorSetup } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { errorMessage } from '../lib/errors';
+  import { t } from '../lib/i18n.svelte';
   import { router } from '../lib/router.svelte';
   import Alert from './Alert.svelte';
   import CodeInput from './CodeInput.svelte';
@@ -15,6 +16,7 @@
   interface Props {
     /** The password, if it was entered just before. It is asked for otherwise. */
     knownPassword?: string;
+    /** Translated by the caller; “Cancel” if left out. */
     cancelLabel?: string;
     oncancel: () => void;
     /** Called once it is enabled and the recovery codes are saved. */
@@ -22,7 +24,7 @@
   }
 
   /** Turns two-factor authentication on: password, QR code, recovery codes. */
-  let { knownPassword = '', cancelLabel = 'Cancel', oncancel, ondone }: Props = $props();
+  let { knownPassword = '', cancelLabel, oncancel, ondone }: Props = $props();
 
   const id = $props.id();
 
@@ -46,7 +48,7 @@
     if (busy) return;
     failure = null;
     if (!password) {
-      failure = 'Enter your password.';
+      failure = t('Enter your password.');
       return;
     }
     busy = true;
@@ -64,7 +66,7 @@
     if (busy) return;
     failure = null;
     if (!code.trim()) {
-      failure = 'Enter the code your app shows.';
+      failure = t('Enter the code your app shows.');
       return;
     }
     busy = true;
@@ -75,7 +77,7 @@
       if (error instanceof ApiError && (error.status === 429 || error.status === 409)) {
         // The manager has dropped the key, or another tab replaced it.
         setup = null;
-        failure = 'This key is no longer valid. Remove it from your app and start again.';
+        failure = t('This key is no longer valid. Remove it from your app and start again.');
       } else {
         failure = errorMessage(error);
       }
@@ -101,21 +103,22 @@
 
     {#if setup}
       <div class="flex flex-wrap items-start gap-4">
-        <QrCode value={setup.uri} label="QR code for your authenticator app" />
+        <QrCode value={setup.uri} label={t('QR code for your authenticator app')} />
         <div class="min-w-0 flex-1 basis-56 space-y-3 text-sm text-muted">
           <p>
-            Scan this with an authenticator app, such as Google Authenticator, Authy, Aegis or a
-            password manager.
+            {t(
+              'Scan this with an authenticator app, such as Google Authenticator, Authy, Aegis or a password manager.',
+            )}
           </p>
           <div>
-            <p>Cannot scan it? Enter this key, as a time-based one:</p>
+            <p>{t('Cannot scan it? Enter this key, as a time-based one:')}</p>
             <code class="sunken mt-1 block rounded-lg p-2 font-mono text-xs break-words text-fg select-all">{groupedSecret}</code>
           </div>
         </div>
       </div>
       <CodeInput id="{id}-code" bind:value={code} disabled={busy} autofocus />
     {:else}
-      <FormField id="{id}-password" label="Password" hint="Confirm that it is you.">
+      <FormField id="{id}-password" label={t('Password')} hint={t('Confirm that it is you.')}>
         <PasswordInput
           id="{id}-password"
           autocomplete="current-password"
@@ -131,9 +134,11 @@
         {#if busy}
           <LoaderCircle class="size-4 animate-spin" />
         {/if}
-        {setup ? 'Turn on' : 'Continue'}
+        {setup ? t('Turn on') : t('Continue')}
       </button>
-      <button type="button" class="btn btn-secondary" disabled={busy} onclick={oncancel}>{cancelLabel}</button>
+      <button type="button" class="btn btn-secondary" disabled={busy} onclick={oncancel}>
+        {cancelLabel ?? t('Cancel')}
+      </button>
     </div>
   </form>
 {/if}

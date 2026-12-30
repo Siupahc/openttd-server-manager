@@ -17,6 +17,7 @@
   import { deleteNewGRF, type LibraryNewGRF, type ServerRef } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes, formatDateTime } from '../lib/format';
+  import { msg, rich, t, tn } from '../lib/i18n.svelte';
   import { libraryResource } from '../lib/newgrfs';
   import { link, router, serverHref } from '../lib/router.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -26,9 +27,10 @@
   type Tab = 'library' | 'browse';
 
   const TABS = [
-    { value: 'library' as const, label: 'Installed Library', icon: HardDrive },
-    { value: 'browse' as const, label: 'Browse BaNaNaS Online', icon: Globe },
+    { value: 'library' as const, label: msg('Installed Library'), icon: HardDrive },
+    { value: 'browse' as const, label: msg('Browse BaNaNaS Online'), icon: Globe },
   ];
+  const tabs = $derived(TABS.map((option) => ({ ...option, label: t(option.label) })));
 
   const tab = $derived<Tab>(
     new URLSearchParams(router.search).get('tab') === 'browse' ? 'browse' : 'library',
@@ -80,11 +82,11 @@
     busy = true;
     try {
       await deleteNewGRF(filename, users.length > 0 && force);
-      toasts.success('NewGRF deleted', filename);
+      toasts.success(t('NewGRF deleted'), filename);
       library.changed();
       deleting = null;
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not delete ${filename}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not delete {name}', { name: filename }), errorMessage(error));
       // The usage may have changed since the list was loaded.
       void library.load();
       deleting = null;
@@ -102,7 +104,7 @@
 <svelte:window ondragover={ignoreFileDrop} ondrop={ignoreFileDrop} />
 
 <div class="space-y-4">
-  <TabBar label="NewGRF sources" idPrefix="newgrfs" tabs={TABS} value={tab} onselect={selectTab} />
+  <TabBar label={t('NewGRF sources')} idPrefix="newgrfs" {tabs} value={tab} onselect={selectTab} />
 
   <div
     id="newgrfs-panel-library"
@@ -112,33 +114,32 @@
     hidden={tab !== 'library'}
   >
     <p class="max-w-2xl text-sm text-muted">
-      NewGRFs add vehicles, industries, stations and more. Files uploaded here are shared by all servers;
-      activate them in the NewGRFs tab of a server.
+      {t('NewGRFs add vehicles, industries, stations and more. Files uploaded here are shared by all servers; activate them in the NewGRFs tab of a server.')}
     </p>
 
     <NewGRFUploader onuploaded={() => library.changed()} />
 
     {#if library.error}
-      <Alert title={library.data ? 'The list may be out of date' : 'Could not load the library'}>
+      <Alert title={library.data ? t('The list may be out of date') : t('Could not load the library')}>
         {library.error}
         <button type="button" class="ml-2 underline underline-offset-2" onclick={() => library.load()}>
-          Retry
+          {t('Retry')}
         </button>
       </Alert>
     {/if}
 
-    <Card title="Library" description="Updated live">
+    <Card title={t('Library')} description={t('Updated live')}>
       {#snippet actions()}
         <label class="relative">
-          <span class="sr-only">Search by name, GRF ID or filename</span>
+          <span class="sr-only">{t('Search by name, GRF ID or filename')}</span>
           <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-          <input type="search" class="input !w-44 !py-1 !pl-8 text-xs sm:!w-64" placeholder="Name, GRF ID or file…" bind:value={query} />
+          <input type="search" class="input !w-44 !py-1 !pl-8 text-xs sm:!w-64" placeholder={t('Name, GRF ID or file…')} bind:value={query} />
         </label>
         <button
           type="button"
           class="btn btn-secondary !px-2 !py-1.5"
-          aria-label="Refresh the library"
-          title="Refresh"
+          aria-label={t('Refresh the library')}
+          title={t('Refresh')}
           disabled={library.loading}
           onclick={() => library.load()}
         >
@@ -150,15 +151,15 @@
         <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
           {#if library.loading}
             <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-            Loading NewGRFs…
+            {t('Loading NewGRFs…')}
           {:else}
-            The library is not available.
+            {t('The library is not available.')}
           {/if}
         </p>
       {:else if visible.length === 0}
         <div class="px-4 py-10 text-center text-sm text-subtle">
           <Blocks class="mx-auto mb-2 size-6 text-faint" />
-          {items.length === 0 ? 'No NewGRF yet. Upload a .grf or .tar file.' : 'No NewGRF matches this search.'}
+          {items.length === 0 ? t('No NewGRF yet. Upload a .grf or .tar file.') : t('No NewGRF matches this search.')}
         </div>
       {:else}
         <ul class="divide-y divide-line/70">
@@ -168,7 +169,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="min-w-0 text-sm font-medium break-words text-fg-strong">{item.name || item.filename}</span>
                   <span class="badge font-mono" title="GRF ID">{item.grfid}</span>
-                  <span class="badge font-mono" title="Version">v{item.version}</span>
+                  <span class="badge font-mono" title={t('Version')}>v{item.version}</span>
                 </div>
                 {#if item.description}
                   <p class="line-clamp-2 text-xs break-words text-muted" title={item.description}>{item.description}</p>
@@ -183,9 +184,9 @@
                 </p>
                 <div class="flex flex-wrap items-center gap-1.5 text-xs text-subtle">
                   {#if item.usedBy.length === 0}
-                    Not used by any server
+                    {t('Not used by any server')}
                   {:else}
-                    Used by
+                    {tn('Used by', 'Used by', item.usedBy.length)}
                     {#each item.usedBy as ref (ref.id)}
                       <a href="{serverHref(ref.id)}?tab=newgrfs" use:link class="badge max-w-48 hover:border-accent/50 hover:text-accent-fg">
                         <span class="truncate">{ref.name}</span>
@@ -197,8 +198,8 @@
               <button
                 type="button"
                 class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
-                aria-label="Delete {item.filename}"
-                title="Delete"
+                aria-label={t('Delete {name}', { name: item.filename })}
+                title={t('Delete')}
                 disabled={busy}
                 onclick={() => askDelete(item)}
               >
@@ -220,8 +221,8 @@
 
 {#if deleting !== null}
   <ConfirmModal
-    title="Delete “{deleting}”?"
-    confirmLabel="Delete file"
+    title={t('Delete “{name}”?', { name: deleting })}
+    confirmLabel={t('Delete file')}
     {busy}
     confirmDisabled={users.length > 0 && !force}
     onconfirm={confirmDelete}
@@ -229,16 +230,30 @@
       if (!busy) deleting = null;
     }}
   >
-    <p><code class="font-mono break-all text-fg">{deleting}</code> is removed from the library permanently.</p>
+    <p>
+      {#each rich(t('{file} is removed from the library permanently.')) as part, index (index)}
+        {#if part.slot === 'file'}<code class="font-mono break-all text-fg">{deleting}</code>{:else}{part.text}{/if}
+      {/each}
+    </p>
     {#if doomed.length > 1}
-      <p class="text-warn-fg">This archive holds {doomed.length} NewGRFs; all of them are removed.</p>
+      <p class="text-warn-fg">
+        {tn(
+          'This archive holds {count} NewGRF; it is removed.',
+          'This archive holds {count} NewGRFs; all of them are removed.',
+          doomed.length,
+        )}
+      </p>
     {/if}
     {#if users.length > 0}
       <div class="space-y-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-danger-fg">
-        <p class="break-words">In use by {users.map((ref) => ref.name).join(', ')}.</p>
+        <p class="break-words">
+          {tn('In use by {servers}.', 'In use by {servers}.', users.length, {
+            servers: users.map((ref) => ref.name).join(', '),
+          })}
+        </p>
         <label class="flex cursor-pointer items-start gap-3">
           <input type="checkbox" class="checkbox mt-0.5" disabled={busy} bind:checked={force} />
-          <span>Delete anyway. These servers will list it as missing from the library.</span>
+          <span>{t('Delete anyway. These servers will list it as missing from the library.')}</span>
         </label>
       </div>
     {/if}

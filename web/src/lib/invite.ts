@@ -1,5 +1,6 @@
 /** The text shared to invite people to a server. */
 import type { ServerView } from './api';
+import { t } from './i18n.svelte';
 import { publicStatusHref } from './router.svelte';
 import { formatVersionLabel } from './versions.svelte';
 
@@ -29,11 +30,13 @@ export function inviteVersion(server: ServerView): string {
 export function formatInviteText(server: ServerView, origin: string, fallbackHostname: string): string {
   const lines = [
     server.name,
-    `Connect: ${formatConnectAddress(server.publicHost, server.gamePort, fallbackHostname)}`,
+    t('Connect: {address}', {
+      address: formatConnectAddress(server.publicHost, server.gamePort, fallbackHostname),
+    }),
   ];
   const version = inviteVersion(server);
-  if (version) lines.push(`Version: ${version}`);
-  if (server.config.hasServerPassword) lines.push('Password: Required');
-  if (server.publicStatus) lines.push(`Status: ${origin}${publicStatusHref(server.id)}`);
+  if (version) lines.push(t('Version: {version}', { version }));
+  if (server.config.hasServerPassword) lines.push(t('Password: Required'));
+  if (server.publicStatus) lines.push(t('Status: {url}', { url: `${origin}${publicStatusHref(server.id)}` }));
   return lines.join('\n');
 }

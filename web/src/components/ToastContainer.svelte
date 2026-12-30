@@ -5,6 +5,7 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import X from '@lucide/svelte/icons/x';
   import { fly } from 'svelte/transition';
+  import { t } from '../lib/i18n.svelte';
   import type { IconComponent } from '../lib/icons';
   import { toasts, type ToastKind } from '../lib/toasts.svelte';
 
@@ -36,7 +37,7 @@
       <button
         type="button"
         class="rounded p-0.5 text-subtle hover:text-fg-strong"
-        aria-label="Dismiss notification"
+        aria-label={t('Dismiss notification')}
         onclick={() => toasts.dismiss(toast.id)}
       >
         <X class="size-4" />

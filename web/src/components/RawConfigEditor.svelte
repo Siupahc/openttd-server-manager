@@ -5,6 +5,7 @@
   import { onMount, untrack } from 'svelte';
   import type { RawConfigFileName, ServerView } from '../lib/api';
   import { formatBytes } from '../lib/format';
+  import { rich, t, tn } from '../lib/i18n.svelte';
   import { MAX_RAW_BYTES, RawConfigSession } from '../lib/rawconfig.svelte';
   import { isActive } from '../lib/server-meta';
   import { toasts } from '../lib/toasts.svelte';
@@ -40,9 +41,9 @@
       value: name,
       label: name,
       marker: sessions[name].dirty
-        ? 'unsaved edits'
+        ? t('unsaved edits')
         : server.runtime.pendingRestart.includes(`raw:${name}`)
-          ? 'pending restart'
+          ? t('pending restart')
           : undefined,
     })),
   );
@@ -76,8 +77,8 @@
     confirmingReload = false;
     if (await target.save()) {
       toasts.success(
-        `${target.file} saved`,
-        isActive(server.runtime.state) ? 'Restart the server to apply it.' : undefined,
+        t('{file} saved', { file: target.file }),
+        isActive(server.runtime.state) ? t('Restart the server to apply it.') : undefined,
       );
     }
   }
@@ -91,27 +92,27 @@
 
 <div class="space-y-4">
   <div class="space-y-2">
-    <PillGroup label="Configuration file" options={pills} value={file} onselect={select} mono />
+    <PillGroup label={t('Configuration file')} options={pills} value={file} onselect={select} mono />
     <p class="text-xs text-subtle">
-      Passwords live in <code class="font-mono">secrets.cfg</code>, which is managed exclusively through
-      the guided settings. Keys owned by the manager, such as ports and admin security, cannot be changed
-      here.
+      {#each rich(t('Passwords live in {file}, which is managed exclusively through the guided settings. Keys owned by the manager, such as ports and admin security, cannot be changed here.')) as part, index (index)}
+        {#if part.slot === 'file'}<code class="font-mono">secrets.cfg</code>{:else}{part.text}{/if}
+      {/each}
     </p>
   </div>
 
   {#if isActive(server.runtime.state)}
-    <Alert tone="warn">The server is active: edits made here only take effect after a restart.</Alert>
+    <Alert tone="warn">{t('The server is active: edits made here only take effect after a restart.')}</Alert>
   {/if}
 
   {#if session.outdated}
-    <OutdatedNotice title="{file} was updated elsewhere" onreload={() => session.reload()} />
+    <OutdatedNotice title={t('{file} was updated elsewhere', { file })} onreload={() => session.reload()} />
   {/if}
 
   {#if session.loadError}
-    <Alert title="Could not load {file}">
+    <Alert title={t('Could not load {file}', { file })}>
       {session.loadError}
       <button type="button" class="ml-2 underline underline-offset-2" onclick={() => session.refresh()}>
-        Retry
+        {t('Retry')}
       </button>
     </Alert>
   {/if}
@@ -122,11 +123,11 @@
     </Alert>
   {/if}
 
-  <Card title={file} description="Raw INI, saved exactly as a whole file">
+  <Card title={file} description={t('Raw INI, saved exactly as a whole file')}>
     {#snippet actions()}
       <button type="button" class="btn btn-secondary" disabled={session.loading || session.saving} onclick={reload}>
         <RefreshCw class="size-4 {session.loading ? 'animate-spin' : ''}" />
-        {confirmingReload && session.dirty ? 'Discard edits and reload?' : 'Reload'}
+        {confirmingReload && session.dirty ? t('Discard edits and reload?') : t('Reload')}
       </button>
       <button
         type="button"
@@ -137,21 +138,21 @@
           session.discard();
         }}
       >
-        Discard
+        {t('Discard')}
       </button>
       <button type="button" class="btn btn-primary" disabled={!session.dirty || session.saving || tooLarge} onclick={save}>
         {#if session.saving}
           <LoaderCircle class="size-4 animate-spin" />
-          Saving…
+          {t('Saving…')}
         {:else}
           <Save class="size-4" />
-          Save file
+          {t('Save file')}
         {/if}
       </button>
     {/snippet}
 
     {#if session.loaded}
-      <label for="{id}-content" class="sr-only">Content of {file}</label>
+      <label for="{id}-content" class="sr-only">{t('Content of {file}', { file })}</label>
       {#key file}
         <textarea
           id="{id}-content"
@@ -172,9 +173,9 @@
       <p class="flex items-center justify-center gap-2 py-16 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-          Loading {file}…
+          {t('Loading {file}…', { file })}
         {:else}
-          Not loaded.
+          {t('Not loaded.')}
         {/if}
       </p>
     {/if}
@@ -183,12 +184,14 @@
       id="{id}-size"
       class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2 font-mono text-xs text-subtle sm:px-5"
     >
-      <span class="tabular-nums">{session.lines} lines</span>
+      <span class="tabular-nums">{tn('{count} line', '{count} lines', session.lines)}</span>
       <span class="tabular-nums {tooLarge ? 'text-danger-fg' : ''}">
-        {formatBytes(session.bytes)} / {formatBytes(MAX_RAW_BYTES)}{tooLarge ? ' — too large' : ''}
+        {tooLarge
+          ? t('{used} / {limit} — too large', { used: formatBytes(session.bytes), limit: formatBytes(MAX_RAW_BYTES) })
+          : `${formatBytes(session.bytes)} / ${formatBytes(MAX_RAW_BYTES)}`}
       </span>
       <span role="status" class={session.dirty ? 'text-accent-fg' : ''}>
-        {session.dirty ? 'Unsaved edits' : 'No changes'}
+        {session.dirty ? t('Unsaved edits') : t('No changes')}
       </span>
     </div>
   </Card>

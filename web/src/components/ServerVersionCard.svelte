@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import type { ServerView } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { t } from '../lib/i18n.svelte';
   import { link } from '../lib/router.svelte';
   import { saveMetadata } from '../lib/server-actions';
   import { isActive } from '../lib/server-meta';
@@ -75,10 +76,10 @@
       await saveMetadata(server.id, { openttdVersion: selected });
       draft = null;
       const details = [
-        isActive(server.runtime.state) ? 'Restart the server to switch.' : '',
-        changesRelease ? 'The guided settings now follow the new version.' : '',
+        isActive(server.runtime.state) ? t('Restart the server to switch.') : '',
+        changesRelease ? t('The guided settings now follow the new version.') : '',
       ].filter(Boolean);
-      toasts.success('OpenTTD version saved', details.length > 0 ? details.join(' ') : undefined);
+      toasts.success(t('OpenTTD version saved'), details.length > 0 ? details.join(' ') : undefined);
     } catch (error) {
       if (!isUnauthorized(error)) failure = errorMessage(error);
     } finally {
@@ -87,10 +88,10 @@
   }
 </script>
 
-<Card title="OpenTTD version" description="The release this server runs">
+<Card title={t('OpenTTD version')} description={t('The release this server runs')}>
   <form class="space-y-3 p-4 sm:p-5" onsubmit={save}>
     <div class="flex flex-wrap items-center gap-2">
-      <label for="{id}-version" class="sr-only">OpenTTD version</label>
+      <label for="{id}-version" class="sr-only">{t('OpenTTD version')}</label>
       <select
         id="{id}-version"
         class="input !w-auto flex-1 basis-56"
@@ -104,55 +105,64 @@
           bundledVersion={versions.data?.bundledVersion}
           defaultLabel={offerDefault ? defaultVersionLabel(versions.data) : null}
           unlisted={unlisted
-            ? { value: selected, label: `${formatVersionLabel(selected)}${missing ? ' (not installed)' : ''}` }
+            ? {
+                value: selected,
+                label: missing
+                  ? t('{version} (not installed)', { version: formatVersionLabel(selected) })
+                  : formatVersionLabel(selected),
+              }
             : null}
         />
       </select>
       <span
         class="badge shrink-0 {selectedFlavor === 'jgrpp' ? '!tone-special' : ''}"
-        title={selectedFlavor === 'jgrpp' ? "JGR's Patch Pack" : 'Vanilla OpenTTD'}
+        title={selectedFlavor === 'jgrpp' ? "JGR's Patch Pack" : t('Vanilla OpenTTD')}
       >
-        {selectedFlavor === 'jgrpp' ? 'JGRPP' : 'Vanilla'}
+        {selectedFlavor === 'jgrpp' ? 'JGRPP' : t('Vanilla')}
       </span>
       {#if dirty}
-        <button type="button" class="btn btn-secondary" disabled={saving} onclick={discard}>Discard</button>
+        <button type="button" class="btn btn-secondary" disabled={saving} onclick={discard}>{t('Discard')}</button>
         <button type="submit" class="btn btn-primary" disabled={saving || missing}>
           {#if saving}
             <LoaderCircle class="size-4 animate-spin" />
           {:else}
             <Save class="size-4" />
           {/if}
-          Save version
+          {t('Save version')}
         </button>
       {/if}
     </div>
 
     <p id="{id}-help" class="text-xs {missing ? 'text-warn-fg' : 'text-subtle'}">
       {#if missing}
-        {formatVersionLabel(selected)} is not installed. Install it again or pick another version.
+        {t('{version} is not installed. Install it again or pick another version.', {
+          version: formatVersionLabel(selected),
+        })}
       {:else}
-        Savegames made by a newer release cannot be loaded by an older one.
+        {t('Savegames made by a newer release cannot be loaded by an older one.')}
       {/if}
-      <a href="/system" use:link class="text-accent-fg underline underline-offset-2">Manage versions</a>
+      <a href="/system" use:link class="text-accent-fg underline underline-offset-2">{t('Manage versions')}</a>
     </p>
 
     {#if toVanilla}
-      <Alert tone="warn" title="Switching from JGRPP to Vanilla OpenTTD">
-        Savegames created by JGRPP cannot be loaded by Vanilla OpenTTD. Also clear any JGRPP-only startup save.
+      <Alert tone="warn" title={t('Switching from JGRPP to Vanilla OpenTTD')}>
+        {t('Savegames created by JGRPP cannot be loaded by Vanilla OpenTTD. Also clear any JGRPP-only startup save.')}
       </Alert>
     {/if}
     {#if releaseChange}
       <p class="text-xs text-subtle">
-        The guided settings will update to match {formatVersionLabel(selectedVersion)} once saved. Settings it does not
-        have stay in the configuration files, without effect.
+        {t(
+          'The guided settings will update to match {version} once saved. Settings it does not have stay in the configuration files, without effect.',
+          { version: formatVersionLabel(selectedVersion) },
+        )}
       </p>
     {/if}
 
     {#if versions.error}
-      <Alert tone="warn" title="Could not list the installed versions">{versions.error}</Alert>
+      <Alert tone="warn" title={t('Could not list the installed versions')}>{versions.error}</Alert>
     {/if}
     {#if failure}
-      <Alert title="Could not save">{failure}</Alert>
+      <Alert title={t('Could not save')}>{failure}</Alert>
     {/if}
   </form>
 </Card>

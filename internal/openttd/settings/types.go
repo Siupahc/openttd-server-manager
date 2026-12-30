@@ -111,8 +111,12 @@ type SettingDef struct {
 	Step *int `json:"step,omitempty"`
 	// AllowZero accepts 0 in addition to [Min, Max] when OpenTTD treats 0 as a
 	// special value (such as "Auto" for construction.map_height_limit).
-	AllowZero bool         `json:"allowZero,omitempty"`
-	Unit      string       `json:"unit,omitempty"`
+	AllowZero bool `json:"allowZero,omitempty"`
+	// Unit names what the value counts, in English: clients compare it.
+	Unit string `json:"unit,omitempty"`
+	// UnitLabel is Unit in the language of a localized catalog, see
+	// LocalizeCatalog. Empty in English.
+	UnitLabel string       `json:"unitLabel,omitempty"`
 	MaxBytes  int          `json:"maxBytes,omitempty"`
 	Options   []EnumOption `json:"options,omitempty"`
 	Sensitive bool         `json:"sensitive,omitempty"`

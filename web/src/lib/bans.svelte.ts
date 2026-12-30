@@ -6,6 +6,7 @@ import { untrack } from 'svelte';
 import { addBan, listBans, removeBan } from './api';
 import { errorMessage, isUnauthorized } from './errors';
 import { utf8Length } from './format';
+import { t } from './i18n.svelte';
 import { ws } from './ws.svelte';
 
 export const MAX_REASON_BYTES = 120;
@@ -13,9 +14,9 @@ export const MAX_REASON_BYTES = 120;
 /** Checks a kick or ban reason. Mirrors the manager's rules, which remain the authority. */
 export function checkReason(reason: string): string | undefined {
   const trimmed = reason.trim();
-  if (utf8Length(trimmed) > MAX_REASON_BYTES) return `Use at most ${MAX_REASON_BYTES} bytes.`;
-  if (/\p{Cc}/u.test(trimmed)) return 'The reason must not contain control characters.';
-  return trimmed.endsWith('\\') ? 'The reason must not end with a backslash.' : undefined;
+  if (utf8Length(trimmed) > MAX_REASON_BYTES) return t('Use at most {limit} bytes.', { limit: MAX_REASON_BYTES });
+  if (/\p{Cc}/u.test(trimmed)) return t('The reason must not contain control characters.');
+  return trimmed.endsWith('\\') ? t('The reason must not end with a backslash.') : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

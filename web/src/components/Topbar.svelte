@@ -1,9 +1,11 @@
 <script lang="ts">
   import Menu from '@lucide/svelte/icons/menu';
+  import { t } from '../lib/i18n.svelte';
   import ConnectionBadge from './ConnectionBadge.svelte';
   import RuntimeBadge from './RuntimeBadge.svelte';
 
   interface Props {
+    /** Translated by the caller. */
     title: string;
     menuOpen: boolean;
     onmenu: () => void;
@@ -18,7 +20,7 @@
   <button
     type="button"
     class="-ml-1 rounded-md p-1.5 text-muted hover:bg-raised hover:text-fg-strong lg:hidden"
-    aria-label="Open navigation"
+    aria-label={t('Open navigation')}
     aria-controls="sidebar"
     aria-expanded={menuOpen}
     onclick={onmenu}

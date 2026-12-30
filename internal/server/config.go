@@ -83,6 +83,14 @@ type SettingsResponse struct {
 	PendingRestart []string                `json:"pendingRestart"`
 }
 
+// Localized returns r with its categories and catalog described in a language,
+// see settings.LocalizeCatalog. Setting IDs, values and units stay as they are.
+func (r SettingsResponse) Localized(language string) SettingsResponse {
+	r.Categories = settings.LocalizeCategories(r.Categories, language)
+	r.Catalog = settings.LocalizeCatalog(r.Catalog, r.Flavor, language)
+	return r
+}
+
 // PatchSettingsResult reports what became of a settings patch.
 type PatchSettingsResult struct {
 	// AppliedLive lists the settings of this patch that took effect on the

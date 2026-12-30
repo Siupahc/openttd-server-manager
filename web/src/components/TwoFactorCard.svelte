@@ -7,6 +7,7 @@
   import { disableTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { rich, t, tn } from '../lib/i18n.svelte';
   import { router } from '../lib/router.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
@@ -35,6 +36,17 @@
   let failure = $state<string | null>(null);
 
   const enabled = $derived(auth.user?.twoFactorEnabled ?? false);
+  const codesLeftParts = $derived(
+    codesLeft === null
+      ? []
+      : rich(
+          // The first text stays on the line of `tn(`: the translations test reads it there.
+          tn('You have <strong>{count}</strong> unused recovery code.',
+            'You have <strong>{count}</strong> unused recovery codes.',
+            codesLeft,
+          ),
+        ),
+  );
 
   $effect(() => router.guard(() => newCodes !== null));
 
@@ -70,7 +82,7 @@
     if (busy) return;
     failure = null;
     if (!password || !code.trim()) {
-      failure = 'Enter your password and a code.';
+      failure = t('Enter your password and a code.');
       return;
     }
     busy = true;
@@ -78,7 +90,7 @@
       if (mode === 'disable') {
         await disableTwoFactor(password, code);
         auth.setTwoFactor(false);
-        toasts.success('Two-factor authentication turned off');
+        toasts.success(t('Two-factor authentication turned off'));
         finish();
       } else {
         newCodes = await regenerateRecoveryCodes(password, code);
@@ -93,9 +105,9 @@
   }
 </script>
 
-<Card title="Two-factor authentication" description="A code from your phone, on top of your password">
+<Card title={t('Two-factor authentication')} description={t('A code from your phone, on top of your password')}>
   {#snippet actions()}
-    <StatusPill tone={enabled ? 'ok' : 'warn'} label={enabled ? 'On' : 'Off'} />
+    <StatusPill tone={enabled ? 'ok' : 'warn'} label={enabled ? t('On') : t('Off')} />
   {/snippet}
 
   <div class="p-4 sm:p-5">
@@ -103,7 +115,7 @@
       <TwoFactorSetup
         oncancel={finish}
         ondone={() => {
-          toasts.success('Two-factor authentication turned on');
+          toasts.success(t('Two-factor authentication turned on'));
           finish();
         }}
       />
@@ -113,15 +125,15 @@
       <form class="max-w-md space-y-4" novalidate onsubmit={confirm}>
         <p class="text-sm text-muted">
           {#if mode === 'disable'}
-            Your password alone will be enough to sign in, and your recovery codes stop working.
+            {t('Your password alone will be enough to sign in, and your recovery codes stop working.')}
           {:else}
-            You get ten new recovery codes, and the ones you have stop working.
+            {t('You get ten new recovery codes, and the ones you have stop working.')}
           {/if}
         </p>
         {#if failure}
           <Alert>{failure}</Alert>
         {/if}
-        <FormField id="{id}-password" label="Password">
+        <FormField id="{id}-password" label={t('Password')}>
           <PasswordInput
             id="{id}-password"
             autocomplete="current-password"
@@ -136,48 +148,50 @@
             {#if busy}
               <LoaderCircle class="size-4 animate-spin" />
             {/if}
-            {mode === 'disable' ? 'Turn off' : 'Generate new codes'}
+            {mode === 'disable' ? t('Turn off') : t('Generate new codes')}
           </button>
           <button type="button" class="btn btn-secondary" disabled={busy} onclick={() => open('overview')}>
-            Cancel
+            {t('Cancel')}
           </button>
         </div>
       </form>
     {:else if enabled}
       <div class="space-y-4">
         <p class="text-sm text-muted">
-          Signing in takes your password and a code from your authenticator app.
+          {t('Signing in takes your password and a code from your authenticator app.')}
           {#if codesLeft !== null}
-            You have <strong class="text-fg">{codesLeft}</strong>
-            unused recovery {codesLeft === 1 ? 'code' : 'codes'}.
+            {#each codesLeftParts as part, index (index)}
+              {#if part.slot === 'strong'}<strong class="text-fg">{part.text}</strong>
+              {:else}{part.text}{/if}
+            {/each}
           {/if}
         </p>
         {#if codesLeft !== null && codesLeft < FEW_CODES}
           <Alert tone="warn">
-            Generate new recovery codes before you run out: they are how you get back in without your
-            device.
+            {t('Generate new recovery codes before you run out: they are how you get back in without your device.')}
           </Alert>
         {/if}
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn btn-secondary" onclick={() => open('regenerate')}>
             <KeyRound class="size-4" />
-            New recovery codes
+            {t('New recovery codes')}
           </button>
           <button type="button" class="btn btn-danger" onclick={() => open('disable')}>
             <ShieldOff class="size-4" />
-            Turn off
+            {t('Turn off')}
           </button>
         </div>
       </div>
     {:else}
       <div class="flex flex-wrap items-center justify-between gap-4">
         <p class="max-w-2xl min-w-0 text-sm text-muted">
-          This account controls every server. With an authenticator app, a leaked or guessed password
-          is not enough to take it over.
+          {t(
+            'This account controls every server. With an authenticator app, a leaked or guessed password is not enough to take it over.',
+          )}
         </p>
         <button type="button" class="btn btn-primary" onclick={() => open('enable')}>
           <ShieldCheck class="size-4" />
-          Turn on
+          {t('Turn on')}
         </button>
       </div>
     {/if}

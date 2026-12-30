@@ -3,6 +3,7 @@
   import { ApiError, uploadSave } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
   import { checkSaveStem, MAX_UPLOAD_BYTES, splitSaveName } from '../lib/saves.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
@@ -31,12 +32,16 @@
 
   function reject(file: File): string | undefined {
     const parts = splitSaveName(file.name);
-    if (!parts) return `“${file.name}” is not a .sav savegame or .scn scenario.`;
+    if (!parts) return t('“{name}” is not a .sav savegame or .scn scenario.', { name: file.name });
     if (file.size > MAX_UPLOAD_BYTES) {
-      return `“${file.name}” is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_UPLOAD_BYTES)}.`;
+      return t('“{name}” is {size}; the limit is {limit}.', {
+        name: file.name,
+        size: formatBytes(file.size),
+        limit: formatBytes(MAX_UPLOAD_BYTES),
+      });
     }
     const problem = checkSaveStem(parts.stem);
-    return problem ? `“${file.name}” cannot be used: ${problem}` : undefined;
+    return problem ? t('“{name}” cannot be used: {problem}', { name: file.name, problem }) : undefined;
   }
 
   async function send(file: File, replace: boolean): Promise<void> {
@@ -56,14 +61,14 @@
         signal: controller.signal,
         onProgress: (value) => (percent = value),
       });
-      toasts.success('Upload complete', saved.path);
+      toasts.success(t('Upload complete'), saved.path);
       onuploaded();
     } catch (error) {
-      if (controller.signal.aborted) toasts.info('Upload cancelled', file.name);
+      if (controller.signal.aborted) toasts.info(t('Upload cancelled'), file.name);
       else if (!isUnauthorized(error)) {
         const status = error instanceof ApiError ? error.status : 0;
         failure = {
-          message: status === 413 ? `“${file.name}” is too large.` : errorMessage(error),
+          message: status === 413 ? t('“{name}” is too large.', { name: file.name }) : errorMessage(error),
           conflict: status === 409 && !replace ? file : undefined,
         };
       }
@@ -75,7 +80,7 @@
   function receive(files: FileList | null | undefined): void {
     if (!files || files.length === 0 || upload) return;
     if (files.length > 1) {
-      failure = { message: 'Upload one file at a time.' };
+      failure = { message: t('Upload one file at a time.') };
       return;
     }
     void send(files[0], overwrite);
@@ -111,7 +116,10 @@
   }
 </script>
 
-<Card title="Upload" description="Savegames (.sav) and scenarios (.scn), up to {formatBytes(MAX_UPLOAD_BYTES)}">
+<Card
+  title={t('Upload')}
+  description={t('Savegames (.sav) and scenarios (.scn), up to {size}', { size: formatBytes(MAX_UPLOAD_BYTES) })}
+>
   <div class="space-y-3 p-4 sm:p-5">
     {#if upload}
       <div class="space-y-2 rounded-lg border border-line-strong bg-canvas p-3">
@@ -121,7 +129,7 @@
         </div>
         <div
           role="progressbar"
-          aria-label="Uploading {upload.name}"
+          aria-label={t('Uploading {name}', { name: upload.name })}
           aria-valuemin="0"
           aria-valuemax="100"
           aria-valuenow={percent}
@@ -131,10 +139,10 @@
         </div>
         <div class="flex items-center justify-between gap-3">
           <p class="text-xs text-subtle" role="status">
-            {percent < 100 ? 'Uploading…' : 'Checking the file…'}
+            {percent < 100 ? t('Uploading…') : t('Checking the file…')}
           </p>
           <button type="button" class="btn btn-secondary !px-2.5 !py-1 text-xs" onclick={() => upload?.controller.abort()}>
-            Cancel
+            {t('Cancel')}
           </button>
         </div>
       </div>
@@ -150,25 +158,25 @@
       >
         <CloudUpload class="size-6 {dragging ? 'text-accent-fg' : 'text-subtle'}" />
         <span class="text-sm font-medium text-fg">
-          {dragging ? 'Drop to upload' : 'Drop a file here, or click to browse'}
+          {dragging ? t('Drop to upload') : t('Drop a file here, or click to browse')}
         </span>
-        <span class="text-xs text-subtle">.sav or .scn</span>
+        <span class="text-xs text-subtle">{t('.sav or .scn')}</span>
         <input type="file" class="sr-only" accept=".sav,.scn" onchange={pick} />
       </label>
     {/if}
 
     <label for="{id}-overwrite" class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
       <input id="{id}-overwrite" type="checkbox" class="checkbox" disabled={upload !== null} bind:checked={overwrite} />
-      Overwrite existing file
+      {t('Overwrite existing file')}
     </label>
 
     {#if failure}
       {@const conflict = failure.conflict}
-      <Alert title="Upload rejected">
+      <Alert title={t('Upload rejected')}>
         <p>{failure.message}</p>
         {#if conflict}
           <button type="button" class="btn btn-secondary mt-2" onclick={() => send(conflict, true)}>
-            Overwrite and retry
+            {t('Overwrite and retry')}
           </button>
         {/if}
       </Alert>

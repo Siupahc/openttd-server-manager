@@ -5,6 +5,7 @@
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import Square from '@lucide/svelte/icons/square';
   import type { ServerView } from '../lib/api';
+  import { t } from '../lib/i18n.svelte';
   import { lifecycle } from '../lib/lifecycle.svelte';
   import DisconnectConfirm from './DisconnectConfirm.svelte';
 
@@ -51,10 +52,10 @@
   >
     {#if pending === 'start'}
       <LoaderCircle class="size-4 animate-spin" />
-      Starting…
+      {t('Starting…')}
     {:else}
       <Play class="size-4" />
-      Start
+      {t('Start')}
     {/if}
   </button>
 {:else}
@@ -64,15 +65,15 @@
         type="button"
         class="btn btn-primary {size}"
         disabled={locked}
-        title="Resume the game clock"
+        title={t('Resume the game clock')}
         onclick={() => lifecycle.setPaused(server, false)}
       >
         {#if pending === 'unpause'}
           <LoaderCircle class="size-4 animate-spin" />
-          <span class={text}>Resuming…</span>
+          <span class={text}>{t('Resuming…')}</span>
         {:else}
           <Play class="size-4" />
-          <span class={text}>Resume</span>
+          <span class={text}>{t('Resume')}</span>
         {/if}
       </button>
     {:else}
@@ -80,15 +81,15 @@
         type="button"
         class="btn btn-secondary {size}"
         disabled={locked}
-        title="{compact ? 'Pause: stop' : 'Stop'} the game clock"
+        title={compact ? t('Pause: stop the game clock') : t('Stop the game clock')}
         onclick={() => lifecycle.setPaused(server, true)}
       >
         {#if pending === 'pause'}
           <LoaderCircle class="size-4 animate-spin" />
-          <span class={text}>Pausing…</span>
+          <span class={text}>{t('Pausing…')}</span>
         {:else}
           <Pause class="size-4" />
-          <span class={text}>Pause</span>
+          <span class={text}>{t('Pause')}</span>
         {/if}
       </button>
     {/if}
@@ -97,30 +98,30 @@
     type="button"
     class="btn btn-secondary {size}"
     disabled={locked}
-    title={compact ? 'Stop the server' : undefined}
+    title={compact ? t('Stop the server') : undefined}
     onclick={() => end('stop')}
   >
     {#if pending === 'stop' || (runState === 'stopping' && pending === undefined)}
       <LoaderCircle class="size-4 animate-spin" />
-      <span class={text}>Stopping…</span>
+      <span class={text}>{t('Stopping…')}</span>
     {:else}
       <Square class="size-4" />
-      <span class={text}>Stop</span>
+      <span class={text}>{t('Stop')}</span>
     {/if}
   </button>
   <button
     type="button"
     class="btn btn-secondary {size}"
     disabled={locked}
-    title={compact ? 'Restart the server' : undefined}
+    title={compact ? t('Restart the server') : undefined}
     onclick={() => end('restart')}
   >
     {#if pending === 'restart'}
       <LoaderCircle class="size-4 animate-spin" />
-      <span class={text}>Restarting…</span>
+      <span class={text}>{t('Restarting…')}</span>
     {:else}
       <RotateCw class="size-4" />
-      <span class={text}>Restart</span>
+      <span class={text}>{t('Restart')}</span>
     {/if}
   </button>
 {/if}

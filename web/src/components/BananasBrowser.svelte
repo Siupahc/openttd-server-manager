@@ -13,6 +13,7 @@
   import { installBananas, searchBananas, type BananasEntry, type BananasSearchResult } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes, formatDateTime, formatNumber, webUrl } from '../lib/format';
+  import { t, tn } from '../lib/i18n.svelte';
   import { LiveResource } from '../lib/live.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
@@ -103,8 +104,11 @@
         includeDependencies: true,
       });
       const added = result.installed?.length ?? 0;
-      const skipped = result.skipped > 0 ? ` · ${result.skipped} already in the library` : '';
-      toasts.success(`Installed ${added} NewGRF(s)`, `${entry.name}${skipped}`);
+      const skipped =
+        result.skipped > 0
+          ? ` · ${tn('{count} already in the library', '{count} already in the library', result.skipped)}`
+          : '';
+      toasts.success(tn('Installed {count} NewGRF', 'Installed {count} NewGRFs', added), `${entry.name}${skipped}`);
       const done = new Set([entry.contentId, ...entry.dependencies]);
       catalog.apply((current) => ({
         ...current,
@@ -115,7 +119,7 @@
       catalog.changed();
       oninstalled();
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not install ${entry.name}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not install {name}', { name: entry.name }), errorMessage(error));
     } finally {
       installing.delete(entry.contentId);
     }
@@ -124,50 +128,52 @@
 
 <div class="space-y-4">
   <p class="max-w-2xl text-sm text-muted">
-    BaNaNaS is the online content service of OpenTTD. NewGRFs installed from here, along with their
-    dependencies, join the shared library.
+    {t('BaNaNaS is the online content service of OpenTTD. NewGRFs installed from here, along with their dependencies, join the shared library.')}
   </p>
 
   <div class="flex flex-wrap items-center gap-2">
     <form class="relative min-w-0 flex-1 basis-60" role="search" onsubmit={submit}>
-      <label for="bananas-search" class="sr-only">Search BaNaNaS</label>
+      <label for="bananas-search" class="sr-only">{t('Search BaNaNaS')}</label>
       <Search class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-subtle" />
       <input
         id="bananas-search"
         type="search"
         class="input !pl-9"
-        placeholder="Search NewGRFs online…"
+        placeholder={t('Search NewGRFs online…')}
         bind:value={input}
         oninput={typed}
       />
     </form>
     <button type="button" class="btn btn-secondary" disabled={catalog.loading} onclick={refreshCatalog}>
       <RefreshCw class="size-4 {catalog.loading ? 'animate-spin' : ''}" />
-      Refresh Catalog
+      {t('Refresh Catalog')}
     </button>
   </div>
 
   {#if catalog.error}
-    <Alert title={data ? 'The results may be out of date' : 'Could not load the online catalog'}>
+    <Alert title={data ? t('The results may be out of date') : t('Could not load the online catalog')}>
       {catalog.error}
       <button type="button" class="ml-2 underline underline-offset-2" onclick={() => catalog.load()}>
-        Retry
+        {t('Retry')}
       </button>
     </Alert>
   {/if}
 
   <div id="bananas-results" class="scroll-mt-20">
     <Card
-      title="Online NewGRFs"
+      title={t('Online NewGRFs')}
       description={data
-        ? `${formatNumber(total)} ${total === 1 ? 'result' : 'results'} · catalog of ${formatDateTime(data.updatedAt)}`
-        : 'From BaNaNaS'}
+        ? tn('{count} result · catalog of {date}', '{count} results · catalog of {date}', total, {
+            count: formatNumber(total),
+            date: formatDateTime(data.updatedAt),
+          })
+        : t('From BaNaNaS')}
     >
       {#snippet actions()}
         {#if catalog.loading}
           <span class="flex items-center gap-1.5 text-xs text-subtle" role="status">
             <LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" />
-            Loading…
+            {t('Loading…')}
           </span>
         {/if}
       {/snippet}
@@ -175,15 +181,15 @@
       {#if !data}
         <p class="px-4 py-10 text-center text-sm text-subtle">
           {catalog.loading
-            ? 'Fetching the catalog. The first time can take a while…'
-            : 'The catalog is not available.'}
+            ? t('Fetching the catalog. The first time can take a while…')
+            : t('The catalog is not available.')}
         </p>
       {:else if data.items.length === 0}
         <div class="px-4 py-10 text-center text-sm text-subtle">
           <Globe class="mx-auto mb-2 size-6 text-faint" />
-          <p>{total > 0 ? 'This page is empty.' : 'No NewGRF matches this search.'}</p>
+          <p>{total > 0 ? t('This page is empty.') : t('No NewGRF matches this search.')}</p>
           {#if total > 0}
-            <button type="button" class="btn btn-secondary mt-3" onclick={() => turnPage(0)}>First page</button>
+            <button type="button" class="btn btn-secondary mt-3" onclick={() => turnPage(0)}>{t('First page')}</button>
           {/if}
         </div>
       {:else}
@@ -195,7 +201,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="min-w-0 text-sm font-medium break-words text-fg-strong">{entry.name}</span>
                   {#if entry.version}
-                    <span class="badge max-w-48 font-mono" title="Version">
+                    <span class="badge max-w-48 font-mono" title={t('Version')}>
                       <span class="truncate">{entry.version}</span>
                     </span>
                   {/if}
@@ -208,8 +214,7 @@
                   <span class="font-mono tabular-nums">{formatBytes(entry.fileSize)}</span>
                   {#if entry.dependencies.length > 0}
                     <span class="badge !tone-info">
-                      {entry.dependencies.length}
-                      {entry.dependencies.length === 1 ? 'dependency' : 'dependencies'}
+                      {tn('{count} dependency', '{count} dependencies', entry.dependencies.length)}
                     </span>
                   {/if}
                   {#each entry.tags as tag, index (index)}
@@ -217,7 +222,7 @@
                   {/each}
                   {#if url}
                     <a href={url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline underline-offset-2 hover:text-accent-fg">
-                      More info
+                      {t('More info')}
                       <ExternalLink class="size-3" />
                     </a>
                   {/if}
@@ -226,22 +231,22 @@
               {#if entry.installed}
                 <span class="badge !border-ok/30 !bg-ok/10 !px-2.5 !py-1 !text-ok-fg">
                   <Check class="size-3.5" />
-                  Installed
+                  {t('Installed')}
                 </span>
               {:else}
                 <button
                   type="button"
                   class="btn btn-primary !px-2.5 !py-1 text-xs"
-                  aria-label="Install {entry.name}"
+                  aria-label={t('Install {name}', { name: entry.name })}
                   disabled={installing.has(entry.contentId)}
                   onclick={() => install(entry)}
                 >
                   {#if installing.has(entry.contentId)}
                     <LoaderCircle class="size-3.5 animate-spin" />
-                    Installing…
+                    {t('Installing…')}
                   {:else}
                     <Download class="size-3.5" />
-                    Install
+                    {t('Install')}
                   {/if}
                 </button>
               {/if}
@@ -251,9 +256,12 @@
       {/if}
 
       {#if total > PAGE_SIZE}
-        <nav class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-5" aria-label="Result pages">
+        <nav class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-5" aria-label={t('Result pages')}>
           <p class="text-xs text-subtle">
-            Page {Math.floor(offset / PAGE_SIZE) + 1} of {Math.ceil(total / PAGE_SIZE)}
+            {t('Page {page} of {pages}', {
+              page: Math.floor(offset / PAGE_SIZE) + 1,
+              pages: Math.ceil(total / PAGE_SIZE),
+            })}
           </p>
           <div class="flex gap-2">
             <button
@@ -263,7 +271,7 @@
               onclick={() => turnPage(offset - PAGE_SIZE)}
             >
               <ChevronLeft class="size-4" />
-              Previous
+              {t('Previous')}
             </button>
             <button
               type="button"
@@ -271,7 +279,7 @@
               disabled={offset + PAGE_SIZE >= total || catalog.loading}
               onclick={() => turnPage(offset + PAGE_SIZE)}
             >
-              Next
+              {t('Next')}
               <ChevronRight class="size-4" />
             </button>
           </div>

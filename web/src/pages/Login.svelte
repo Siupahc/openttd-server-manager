@@ -7,6 +7,7 @@
   import PasswordInput from '../components/PasswordInput.svelte';
   import { ApiError } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
+  import { t } from '../lib/i18n.svelte';
 
   let username = $state('');
   let password = $state('');
@@ -19,7 +20,7 @@
 
   function describe(error: unknown): string {
     if (!(error instanceof ApiError)) return String(error);
-    if (error.code === 'INVALID_CREDENTIALS') return 'Invalid username or password.';
+    if (error.code === 'INVALID_CREDENTIALS') return t('Invalid username or password.');
     return error.message;
   }
 
@@ -36,11 +37,11 @@
     if (submitting) return;
     failure = null;
     if (!username.trim() || !password) {
-      failure = 'Enter your username and password.';
+      failure = t('Enter your username and password.');
       return;
     }
     if (codeRequired && !code.trim()) {
-      failure = 'Enter the code.';
+      failure = t('Enter the code.');
       return;
     }
     submitting = true;
@@ -60,8 +61,10 @@
 </script>
 
 <AuthLayout
-  title={codeRequired ? 'Two-factor authentication' : 'Sign in'}
-  description={codeRequired ? `One more step to sign in as ${username.trim()}.` : 'Manage your OpenTTD dedicated servers.'}
+  title={codeRequired ? t('Two-factor authentication') : t('Sign in')}
+  description={codeRequired
+    ? t('One more step to sign in as {username}.', { username: username.trim() })
+    : t('Manage your OpenTTD dedicated servers.')}
 >
   <form class="space-y-3" novalidate onsubmit={submit}>
     {#if failure}
@@ -73,7 +76,7 @@
     {#if codeRequired}
       <CodeInput id="login-code" bind:value={code} bind:recovery switchable autofocus />
     {:else}
-      <FormField id="login-username" label="Username">
+      <FormField id="login-username" label={t('Username')}>
         <!-- svelte-ignore a11y_autofocus -->
         <input
           id="login-username"
@@ -87,7 +90,7 @@
         />
       </FormField>
 
-      <FormField id="login-password" label="Password">
+      <FormField id="login-password" label={t('Password')}>
         <PasswordInput
           id="login-password"
           autocomplete="current-password"
@@ -100,14 +103,14 @@
     <button type="submit" class="btn btn-primary w-full !py-2" disabled={submitting || auth.signingOut}>
       {#if submitting}
         <LoaderCircle class="size-4 animate-spin" />
-        Signing in…
+        {t('Signing in…')}
       {:else}
-        Sign in
+        {t('Sign in')}
       {/if}
     </button>
     {#if codeRequired}
       <button type="button" class="btn btn-secondary w-full !py-2" disabled={submitting} onclick={back}>
-        Back
+        {t('Back')}
       </button>
     {/if}
   </form>

@@ -12,6 +12,7 @@
   import X from '@lucide/svelte/icons/x';
   import { auth } from '../lib/auth.svelte';
   import { formatVersion } from '../lib/format';
+  import { msg, t } from '../lib/i18n.svelte';
   import type { IconComponent } from '../lib/icons';
   import { link, router, serverHref, type RouteName } from '../lib/router.svelte';
   import { serverStateView } from '../lib/server-meta';
@@ -34,10 +35,10 @@
   let { open, collapsed, onclose, ontogglecollapse }: Props = $props();
 
   const navigation: { href: string; route: RouteName; label: string; icon: IconComponent }[] = [
-    { href: '/', route: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { href: '/newgrfs', route: 'newgrfs', label: 'NewGRFs', icon: Blocks },
-    { href: '/webhooks', route: 'webhooks', label: 'Webhooks', icon: Bell },
-    { href: '/system', route: 'system', label: 'System', icon: Activity },
+    { href: '/', route: 'dashboard', label: msg('Dashboard'), icon: LayoutDashboard },
+    { href: '/newgrfs', route: 'newgrfs', label: msg('NewGRFs'), icon: Blocks },
+    { href: '/webhooks', route: 'webhooks', label: msg('Webhooks'), icon: Bell },
+    { href: '/system', route: 'system', label: msg('System'), icon: Activity },
   ];
 
   /** The current page in the navigation and the server list. */
@@ -72,7 +73,7 @@
   <button
     type="button"
     class="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
-    aria-label="Close navigation"
+    aria-label={t('Close navigation')}
     onclick={onclose}
   ></button>
 {/if}
@@ -89,20 +90,20 @@
     <BrandMark class="size-8 shrink-0" />
     <div class="min-w-0 flex-1 leading-tight {hideWhenCollapsed}">
       <div class="title truncate text-sm font-semibold text-fg-strong signal:text-lg signal:font-extrabold pixel:text-base">OpenTTD Manager</div>
-      <div class="truncate text-xs text-subtle">Server control panel</div>
+      <div class="truncate text-xs text-subtle">{t('Server control panel')}</div>
     </div>
     <button
       bind:this={closeButton}
       type="button"
       class="rounded-md p-1 text-muted hover:bg-raised hover:text-fg-strong lg:hidden"
-      aria-label="Close navigation"
+      aria-label={t('Close navigation')}
       onclick={onclose}
     >
       <X class="size-5" />
     </button>
   </div>
 
-  <nav class="flex-1 space-y-6 overflow-y-auto p-3" aria-label="Main">
+  <nav class="flex-1 space-y-6 overflow-y-auto p-3" aria-label={t('Main')}>
     <ul class="space-y-1">
       {#each navigation as item (item.href)}
         {@const active = router.route.name === item.route}
@@ -111,15 +112,15 @@
             href={item.href}
             use:link
             onclick={onclose}
-            title={collapsed ? item.label : undefined}
-            aria-label={item.label}
+            title={collapsed ? t(item.label) : undefined}
+            aria-label={t(item.label)}
             aria-current={active ? 'page' : undefined}
             class="flex items-center gap-3 rounded-lg border px-3 py-2 text-sm font-medium transition-colors signal:font-label signal:text-base signal:font-semibold signal:tracking-wider signal:uppercase pixel:font-display pixel:text-base {centerWhenCollapsed} {active
               ? ACTIVE
               : IDLE}"
           >
             <item.icon class="size-4.5 shrink-0" />
-            <span class={hideWhenCollapsed}>{item.label}</span>
+            <span class={hideWhenCollapsed}>{t(item.label)}</span>
           </a>
         </li>
       {/each}
@@ -127,7 +128,7 @@
 
     <div class={hideWhenCollapsed}>
       <div class="mb-1 flex items-center justify-between gap-2 pr-1 pl-3">
-        <p class="label text-subtle">Servers</p>
+        <p class="label text-subtle">{t('Servers')}</p>
         <a
           href="/servers/new"
           use:link
@@ -136,15 +137,15 @@
           'server-create'
             ? 'text-accent-fg'
             : 'text-subtle'}"
-          title="Create Server"
-          aria-label="Create Server"
+          title={t('Create Server')}
+          aria-label={t('Create Server')}
         >
           <Plus class="size-4" />
         </a>
       </div>
       {#if servers.totalCount === 0}
         <p class="px-3 py-1 text-xs text-subtle">
-          {servers.hydrated ? 'No servers yet' : 'Loading…'}
+          {servers.hydrated ? t('No servers yet') : t('Loading…')}
         </p>
       {:else}
         <ul class="space-y-0.5">
@@ -168,7 +169,7 @@
                 <span class="min-w-0 flex-1 truncate">{server.name}</span>
                 <span class="sr-only">{view.label}</span>
                 {#if server.runtime.playerCount > 0}
-                  <span class="font-mono text-xs {active ? '' : 'text-subtle'}" title="Connected players">
+                  <span class="font-mono text-xs {active ? '' : 'text-subtle'}" title={t('Connected players')}>
                     {server.runtime.playerCount}
                   </span>
                 {/if}
@@ -185,31 +186,31 @@
       <UserRound class="ml-1 size-4.5 shrink-0 text-subtle {hideWhenCollapsed}" />
       <span
         class="min-w-0 flex-1 truncate text-sm font-medium text-fg {hideWhenCollapsed}"
-        title="Signed in as {auth.user?.username}"
+        title={t('Signed in as {username}', { username: auth.user?.username ?? '' })}
       >
         {auth.user?.username}
       </span>
       <button
         type="button"
         class="flex items-center gap-1.5 rounded-md p-1.5 text-xs text-muted hover:bg-raised hover:text-fg-strong"
-        title="Log out {auth.user?.username}"
-        aria-label="Log out"
+        title={t('Log out {username}', { username: auth.user?.username ?? '' })}
+        aria-label={t('Log out')}
         onclick={() => auth.logout()}
       >
         <LogOut class="size-4.5" />
-        <span class={hideWhenCollapsed}>Logout</span>
+        <span class={hideWhenCollapsed}>{t('Logout')}</span>
       </button>
     </div>
     <div class="flex items-center justify-between gap-2 {centerWhenCollapsed}">
       <div class="min-w-0 px-1 text-xs text-subtle {hideWhenCollapsed}">
-        Backend
+        {t('Backend')}
         <span class="ml-1 font-mono text-fg-soft">{version ? formatVersion(version) : '—'}</span>
       </div>
       <button
         type="button"
         class="ml-auto rounded-md p-1.5 text-subtle hover:bg-raised hover:text-fg-strong {hideWhenCollapsed}"
-        title="Theme: {theme.option.label} (click to switch)"
-        aria-label="Switch theme, current theme {theme.option.label}"
+        title={t('Theme: {theme} (click to switch)', { theme: t(theme.option.label) })}
+        aria-label={t('Switch theme, current theme {theme}', { theme: t(theme.option.label) })}
         onclick={() => theme.cycle()}
       >
         <Palette class="size-4.5" />
@@ -217,8 +218,8 @@
       <button
         type="button"
         class="hidden rounded-md p-1.5 text-subtle hover:bg-raised hover:text-fg-strong lg:block"
-        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        aria-label={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
+        title={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
         onclick={ontogglecollapse}
       >
         {#if collapsed}

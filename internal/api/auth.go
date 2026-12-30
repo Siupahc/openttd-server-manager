@@ -184,6 +184,43 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeNoContent(w)
 }
 
+// UpdateProfileRequest is the body of PATCH /api/v1/auth/me. Fields left out
+// are not changed.
+type UpdateProfileRequest struct {
+	// Language is the language of the UI, one of auth.Languages, or empty to
+	// follow the browser.
+	Language *string `json:"language"`
+}
+
+// handleUpdateProfile changes what a user decides about their own account.
+func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		unauthorized(w, r)
+		return
+	}
+	var req UpdateProfileRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Language != nil {
+		err := s.auth.SetLanguage(r.Context(), user.ID, *req.Language)
+		switch {
+		case errors.Is(err, auth.ErrInvalidInput):
+			WriteError(w, http.StatusBadRequest, CodeInvalidInput, err.Error())
+			return
+		case errors.Is(err, auth.ErrUnauthorized):
+			unauthorized(w, r)
+			return
+		case err != nil:
+			s.internalError(w, r, err)
+			return
+		}
+		user.Language = *req.Language
+	}
+	WriteJSON(w, http.StatusOK, UserResponse{User: user})
+}
+
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	user, ok := auth.UserFromContext(r.Context())
 	if !ok {

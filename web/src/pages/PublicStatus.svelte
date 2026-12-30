@@ -16,7 +16,9 @@
   import { affiliation, companyName, companyNumber } from '../lib/companies';
   import { errorMessage } from '../lib/errors';
   import { capitalize, formatCurrency, formatNumber, formatTime } from '../lib/format';
+  import { t, tn } from '../lib/i18n.svelte';
   import { formatConnectAddress } from '../lib/invite';
+  import { LANDSCAPES } from '../lib/server-meta';
   import type { Tone } from '../lib/status';
   import { theme } from '../lib/theme.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -77,10 +79,10 @@
   $effect(() => {
     ontitle?.(
       phase === 'ready' && status
-        ? `${status.name} · Server status`
+        ? t('{name} · Server status', { name: status.name })
         : phase === 'unavailable'
-          ? 'Status page unavailable'
-          : 'Server status',
+          ? t('Status page unavailable')
+          : t('Server status'),
     );
   });
 
@@ -95,14 +97,14 @@
     switch (status?.state) {
       case 'running':
         return status.paused
-          ? { label: 'Paused', tone: 'warn', pulse: false }
-          : { label: 'Running', tone: 'ok', pulse: true };
+          ? { label: t('Paused'), tone: 'warn', pulse: false }
+          : { label: t('Running'), tone: 'ok', pulse: true };
       case 'starting':
-        return { label: 'Starting', tone: 'info', pulse: true };
+        return { label: t('Starting'), tone: 'info', pulse: true };
       case 'stopping':
-        return { label: 'Stopping', tone: 'warn', pulse: false };
+        return { label: t('Stopping'), tone: 'warn', pulse: false };
       default:
-        return { label: 'Offline', tone: 'neutral', pulse: false };
+        return { label: t('Offline'), tone: 'neutral', pulse: false };
     }
   });
 
@@ -110,16 +112,19 @@
     if (!status) return '—';
     const parts: string[] = [];
     if (status.mapWidth && status.mapHeight) parts.push(`${status.mapWidth}×${status.mapHeight}`);
-    if (status.landscape) parts.push(capitalize(status.landscape));
+    if (status.landscape) {
+      const landscape = LANDSCAPES.find((option) => option.value === status?.landscape);
+      parts.push(landscape ? t(landscape.label) : capitalize(status.landscape));
+    }
     return parts.join(' · ') || '—';
   });
 
   const stats = $derived(
     status
       ? [
-          { label: 'Players', value: `${status.playerCount} / ${status.maxClients || '—'}` },
-          { label: 'Game date', value: status.gameDate || '—' },
-          { label: 'Map', value: mapLabel },
+          { id: 'players', label: t('Players'), value: `${status.playerCount} / ${status.maxClients || '—'}` },
+          { id: 'date', label: t('Game date'), value: status.gameDate || '—' },
+          { id: 'map', label: t('Map'), value: mapLabel },
         ]
       : [],
   );
@@ -130,10 +135,10 @@
 
   async function copyAddress(): Promise<void> {
     if (!(await copyText(address))) {
-      toasts.error('Could not copy', `The server address is ${address}`);
+      toasts.error(t('Could not copy'), t('The server address is {address}', { address }));
       return;
     }
-    toasts.success('Address copied', address);
+    toasts.success(t('Address copied'), address);
     copied = true;
     clearTimeout(timer);
     timer = setTimeout(() => (copied = false), 1_500);
@@ -151,16 +156,16 @@
         <button
           type="button"
           class="btn btn-secondary"
-          title="Switch theme"
-          aria-label="Theme: {theme.option.label}. Switch theme"
+          title={t('Switch theme')}
+          aria-label={t('Theme: {theme}. Switch theme', { theme: t(theme.option.label) })}
           onclick={() => theme.cycle()}
         >
           <Palette class="size-4" />
-          <span class="hidden sm:inline">{theme.option.label}</span>
+          <span class="hidden sm:inline">{t(theme.option.label)}</span>
         </button>
         <button type="button" class="btn btn-secondary" disabled={refreshing} onclick={() => load(id)}>
           <RefreshCw class="size-4 {refreshing ? 'animate-spin motion-reduce:animate-none' : ''}" />
-          Refresh
+          {t('Refresh')}
         </button>
       </div>
     </div>
@@ -168,22 +173,22 @@
 
   <main class="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
     {#if phase === 'loading'}
-      <p class="py-20 text-center text-sm text-muted" role="status">Loading server status…</p>
+      <p class="py-20 text-center text-sm text-muted" role="status">{t('Loading server status…')}</p>
     {:else if phase === 'unavailable'}
       <section class="py-16 text-center">
         <SearchX class="mx-auto size-10 text-faint" />
-        <h1 class="mt-4 text-xl title font-semibold text-fg-strong">Status page unavailable</h1>
+        <h1 class="mt-4 text-xl title font-semibold text-fg-strong">{t('Status page unavailable')}</h1>
         <p class="mx-auto mt-2 max-w-md text-sm text-muted">
-          This server either does not exist or its public status page is disabled.
+          {t('This server either does not exist or its public status page is disabled.')}
         </p>
       </section>
     {:else if phase === 'error'}
       <div class="mx-auto max-w-md py-12">
-        <Alert title="Could not load the status">{failure}</Alert>
+        <Alert title={t('Could not load the status')}>{failure}</Alert>
       </div>
     {:else if status}
       {#if failure}
-        <Alert title="Could not refresh">{failure}</Alert>
+        <Alert title={t('Could not refresh')}>{failure}</Alert>
       {/if}
 
       <section class="space-y-3">
@@ -198,8 +203,8 @@
           <button
             type="button"
             class="badge font-mono hover:border-line-hover hover:text-fg-strong"
-            title="Copy {address}"
-            aria-label="Server address {address}, copy it"
+            title={t('Copy {address}', { address })}
+            aria-label={t('Server address {address}, copy it', { address })}
             onclick={copyAddress}
           >
             {address}
@@ -213,16 +218,16 @@
             <span class="badge font-mono {isJgrpp ? '!tone-special' : ''}">{version}</span>
           {/if}
           {#if status.hasServerPassword}
-            <span class="badge !tone-warn" title="You need the password to join">
+            <span class="badge !tone-warn" title={t('You need the password to join')}>
               <Lock class="size-3" />
-              Password required
+              {t('Password required')}
             </span>
           {/if}
         </div>
       </section>
 
       <dl class="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-line bg-raised sm:grid-cols-3">
-        {#each stats as stat (stat.label)}
+        {#each stats as stat (stat.id)}
           <div class="min-w-0 bg-surface px-4 py-3">
             <dt class="label text-subtle">{stat.label}</dt>
             <dd class="mt-1 truncate font-mono text-sm text-fg-strong tabular-nums" title={stat.value}>
@@ -232,10 +237,13 @@
         {/each}
       </dl>
 
-      <Card title="Players online" description="{status.playerCount} connected">
+      <Card
+        title={t('Players online')}
+        description={tn('{count} connected', '{count} connected', status.playerCount)}
+      >
         {#if status.players.length === 0}
           <p class="px-4 py-6 text-center text-sm text-muted sm:px-5">
-            {offline ? 'The server is offline.' : 'Nobody is online right now.'}
+            {offline ? t('The server is offline.') : t('Nobody is online right now.')}
           </p>
         {:else}
           <ul class="divide-y divide-line">
@@ -253,10 +261,10 @@
         {/if}
       </Card>
 
-      <Card title="Companies" description="{status.companies.length} in the game">
+      <Card title={t('Companies')} description={t('{count} in the game', { count: status.companies.length })}>
         {#if status.companies.length === 0}
           <p class="px-4 py-6 text-center text-sm text-muted sm:px-5">
-            {offline ? 'The server is offline.' : 'No companies yet.'}
+            {offline ? t('The server is offline.') : t('No companies yet.')}
           </p>
         {:else}
           <ul class="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
@@ -271,54 +279,58 @@
                         {companyName(company, company.id)}
                       </h3>
                       <p class="truncate text-xs text-subtle">
-                        {company.isAI ? 'Computer player' : company.managerName || `Company ${companyNumber(company.id)}`}
+                        {company.isAI
+                          ? t('Computer player')
+                          : company.managerName || t('Company {number}', { number: companyNumber(company.id) })}
                         {#if company.inauguratedYear}
-                          · {status.wallclock ? `period ${company.inauguratedYear}` : `since ${company.inauguratedYear}`}
+                          · {status.wallclock
+                            ? t('period {year}', { year: company.inauguratedYear })
+                            : t('since {year}', { year: company.inauguratedYear })}
                         {/if}
                       </p>
                     </div>
                   </div>
                   <div class="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {#if company.protected}
-                      <span class="badge !tone-warn" title="This company is protected by a password">
+                      <span class="badge !tone-warn" title={t('This company is protected by a password')}>
                         <Lock class="size-3" />
-                        Password
+                        {t('Password')}
                       </span>
                     {/if}
                     {#if company.isAI}
-                      <span class="badge !tone-special">AI</span>
+                      <span class="badge !tone-special">{t('AI')}</span>
                     {/if}
                   </div>
                 </div>
 
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
                   <div>
-                    <dt class="label text-subtle">Company value</dt>
+                    <dt class="label text-subtle">{t('Company value')}</dt>
                     <dd class="font-mono text-fg-strong tabular-nums">{formatCurrency(company.companyValue)}</dd>
                   </div>
                   <div>
-                    <dt class="label text-subtle">Online</dt>
+                    <dt class="label text-subtle">{t('Online')}</dt>
                     <dd class="font-mono text-fg-strong tabular-nums">{formatNumber(company.playerCount)}</dd>
                   </div>
                   <div>
-                    <dt class="label text-subtle">Vehicles</dt>
+                    <dt class="label text-subtle">{t('Vehicles')}</dt>
                     <dd class="font-mono text-fg-strong tabular-nums">{formatNumber(company.vehiclesTotal)}</dd>
                   </div>
                   <div>
-                    <dt class="label text-subtle">Stations</dt>
+                    <dt class="label text-subtle">{t('Stations')}</dt>
                     <dd class="font-mono text-fg-strong tabular-nums">{formatNumber(company.stationsTotal)}</dd>
                   </div>
                 </dl>
 
                 <div>
                   <div class="mb-1 flex items-center justify-between text-xs">
-                    <span class="label text-subtle">Performance</span>
+                    <span class="label text-subtle">{t('Performance')}</span>
                     <span class="font-mono text-fg tabular-nums">{performance} / 1000</span>
                   </div>
                   <div
                     class="h-1.5 overflow-hidden rounded-pill bg-raised"
                     role="meter"
-                    aria-label="Performance"
+                    aria-label={t('Performance')}
                     aria-valuemin={0}
                     aria-valuemax={1000}
                     aria-valuenow={performance}
@@ -333,7 +345,7 @@
       </Card>
 
       <p class="text-center text-xs text-subtle">
-        Updated {formatTime(status.serverTime)} · Use Refresh for the latest status.
+        {t('Updated {time} · Use Refresh for the latest status.', { time: formatTime(status.serverTime) })}
       </p>
     {/if}
   </main>

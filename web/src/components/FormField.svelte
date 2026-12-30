@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { t } from '../lib/i18n.svelte';
 
   interface Props {
     /** Id of the control rendered by `children`; help text is `<id>-help`. */
@@ -19,7 +20,7 @@
   <label for={id} class="mb-1 block text-sm font-medium text-fg-soft">
     {label}
     {#if optional}
-      <span class="font-normal text-subtle">(optional)</span>
+      <span class="font-normal text-subtle">{t('(optional)')}</span>
     {/if}
   </label>
   {@render children()}

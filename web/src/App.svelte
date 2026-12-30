@@ -8,6 +8,7 @@
   import ConfirmModal from './components/ConfirmModal.svelte';
   import ToastContainer from './components/ToastContainer.svelte';
   import { auth } from './lib/auth.svelte';
+  import { i18n, t } from './lib/i18n.svelte';
   import { router } from './lib/router.svelte';
   import { servers } from './lib/servers.svelte';
   import { system } from './lib/system.svelte';
@@ -20,21 +21,22 @@
   // The public status page needs no session: it neither waits for the auth
   // check nor opens the live connection. Its title is its own.
   const publicRoute = $derived(router.route.name === 'public-status' ? router.route : null);
-  let publicTitle = $state('Server status');
+  let publicTitle = $state<string | null>(null);
 
   const title = $derived.by(() => {
-    if (publicRoute) return publicTitle;
+    if (publicRoute) return publicTitle ?? t(publicRoute.title);
     switch (auth.phase) {
       case 'loading':
-        return 'Loading';
+        return t('Loading');
       case 'setup':
-        return 'Setup';
+        return t('Setup');
       case 'unauthenticated':
-        return 'Sign in';
+        return t('Sign in');
       case 'authenticated': {
         const { route } = router;
-        if (route.name !== 'server-detail') return route.title;
-        return servers.byId(route.params.id)?.name ?? route.title;
+        // Route titles are kept in English and translated here, where they are shown.
+        if (route.name !== 'server-detail') return t(route.title);
+        return servers.byId(route.params.id)?.name ?? t(route.title);
       }
     }
   });
@@ -64,7 +66,7 @@
           typeof data === 'object' && data !== null && 'message' in data
             ? String(data.message)
             : undefined;
-        toasts.error('Server error', message);
+        toasts.error(t('Server error'), message);
       }),
     ];
     return () => {
@@ -85,42 +87,45 @@
   }}
 />
 
-{#if publicRoute}
-  <PublicStatus id={publicRoute.params.id} ontitle={(next) => (publicTitle = next)} />
-{:else if auth.phase === 'authenticated'}
-  <AppShell {title} />
-{:else if auth.phase === 'setup'}
-  <Setup />
-{:else if auth.phase === 'unauthenticated'}
-  <Login />
-{:else}
-  <main class="flex min-h-screen flex-col items-center justify-center gap-4 p-4 text-center">
-    <BrandMark class="size-12" />
-    {#if auth.error}
-      <div class="w-full max-w-sm space-y-3">
-        <Alert title="Could not reach the manager">{auth.error.message}</Alert>
-        <button type="button" class="btn btn-secondary" disabled={auth.checking} onclick={() => auth.check()}>
-          <RefreshCw class="size-4 {auth.checking ? 'animate-spin' : ''}" />
-          Retry
-        </button>
-      </div>
-    {:else}
-      <p class="flex items-center gap-2 text-sm text-muted" role="status">
-        <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-        Connecting to the manager…
-      </p>
-    {/if}
-  </main>
-{/if}
+<!-- A change of language rebuilds the page, so that every text follows it. -->
+{#key i18n.current}
+  {#if publicRoute}
+    <PublicStatus id={publicRoute.params.id} ontitle={(next) => (publicTitle = next)} />
+  {:else if auth.phase === 'authenticated'}
+    <AppShell {title} />
+  {:else if auth.phase === 'setup'}
+    <Setup />
+  {:else if auth.phase === 'unauthenticated'}
+    <Login />
+  {:else}
+    <main class="flex min-h-screen flex-col items-center justify-center gap-4 p-4 text-center">
+      <BrandMark class="size-12" />
+      {#if auth.error}
+        <div class="w-full max-w-sm space-y-3">
+          <Alert title={t('Could not reach the manager')}>{auth.error.message}</Alert>
+          <button type="button" class="btn btn-secondary" disabled={auth.checking} onclick={() => auth.check()}>
+            <RefreshCw class="size-4 {auth.checking ? 'animate-spin' : ''}" />
+            {t('Retry')}
+          </button>
+        </div>
+      {:else}
+        <p class="flex items-center gap-2 text-sm text-muted" role="status">
+          <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
+          {t('Connecting to the manager…')}
+        </p>
+      {/if}
+    </main>
+  {/if}
+{/key}
 
 {#if router.leaving}
   <ConfirmModal
-    title="Leave without saving?"
-    confirmLabel="Discard and leave"
+    title={t('Leave without saving?')}
+    confirmLabel={t('Discard and leave')}
     onconfirm={() => router.confirmLeave()}
     oncancel={() => router.cancelLeave()}
   >
-    <p>What is on this page is not saved and will be lost.</p>
+    <p>{t('What is on this page is not saved and will be lost.')}</p>
   </ConfirmModal>
 {/if}
 

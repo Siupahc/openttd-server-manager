@@ -3,6 +3,7 @@
   import Copy from '@lucide/svelte/icons/copy';
   import { onDestroy } from 'svelte';
   import { copyText } from '../lib/clipboard';
+  import { t } from '../lib/i18n.svelte';
   import { toasts } from '../lib/toasts.svelte';
 
   let { port }: { port: number } = $props();
@@ -17,7 +18,7 @@
 
   async function copy(): Promise<void> {
     if (!(await copyText(address))) {
-      toasts.error('Could not copy', `The server address is ${address}`);
+      toasts.error(t('Could not copy'), t('The server address is {address}', { address }));
       return;
     }
     copied = true;
@@ -29,8 +30,8 @@
 <button
   type="button"
   class="badge font-mono hover:border-line-hover hover:text-fg-strong"
-  title="Copy {address}"
-  aria-label="Game port {port}, copy server address"
+  title={t('Copy {address}', { address })}
+  aria-label={t('Game port {port}, copy server address', { port })}
   onclick={copy}
 >
   :{port}
@@ -40,4 +41,4 @@
     <Copy class="size-3 text-subtle" />
   {/if}
 </button>
-<span class="sr-only" role="status">{copied ? 'Address copied' : ''}</span>
+<span class="sr-only" role="status">{copied ? t('Address copied') : ''}</span>

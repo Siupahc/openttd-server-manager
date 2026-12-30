@@ -8,6 +8,7 @@
   import type { ServerView } from '../lib/api';
   import { ConsoleSession } from '../lib/console.svelte';
   import { formatDateTime, formatTime } from '../lib/format';
+  import { rich, t } from '../lib/i18n.svelte';
   import { ws } from '../lib/ws.svelte';
   import Card from './Card.svelte';
 
@@ -51,17 +52,17 @@
   );
 
   const blocker = $derived.by((): string | null => {
-    if (!ws.isConnected) return 'Waiting for the connection to the manager…';
+    if (!ws.isConnected) return t('Waiting for the connection to the manager…');
     switch (server.runtime.state) {
       case 'stopped':
       case 'crashed':
-        return 'The server is not running. Start it to send commands.';
+        return t('The server is not running. Start it to send commands.');
       case 'starting':
-        return 'The server is starting…';
+        return t('The server is starting…');
       case 'stopping':
-        return 'The server is stopping…';
+        return t('The server is stopping…');
       case 'running':
-        return server.runtime.adminConnected ? null : 'Waiting for the Admin Port connection…';
+        return server.runtime.adminConnected ? null : t('Waiting for the Admin Port connection…');
     }
   });
   const canSend = $derived(blocker === null);
@@ -123,22 +124,22 @@
   }
 </script>
 
-<Card title="Console" description="Live output and remote commands">
+<Card title={t('Console')} description={t('Live output and remote commands')}>
   {#snippet actions()}
     <label class="relative">
-      <span class="sr-only">Filter console lines</span>
+      <span class="sr-only">{t('Filter console lines')}</span>
       <Search class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
       <input
         type="search"
         class="input !w-40 !py-1 !pl-8 text-xs sm:!w-52"
-        placeholder="Filter lines…"
+        placeholder={t('Filter lines…')}
         bind:value={filter}
       />
     </label>
     <button
       type="button"
       class="btn btn-secondary !px-2.5 !py-1 text-xs"
-      title="Clear this view; the server history is kept"
+      title={t('Clear this view; the server history is kept')}
       disabled={session.entries.length === 0}
       onclick={() => {
         session.clear();
@@ -146,7 +147,7 @@
       }}
     >
       <Eraser class="size-3.5" />
-      Clear
+      {t('Clear')}
     </button>
   {/snippet}
 
@@ -155,9 +156,9 @@
       class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg"
       role="alert"
     >
-      <span>Could not load the history: {session.historyError}</span>
+      <span>{t('Could not load the history: {error}', { error: session.historyError ?? '' })}</span>
       <button type="button" class="underline underline-offset-2" onclick={() => session.loadHistory()}>
-        Retry
+        {t('Retry')}
       </button>
     </div>
   {/if}
@@ -170,7 +171,7 @@
       onscroll={trackScroll}
       class="log-view overflow-y-auto py-2 font-mono text-xs leading-5"
       role="log"
-      aria-label="Console output of {server.name}"
+      aria-label={t('Console output of {name}', { name: server.name })}
       aria-live="off"
       tabindex="0"
     >
@@ -191,11 +192,11 @@
       {:else}
         <p class="px-4 py-10 text-center font-sans text-sm text-subtle">
           {#if needle}
-            No line matches the filter.
+            {t('No line matches the filter.')}
           {:else if session.historyStatus === 'loading'}
-            Loading history…
+            {t('Loading history…')}
           {:else}
-            No output yet.
+            {t('No output yet.')}
           {/if}
         </p>
       {/each}
@@ -208,7 +209,7 @@
         onclick={scrollToBottom}
       >
         <ArrowDown class="size-3.5" />
-        Scroll to bottom
+        {t('Scroll to bottom')}
       </button>
     {/if}
   </div>
@@ -216,7 +217,7 @@
   <div class="space-y-2 border-t border-line p-3 sm:px-4">
     {#if canSend}
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="mr-1 text-xs text-subtle">Quick commands</span>
+        <span class="mr-1 text-xs text-subtle">{t('Quick commands')}</span>
         {#each QUICK_COMMANDS as quick (quick)}
           <button
             type="button"
@@ -232,7 +233,7 @@
 
     <form class="flex items-center gap-2" onsubmit={submit}>
       <label class="relative min-w-0 flex-1">
-        <span class="sr-only">Console command</span>
+        <span class="sr-only">{t('Console command')}</span>
         <span class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 font-mono text-sm text-accent-fg">
           &gt;
         </span>
@@ -240,7 +241,7 @@
           bind:this={input}
           type="text"
           class="input !pl-7 font-mono"
-          placeholder={blocker ?? 'Type a console command…'}
+          placeholder={blocker ?? t('Type a console command…')}
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
@@ -256,7 +257,7 @@
         {:else}
           <SendHorizontal class="size-4" />
         {/if}
-        <span class="sr-only sm:not-sr-only">Send</span>
+        <span class="sr-only sm:not-sr-only">{t('Send')}</span>
       </button>
     </form>
 
@@ -264,15 +265,17 @@
       <p class="flex items-start justify-between gap-3 text-xs text-danger-fg" role="alert">
         <span class="min-w-0 break-words">{session.commandError}</span>
         <button type="button" class="shrink-0 text-subtle hover:text-fg" onclick={() => session.dismissError()}>
-          Dismiss
+          {t('Dismiss')}
         </button>
       </p>
     {:else}
       <p class="text-xs text-subtle" role="status">
         {#if session.pendingCommand}
-          Running <code class="font-mono text-fg-soft">{session.pendingCommand}</code>…
+          {#each rich(t('Running {command}…')) as part, index (index)}
+            {#if part.slot === 'command'}<code class="font-mono text-fg-soft">{session.pendingCommand}</code>{:else}{part.text}{/if}
+          {/each}
         {:else}
-          {blocker ?? 'Use ↑ and ↓ to browse previous commands.'}
+          {blocker ?? t('Use ↑ and ↓ to browse previous commands.')}
         {/if}
       </p>
     {/if}

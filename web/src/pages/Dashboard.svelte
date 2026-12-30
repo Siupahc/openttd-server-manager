@@ -11,6 +11,7 @@
   import ServerTable from '../components/ServerTable.svelte';
   import StatCard from '../components/StatCard.svelte';
   import TwoFactorBanner from '../components/TwoFactorBanner.svelte';
+  import { msg, rich, t } from '../lib/i18n.svelte';
   import { link } from '../lib/router.svelte';
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
@@ -20,9 +21,10 @@
   type ServerLayout = 'table' | 'cards';
   const LAYOUT_KEY = 'ottd.dashboard.layout';
   const LAYOUTS = [
-    { value: 'table', label: 'Table' },
-    { value: 'cards', label: 'Cards' },
+    { value: 'table', label: msg('Table') },
+    { value: 'cards', label: msg('Cards') },
   ] as const;
+  const layouts = $derived(LAYOUTS.map((option) => ({ ...option, label: t(option.label) })));
 
   function readLayout(): ServerLayout {
     try {
@@ -53,10 +55,10 @@
   const showTable = $derived(layout === 'table' && wide);
 
   const serversHint = $derived.by(() => {
-    if (!servers.hydrated) return 'Waiting for live data';
-    if (servers.stale) return 'Last known state';
-    if (servers.totalCount === 0) return 'No servers configured';
-    return `${servers.runningCount} running of ${servers.totalCount}`;
+    if (!servers.hydrated) return t('Waiting for live data');
+    if (servers.stale) return t('Last known state');
+    if (servers.totalCount === 0) return t('No servers configured');
+    return t('{running} running of {total}', { running: servers.runningCount, total: servers.totalCount });
   });
 </script>
 
@@ -65,16 +67,16 @@
 
   <div class="grid grid-cols-2 gap-4">
     <StatCard
-      label="Active servers"
+      label={t('Active servers')}
       value={servers.hydrated ? `${servers.runningCount} / ${servers.totalCount}` : '—'}
       hint={serversHint}
       tone={servers.runningCount > 0 && !servers.stale ? 'ok' : 'neutral'}
       icon={Server}
     />
     <StatCard
-      label="Online players"
+      label={t('Online players')}
       value={servers.hydrated ? String(servers.totalPlayers) : '—'}
-      hint={servers.stale ? 'Last known count' : 'On all servers'}
+      hint={servers.stale ? t('Last known count') : t('On all servers')}
       icon={Users}
     />
   </div>
@@ -86,9 +88,12 @@
     >
       <TriangleAlert class="mt-0.5 size-4.5 shrink-0" />
       <p>
-        The OpenTTD binary <code class="font-mono break-all">{system.info.openttdBin}</code> was not
-        found. Check the <code class="font-mono">OPENTTD_BIN</code> environment variable, then see
-        <a href="/system" use:link class="underline underline-offset-2">System &amp; Diagnostics</a>.
+        {#each rich(t('The OpenTTD binary {binary} was not found. Check the {variable} environment variable, then see <page>System & Diagnostics</page>.')) as part, index (index)}
+          {#if part.slot === 'binary'}<code class="font-mono break-all">{system.info.openttdBin}</code>
+          {:else if part.slot === 'variable'}<code class="font-mono">OPENTTD_BIN</code>
+          {:else if part.slot === 'page'}<a href="/system" use:link class="underline underline-offset-2">{part.text}</a>
+          {:else}{part.text}{/if}
+        {/each}
       </p>
     </div>
   {/if}
@@ -96,15 +101,15 @@
   <section class="space-y-4" aria-labelledby="servers-heading" bind:clientWidth={listWidth}>
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 id="servers-heading" class="title text-lg font-semibold text-fg-strong signal:text-xl signal:font-bold">
-        Servers
+        {t('Servers')}
       </h2>
       <div class="flex flex-wrap items-center gap-2">
         {#if wide && servers.totalCount > 0}
-          <PillGroup label="Server layout" variant="segmented" options={LAYOUTS} value={layout} onselect={selectLayout} />
+          <PillGroup label={t('Server layout')} variant="segmented" options={layouts} value={layout} onselect={selectLayout} />
         {/if}
         <a href="/servers/new" use:link class="btn btn-primary">
           <Plus class="size-4" />
-          Create Server
+          {t('Create Server')}
         </a>
       </div>
     </div>
@@ -112,7 +117,7 @@
     {#if !servers.hydrated}
       <div class="surface px-6 py-14 text-center">
         <LoaderCircle class="mx-auto size-7 animate-spin text-faint motion-reduce:animate-none" />
-        <p class="mt-3 text-sm text-muted" role="status">Waiting for live data…</p>
+        <p class="mt-3 text-sm text-muted" role="status">{t('Waiting for live data…')}</p>
       </div>
     {:else if servers.totalCount === 0}
       <div
@@ -123,14 +128,13 @@
         >
           <Server class="size-7" />
         </div>
-        <h3 class="mt-5 text-xl title font-semibold text-fg-strong">No OpenTTD servers yet</h3>
+        <h3 class="mt-5 text-xl title font-semibold text-fg-strong">{t('No OpenTTD servers yet')}</h3>
         <p class="mx-auto mt-2 max-w-md text-sm text-muted">
-          Your dedicated servers will appear here with their state, players and ports, all updated
-          live.
+          {t('Your dedicated servers will appear here with their state, players and ports, all updated live.')}
         </p>
         <a href="/servers/new" use:link class="btn btn-primary mt-6">
           <Plus class="size-4" />
-          Create Server
+          {t('Create Server')}
         </a>
       </div>
     {:else if showTable}
