@@ -8,6 +8,7 @@
   import { deleteVersion, type Flavor, type ReleaseChannel, type ServerRef } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes, formatDateTime } from '../lib/format';
+  import { rich, t, tn } from '../lib/i18n.svelte';
   import { link, serverHref } from '../lib/router.svelte';
   import { isActive } from '../lib/server-meta';
   import { servers } from '../lib/servers.svelte';
@@ -71,8 +72,8 @@
   /** The release of the image, else the default binary of this installation. */
   const baseTile = $derived(
     bundled
-      ? { label: 'Bundled in image', version: bundled }
-      : { label: 'Default binary', version: data?.defaultVersion ?? '' },
+      ? { label: t('Bundled in image'), version: bundled }
+      : { label: t('Default binary'), version: data?.defaultVersion ?? '' },
   );
   const checkedAt = $derived(jgrpp ? data?.jgrppCheckedAt : data?.checkedAt);
 
@@ -168,11 +169,11 @@
     busy = true;
     try {
       await deleteVersion(version, users.length > 0 && force);
-      toasts.success(`${formatVersionLabel(version)} deleted`);
+      toasts.success(t('{version} deleted', { version: formatVersionLabel(version) }));
       catalog.changed();
     } catch (error) {
       if (!isUnauthorized(error)) {
-        toasts.error(`Could not delete ${formatVersionLabel(version)}`, errorMessage(error));
+        toasts.error(t('Could not delete {version}', { version: formatVersionLabel(version) }), errorMessage(error));
       }
       // The usage may have changed since the catalog was loaded.
       void catalog.load();
@@ -183,20 +184,23 @@
   }
 </script>
 
-<Card title="OpenTTD Versions" description="Install other releases, vanilla or JGRPP, and pin servers to them">
+<Card
+  title={t('OpenTTD Versions')}
+  description={t('Install other releases, vanilla or JGRPP, and pin servers to them')}
+>
   {#snippet actions()}
     <button type="button" class="btn btn-secondary" disabled={catalog.loading} onclick={refresh}>
       <RefreshCw class="size-4 {catalog.loading ? 'animate-spin' : ''}" />
-      Check releases
+      {t('Check releases')}
     </button>
   {/snippet}
 
   {#if catalog.error}
     <div class="p-4 sm:px-5">
-      <Alert title={data ? 'The versions may be out of date' : 'Could not load the versions'}>
+      <Alert title={data ? t('The versions may be out of date') : t('Could not load the versions')}>
         {catalog.error}
         <button type="button" class="ml-2 underline underline-offset-2" onclick={() => catalog.load()}>
-          Retry
+          {t('Retry')}
         </button>
       </Alert>
     </div>
@@ -206,15 +210,15 @@
     <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
       {#if catalog.loading}
         <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-        Loading versions…
+        {t('Loading versions…')}
       {:else}
-        The versions are not available.
+        {t('The versions are not available.')}
       {/if}
     </p>
   {:else}
     <div class="space-y-3 border-b border-line p-4 sm:px-5">
       <PillGroup
-        label="OpenTTD flavor"
+        label={t('OpenTTD flavor')}
         variant="segmented"
         options={flavorOptions}
         value={flavor}
@@ -222,7 +226,7 @@
       />
 
       <dl class="grid gap-3 sm:grid-cols-3">
-        {#each [[baseTile.label, baseTile.version], ['Latest stable', latestStable], ['Latest testing', latestTesting]] as [label, value], index (label)}
+        {#each [[baseTile.label, baseTile.version], [t('Latest stable'), latestStable], [t('Latest testing'), latestTesting]] as [label, value], index (label)}
           <div class="min-w-0 rounded-lg border border-line bg-canvas/60 px-3 py-2">
             <dt class="label flex items-center gap-1.5 text-subtle">
               {label}
@@ -238,27 +242,34 @@
       </dl>
 
       {#if !data.supportedPlatform}
-        <Alert tone="warn" title="Downloads are not supported on this platform">
-          Automatic downloads, of both Vanilla OpenTTD and JGRPP, need <code class="font-mono">linux/amd64</code> or <code class="font-mono">linux/arm64</code>;
-          releases cannot be installed on <code class="font-mono">{data.platform || 'this system'}</code>.
-          Servers run the default binary.
+        <Alert tone="warn" title={t('Downloads are not supported on this platform')}>
+          {#each rich(t(
+            'Automatic downloads, of both Vanilla OpenTTD and JGRPP, need {amd64} or {arm64}; releases cannot be installed on {platform}. Servers run the default binary.',
+          )) as part, index (index)}
+            {#if part.slot === 'amd64'}<code class="font-mono">linux/amd64</code>
+            {:else if part.slot === 'arm64'}<code class="font-mono">linux/arm64</code>
+            {:else if part.slot === 'platform'}<code class="font-mono">{data.platform || t('this system')}</code>
+            {:else}{part.text}{/if}
+          {/each}
         </Alert>
       {:else if upgrade}
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/10 p-3 text-sm text-accent-fg">
           <p class="flex min-w-0 flex-1 basis-60 items-start gap-2">
             <CircleArrowUp class="mt-0.5 size-4 shrink-0 text-accent-fg" />
             <span>
-              <strong class="font-mono">{formatVersionLabel(upgrade, flavor)}</strong> is available. Once installed, pick it
-              in a server's settings.
+              {#each rich(t("{version} is available. Once installed, pick it in a server's settings.")) as part, index (index)}
+                {#if part.slot === 'version'}<strong class="font-mono">{formatVersionLabel(upgrade, flavor)}</strong>
+                {:else}{part.text}{/if}
+              {/each}
             </span>
           </p>
           <button type="button" class="btn btn-primary" disabled={upgrading} onclick={() => install(upgrade)}>
             {#if upgrading}
               <LoaderCircle class="size-4 animate-spin" />
-              Installing…
+              {t('Installing…')}
             {:else}
               <Download class="size-4" />
-              Install latest stable
+              {t('Install latest stable')}
             {/if}
           </button>
         </div>
@@ -268,10 +279,10 @@
         <Alert
           tone="warn"
           title={data.platform === 'linux/arm64'
-            ? 'Could not reach the ARM64 releases on GitHub'
+            ? t('Could not reach the ARM64 releases on GitHub')
             : jgrpp
-              ? 'Could not reach the JGRPP releases on GitHub'
-              : 'Could not reach the release server'}
+              ? t('Could not reach the JGRPP releases on GitHub')
+              : t('Could not reach the release server')}
         >
           {fetchError}
         </Alert>
@@ -280,18 +291,21 @@
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2 text-sm text-fg-soft">
           <Switch labelledby="{id}-testing" checked={showTesting} onchange={(checked) => (showTesting = checked)} />
-          <span id="{id}-testing">Show testing / RC releases</span>
+          <span id="{id}-testing">{t('Show testing / RC releases')}</span>
         </div>
         <p class="text-xs text-subtle">
-          Platform <span class="font-mono">{data.platform}</span>
-          {#if checkedAt}· checked {formatDateTime(checkedAt)}{/if}
+          {#each rich(t('Platform {platform}')) as part, index (index)}
+            {#if part.slot === 'platform'}<span class="font-mono">{data.platform}</span>
+            {:else}{part.text}{/if}
+          {/each}
+          {#if checkedAt}{t('· checked {time}', { time: formatDateTime(checkedAt) })}{/if}
         </p>
       </div>
     </div>
 
     {#if visible.length === 0}
       <p class="px-4 py-10 text-center text-sm text-subtle">
-        No {jgrpp ? 'JGRPP' : 'Vanilla OpenTTD'} release to show.
+        {t('No {flavor} release to show.', { flavor: jgrpp ? 'JGRPP' : 'Vanilla OpenTTD' })}
       </p>
     {:else}
       <ul class="max-h-112 divide-y divide-line/70 overflow-y-auto">
@@ -301,27 +315,29 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-mono text-sm text-fg-strong">{row.version}</span>
                 {#if row.channel === 'testing'}
-                  <span class="badge !tone-warn">Testing</span>
+                  <span class="badge !tone-warn">{t('Testing')}</span>
                 {/if}
                 {#if row.version === latestStable}
-                  <span class="badge !tone-info">Latest stable</span>
+                  <span class="badge !tone-info">{t('Latest stable')}</span>
                 {/if}
                 {#if row.version === bundled}
-                  <span class="badge" title="Shipped with the container image and installed again on every start">Bundled</span>
+                  <span class="badge" title={t('Shipped with the container image and installed again on every start')}>
+                    {t('Bundled')}
+                  </span>
                 {/if}
                 {#if row.installed}
-                  <span class="badge !tone-ok">Installed</span>
+                  <span class="badge !tone-ok">{t('Installed')}</span>
                 {/if}
               </div>
               {#if row.installed}
                 <p class="text-xs text-subtle">
                   <span class="font-mono tabular-nums">{formatBytes(row.sizeBytes ?? 0)}</span>
-                  {#if row.installedAt}· installed {formatDateTime(row.installedAt)}{/if}
+                  {#if row.installedAt}{t('· installed {time}', { time: formatDateTime(row.installedAt) })}{/if}
                 </p>
               {/if}
               {#if row.usedBy.length > 0}
                 <div class="flex flex-wrap items-center gap-1.5 text-xs text-subtle">
-                  Used by
+                  {tn('Used by', 'Used by', row.usedBy.length)}
                   {#each row.usedBy as ref (ref.id)}
                     <a href="{serverHref(ref.id)}?tab=settings" use:link class="badge max-w-48 hover:border-accent/50 hover:text-accent-fg">
                       <span class="truncate">{ref.name}</span>
@@ -334,8 +350,8 @@
               <button
                 type="button"
                 class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
-                aria-label="Delete {formatVersionLabel(row.version, row.flavor)}"
-                title="Delete"
+                aria-label={t('Delete {version}', { version: formatVersionLabel(row.version, row.flavor) })}
+                title={t('Delete')}
                 disabled={busy}
                 onclick={() => askDelete(row.version)}
               >
@@ -345,16 +361,16 @@
               <button
                 type="button"
                 class="btn btn-secondary !px-2.5 !py-1 text-xs"
-                aria-label="Install {formatVersionLabel(row.version, row.flavor)}"
+                aria-label={t('Install {version}', { version: formatVersionLabel(row.version, row.flavor) })}
                 disabled={row.installing || (!data.supportedPlatform && row.version !== bundled)}
                 onclick={() => install(row.version)}
               >
                 {#if row.installing}
                   <LoaderCircle class="size-3.5 animate-spin" />
-                  Installing…
+                  {t('Installing…')}
                 {:else}
                   <Download class="size-3.5" />
-                  Install
+                  {t('Install')}
                 {/if}
               </button>
             {/if}
@@ -367,8 +383,8 @@
 
 {#if deleting !== null}
   <ConfirmModal
-    title="Delete {formatVersionLabel(deleting)}?"
-    confirmLabel="Delete version"
+    title={t('Delete {version}?', { version: formatVersionLabel(deleting) })}
+    confirmLabel={t('Delete version')}
     {busy}
     confirmDisabled={activeUsers.length > 0 || (users.length > 0 && !force)}
     onconfirm={confirmDelete}
@@ -376,23 +392,24 @@
       if (!busy) deleting = null;
     }}
   >
-    <p>The files of this release are removed. It can be installed again later.</p>
+    <p>{t('The files of this release are removed. It can be installed again later.')}</p>
     {#if deleting === bundled}
       <p class="text-subtle">
-        This release is bundled in the container image: installing it again, or the next restart of the manager, restores
-        it from there without a download.
+        {t(
+          'This release is bundled in the container image: installing it again, or the next restart of the manager, restores it from there without a download.',
+        )}
       </p>
     {/if}
     {#if activeUsers.length > 0}
       <p class="break-words text-danger-fg" role="alert">
-        In use by active servers: {activeUsers.map((ref) => ref.name).join(', ')}. Stop them first.
+        {t('In use by active servers: {names}. Stop them first.', { names: activeUsers.map((ref) => ref.name).join(', ') })}
       </p>
     {:else if users.length > 0}
       <div class="space-y-2 rounded-lg border border-danger/30 bg-danger/10 p-3 text-danger-fg">
-        <p class="break-words">Pinned by {users.map((ref) => ref.name).join(', ')}.</p>
+        <p class="break-words">{t('Pinned by {names}.', { names: users.map((ref) => ref.name).join(', ') })}</p>
         <label class="flex cursor-pointer items-start gap-3">
           <input type="checkbox" class="checkbox mt-0.5" disabled={busy} bind:checked={force} />
-          <span>Delete anyway. These servers need this version reinstalled, or another one, to start.</span>
+          <span>{t('Delete anyway. These servers need this version reinstalled, or another one, to start.')}</span>
         </label>
       </div>
     {/if}

@@ -1,5 +1,6 @@
 /** The NewGRF library and the rules of NewGRF files and parameters. */
 import { listNewGRFs, type LibraryNewGRF } from './api';
+import { t } from './i18n.svelte';
 import { LiveResource } from './live.svelte';
 
 export const MAX_NEWGRF_BYTES = 64 * 1024 * 1024;
@@ -32,7 +33,7 @@ export function formatParams(params: readonly number[]): string {
   return params.join(', ');
 }
 
-/** Reads integers separated by commas or blanks. */
+/** Reads integers separated by commas or blanks. The error is in the language of the UI. */
 export function parseParams(text: string): { params: number[] } | { error: string } {
   const trimmed = text.trim();
   if (!trimmed) return { params: [] };
@@ -41,11 +42,11 @@ export function parseParams(text: string): { params: number[] } | { error: strin
   for (const part of parts) {
     const value = Number(part);
     if (!/^\d+$/.test(part) || value > MAX_PARAM_VALUE) {
-      return { error: `Use whole numbers from 0 to ${MAX_PARAM_VALUE}, separated by commas.` };
+      return { error: t('Use whole numbers from 0 to {max}, separated by commas.', { max: MAX_PARAM_VALUE }) };
     }
     params.push(value);
   }
   return params.length > MAX_PARAMS
-    ? { error: `Use at most ${MAX_PARAMS} parameters.` }
+    ? { error: t('Use at most {max} parameters.', { max: MAX_PARAMS }) }
     : { params };
 }

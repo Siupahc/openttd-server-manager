@@ -66,6 +66,7 @@ function server(id: string, overrides: Partial<ServerView> = {}): ServerView {
     effectiveVersion: '16.0',
     flavor: 'vanilla',
     publicStatus: false,
+    adminAccess: false,
     publicHost: '',
     createdAt: '',
     updatedAt: '',

@@ -11,6 +11,7 @@
   } from '../lib/api';
   import { showModal } from '../lib/dialog';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { t } from '../lib/i18n.svelte';
   import { servers } from '../lib/servers.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import {
@@ -54,10 +55,12 @@
   let submitted = $state(false);
   let failure = $state<string | null>(null);
 
-  const formats = (Object.keys(WEBHOOK_FORMATS) as WebhookFormat[]).map((value) => ({
-    value,
-    label: WEBHOOK_FORMATS[value].label,
-  }));
+  const formats = $derived(
+    (Object.keys(WEBHOOK_FORMATS) as WebhookFormat[]).map((value) => ({
+      value,
+      label: t(WEBHOOK_FORMATS[value].label),
+    })),
+  );
 
   const all = $derived(events.includes(ALL_EVENTS));
   /** Includes patterns the webhook already has that are not offered, so they survive an edit. */
@@ -68,7 +71,7 @@
   const nameError = $derived(checkWebhookName(name));
   const urlError = $derived(checkWebhookUrl(url));
   const secretError = $derived(format === 'generic' ? checkWebhookSecret(secret) : undefined);
-  const eventsError = $derived(events.length === 0 ? 'Select at least one event.' : undefined);
+  const eventsError = $derived(events.length === 0 ? t('Select at least one event.') : undefined);
 
   function toggle(selected: readonly string[], on: boolean): void {
     const rest = events.filter((event) => !selected.includes(event));
@@ -96,11 +99,11 @@
         if (format !== 'generic' || removeSecret) update.secret = '';
         else if (secret) update.secret = secret;
         await updateWebhook(original.id, update);
-        toasts.success('Webhook updated', request.name);
+        toasts.success(t('Webhook updated'), request.name);
       } else {
         if (format === 'generic' && secret) request.secret = secret;
         await createWebhook(request);
-        toasts.success('Webhook created', request.name);
+        toasts.success(t('Webhook created'), request.name);
       }
       onsaved();
       onclose();
@@ -125,10 +128,10 @@
   <form novalidate onsubmit={submit}>
     <div class="space-y-4 p-5">
       <h2 id="{id}-title" class="text-base title font-semibold text-fg-strong">
-        {original ? 'Edit webhook' : 'New webhook'}
+        {original ? t('Edit webhook') : t('New webhook')}
       </h2>
 
-      <FormField id="{id}-name" label="Name" error={submitted ? nameError : undefined}>
+      <FormField id="{id}-name" label={t('Name')} error={submitted ? nameError : undefined}>
         <input id="{id}-name" type="text" class="input" autocomplete="off" disabled={busy} aria-invalid={submitted && nameError !== undefined} aria-describedby="{id}-name-help" bind:value={name} />
       </FormField>
 
@@ -137,51 +140,51 @@
       </FormField>
 
       <div class="space-y-1">
-        <p class="text-sm font-medium text-fg-soft">Format</p>
-        <PillGroup label="Payload format" variant="segmented" options={formats} value={format} onselect={(next) => (format = next)} />
+        <p class="text-sm font-medium text-fg-soft">{t('Format')}</p>
+        <PillGroup label={t('Payload format')} variant="segmented" options={formats} value={format} onselect={(next) => (format = next)} />
       </div>
 
       {#if format === 'generic'}
         <div>
           <FormField
             id="{id}-secret"
-            label="HMAC secret"
+            label={t('HMAC secret')}
             optional
             error={secretError}
             hint={original?.hasSecret
-              ? 'Leave empty to keep the current secret.'
-              : 'Signs each delivery so the receiver can verify it.'}
+              ? t('Leave empty to keep the current secret.')
+              : t('Signs each delivery so the receiver can verify it.')}
           >
-            <PasswordInput id="{id}-secret" autocomplete="new-password" disabled={busy || removeSecret} invalid={secretError !== undefined} placeholder={original?.hasSecret ? 'Unchanged' : ''} bind:value={secret} />
+            <PasswordInput id="{id}-secret" autocomplete="new-password" disabled={busy || removeSecret} invalid={secretError !== undefined} placeholder={original?.hasSecret ? t('Unchanged') : ''} bind:value={secret} />
           </FormField>
           {#if original?.hasSecret}
             <label class="mt-1 flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
               <input type="checkbox" class="checkbox" disabled={busy} bind:checked={removeSecret} onchange={() => (secret = '')} />
-              Remove the current secret
+              {t('Remove the current secret')}
             </label>
           {/if}
         </div>
       {:else if original?.hasSecret}
-        <p class="text-xs text-warn-fg">Saving with this format removes the HMAC secret.</p>
+        <p class="text-xs text-warn-fg">{t('Saving with this format removes the HMAC secret.')}</p>
       {/if}
 
-      <FormField id="{id}-scope" label="Scope">
+      <FormField id="{id}-scope" label={t('Scope')}>
         <select id="{id}-scope" class="input" disabled={busy} aria-describedby="{id}-scope-help" bind:value={serverId}>
-          <option value="">All servers</option>
+          <option value="">{t('All servers')}</option>
           {#each servers.list as server (server.id)}
             <option value={server.id}>{server.name}</option>
           {/each}
           {#if unknownServer}
-            <option value={serverId}>Unknown server ({serverId})</option>
+            <option value={serverId}>{t('Unknown server ({id})', { id: serverId })}</option>
           {/if}
         </select>
       </FormField>
 
       <fieldset class="space-y-3" disabled={busy}>
-        <legend class="mb-2 text-sm font-medium text-fg-soft">Events</legend>
+        <legend class="mb-2 text-sm font-medium text-fg-soft">{t('Events')}</legend>
         <label class="flex cursor-pointer items-center gap-2 text-sm text-fg">
           <input type="checkbox" class="checkbox" checked={all} onchange={(event) => (events = event.currentTarget.checked ? [ALL_EVENTS] : [])} />
-          All events <code class="font-mono text-xs text-subtle">*</code>
+          {t('All events')} <code class="font-mono text-xs text-subtle">*</code>
         </label>
         {#if !all}
           <div class="grid gap-3 sm:grid-cols-2">
@@ -214,22 +217,22 @@
       </fieldset>
 
       <div class="flex items-center justify-between gap-4">
-        <p id="{id}-enabled" class="text-sm font-medium text-fg">Enabled</p>
+        <p id="{id}-enabled" class="text-sm font-medium text-fg">{t('Enabled')}</p>
         <Switch labelledby="{id}-enabled" checked={enabled} disabled={busy} onchange={(next) => (enabled = next)} />
       </div>
 
       {#if failure}
-        <Alert title="Could not save the webhook">{failure}</Alert>
+        <Alert title={t('Could not save the webhook')}>{failure}</Alert>
       {/if}
     </div>
 
     <div class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
-      <button type="button" class="btn btn-secondary" disabled={busy} onclick={onclose}>Cancel</button>
+      <button type="button" class="btn btn-secondary" disabled={busy} onclick={onclose}>{t('Cancel')}</button>
       <button type="submit" class="btn btn-primary" disabled={busy}>
         {#if busy}
           <LoaderCircle class="size-4 animate-spin" />
         {/if}
-        {original ? 'Save changes' : 'Create webhook'}
+        {original ? t('Save changes') : t('Create webhook')}
       </button>
     </div>
   </form>

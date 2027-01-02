@@ -10,6 +10,7 @@
   import { renameSave, saveDownloadUrl, type SaveFile, type ServerView } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes, formatDateTime } from '../lib/format';
+  import { msg, t } from '../lib/i18n.svelte';
   import { saveMetadata } from '../lib/server-actions';
   import { checkSaveStem, extensionOf, SAVE_KINDS, splitSaveName } from '../lib/saves.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -41,7 +42,7 @@
   const invalid = $derived(renaming ? checkSaveStem(stem) : undefined);
   /** Vanilla OpenTTD cannot read what JGRPP wrote. */
   const incompatible = $derived(file.flavor === 'jgrpp' && server.flavor === 'vanilla');
-  const INCOMPATIBLE = 'JGRPP savegames cannot be loaded on Vanilla OpenTTD';
+  const INCOMPATIBLE = msg('JGRPP savegames cannot be loaded on Vanilla OpenTTD');
 
   async function startRename(): Promise<void> {
     stem = splitSaveName(file.name)?.stem ?? file.name;
@@ -71,7 +72,7 @@
     failure = null;
     try {
       const renamed = await renameSave(server.id, file.path, newName);
-      toasts.success('Savegame renamed', `${file.name} → ${renamed.name}`);
+      toasts.success(t('Savegame renamed'), `${file.name} → ${renamed.name}`);
       renaming = false;
       onrenamed();
     } catch (error) {
@@ -87,9 +88,9 @@
     busy = 'startup';
     try {
       await saveMetadata(server.id, { startupSave: next });
-      toasts.success(next ? 'Startup save set' : 'Startup save cleared', next || undefined);
+      toasts.success(next ? t('Startup save set') : t('Startup save cleared'), next || undefined);
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error('Could not change the startup save', errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not change the startup save'), errorMessage(error));
     } finally {
       busy = null;
     }
@@ -101,7 +102,7 @@
     {#if renaming}
       <form class="space-y-1" novalidate onsubmit={submitRename}>
         <div class="flex flex-wrap items-center gap-2">
-          <label for="{id}-name" class="sr-only">New name for {file.name}</label>
+          <label for="{id}-name" class="sr-only">{t('New name for {name}', { name: file.name })}</label>
           <input
             bind:this={input}
             id="{id}-name"
@@ -123,10 +124,10 @@
             {#if busy === 'rename'}
               <LoaderCircle class="size-3.5 animate-spin" />
             {/if}
-            Rename
+            {t('Rename')}
           </button>
           <button type="button" class="btn btn-secondary !px-2.5 !py-1 text-xs" disabled={busy !== null} onclick={stopRename}>
-            Cancel
+            {t('Cancel')}
           </button>
         </div>
         <p id="{id}-help" class="text-xs break-words text-danger-fg" role="alert">{failure ?? invalid ?? ''}</p>
@@ -134,14 +135,14 @@
     {:else}
       <div class="flex flex-wrap items-center gap-2">
         <span class="min-w-0 font-mono text-sm break-all text-fg-strong">{file.name}</span>
-        <span class="badge {kind.classes}">{kind.label}</span>
+        <span class="badge {kind.classes}">{t(kind.label)}</span>
         {#if file.flavor === 'jgrpp'}
-          <span class="badge !tone-special" title="Written by JGR's Patch Pack">JGRPP</span>
+          <span class="badge !tone-special" title={t("Written by JGR's Patch Pack")}>JGRPP</span>
         {/if}
         {#if startup}
           <span class="badge !border-accent/40 !bg-accent/15 !text-accent-fg">
             <Flag class="size-3" />
-            Startup
+            {t('Startup')}
           </span>
         {/if}
       </div>
@@ -151,7 +152,7 @@
       · <time datetime={file.modifiedAt}>{formatDateTime(file.modifiedAt)}</time>
     </p>
     {#if incompatible}
-      <p class="text-xs text-warn-fg">{INCOMPATIBLE}.</p>
+      <p class="text-xs text-warn-fg">{t(INCOMPATIBLE)}.</p>
     {/if}
   </div>
 
@@ -160,10 +161,10 @@
       type="button"
       class="btn btn-secondary !px-2.5 !py-1 text-xs {startup ? '!text-accent-fg' : ''}"
       title={startup
-        ? 'Start with a new map instead'
+        ? t('Start with a new map instead')
         : incompatible
-          ? INCOMPATIBLE
-          : 'Load this file when the server starts'}
+          ? t(INCOMPATIBLE)
+          : t('Load this file when the server starts')}
       disabled={busy !== null || (incompatible && !startup)}
       onclick={toggleStartup}
     >
@@ -174,24 +175,24 @@
       {:else}
         <Flag class="size-3.5" />
       {/if}
-      {startup ? 'Clear startup' : 'Set as startup'}
+      {startup ? t('Clear startup') : t('Set as startup')}
     </button>
     <button
       type="button"
       class="btn btn-secondary !px-2.5 !py-1 text-xs"
-      title={incompatible ? INCOMPATIBLE : (loadBlocker ?? 'Replace the running game with this file')}
+      title={incompatible ? t(INCOMPATIBLE) : (loadBlocker ?? t('Replace the running game with this file'))}
       disabled={loadBlocker !== null || incompatible || busy !== null}
       onclick={onload}
     >
       <Play class="size-3.5" />
-      Load now
+      {t('Load now')}
     </button>
     <a
       class="btn btn-secondary !px-2 !py-1.5"
       href={saveDownloadUrl(server.id, file.path)}
       download={file.name}
-      aria-label="Download {file.name}"
-      title="Download"
+      aria-label={t('Download {name}', { name: file.name })}
+      title={t('Download')}
     >
       <Download class="size-3.5" />
     </a>
@@ -199,8 +200,8 @@
       bind:this={renameButton}
       type="button"
       class="btn btn-secondary !px-2 !py-1.5"
-      aria-label="Rename {file.name}"
-      title="Rename"
+      aria-label={t('Rename {name}', { name: file.name })}
+      title={t('Rename')}
       disabled={renaming || busy !== null}
       onclick={startRename}
     >
@@ -209,8 +210,8 @@
     <button
       type="button"
       class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
-      aria-label="Delete {file.name}"
-      title="Delete"
+      aria-label={t('Delete {name}', { name: file.name })}
+      title={t('Delete')}
       disabled={busy !== null}
       onclick={ondelete}
     >

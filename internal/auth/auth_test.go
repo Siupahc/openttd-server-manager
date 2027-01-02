@@ -206,12 +206,12 @@ func TestSetupAdmin(t *testing.T) {
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"id", "username", "role", "createdAt", "updatedAt", "twoFactorEnabled"} {
+	for _, key := range []string{"id", "username", "role", "createdAt", "updatedAt", "twoFactorEnabled", "language"} {
 		if _, ok := fields[key]; !ok {
 			t.Errorf("JSON key %q missing in %s", key, encoded)
 		}
 	}
-	if len(fields) != 6 {
+	if len(fields) != 7 {
 		t.Errorf("unexpected JSON fields: %s", encoded)
 	}
 
@@ -585,5 +585,41 @@ func TestTokenFromRequest(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: CookieName, Value: "abc"})
 	if token, ok := TokenFromRequest(r); !ok || token != "abc" {
 		t.Errorf("TokenFromRequest = %q, %v", token, ok)
+	}
+}
+
+func TestSetLanguage(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	svc, _ := newTestService(t, Options{})
+	user := setupAdmin(t, svc)
+	if user.Language != "" {
+		t.Errorf("a new account has the language %q", user.Language)
+	}
+	session := login(t, svc)
+	for _, language := range []string{"cs", "en", ""} {
+		if err := svc.SetLanguage(ctx, user.ID, language); err != nil {
+			t.Fatalf("SetLanguage(%q): %v", language, err)
+		}
+		got, err := svc.Authenticate(ctx, session.Token)
+		if err != nil || got.Language != language {
+			t.Errorf("after SetLanguage(%q): language %q, err %v", language, got.Language, err)
+		}
+	}
+	// What the next login tells the UI.
+	if err := svc.SetLanguage(ctx, user.ID, "cs"); err != nil {
+		t.Fatal(err)
+	}
+	if again := login(t, svc); again.User.Language != "cs" {
+		t.Errorf("login: language %q", again.User.Language)
+	}
+
+	for _, language := range []string{"de", "CS", "cs-CZ", " cs", "../cs"} {
+		if err := svc.SetLanguage(ctx, user.ID, language); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("SetLanguage(%q): err = %v, want ErrInvalidInput", language, err)
+		}
+	}
+	if err := svc.SetLanguage(ctx, "nobody", "cs"); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("unknown user: err = %v, want ErrUnauthorized", err)
 	}
 }

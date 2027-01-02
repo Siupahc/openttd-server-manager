@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte';
   import { companyColour } from '../lib/openttd-colors';
 
   interface Props {
@@ -16,6 +17,6 @@
 <span
   class="inline-block shrink-0 rounded-pill {view ? 'ring-1 ring-white/20' : 'border border-line-hover'} {className}"
   style:background-color={view?.hex}
-  title={view?.name}
+  title={view ? t(view.name) : undefined}
   aria-hidden="true"
 ></span>

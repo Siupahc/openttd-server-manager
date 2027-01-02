@@ -22,6 +22,11 @@ services:
       # line with PORT_RANGE_START / PORT_RANGE_END below.
       - "3979-3999:3979-3999/tcp"
       - "3979-3999:3979-3999/udp"
+      # Optional: admin ports, for tools on other hosts that use the admin port
+      # of a server (see "Metrics and other tools on the admin port" in the
+      # README). Tools in this Compose project need no published port. Publish
+      # as few as you need, on an address only those hosts reach.
+      # - "127.0.0.1:14000-14009:14000-14009/tcp"
     volumes:
       - ./data:/data # database, server directories, saves
     environment:
@@ -30,6 +35,9 @@ services:
       OPENTTD_BIN: /usr/local/bin/openttd
       PORT_RANGE_START: "3979"
       PORT_RANGE_END: "3999"
+      # Optional: the range the admin ports of the servers are assigned from.
+      # ADMIN_PORT_RANGE_START: "14000"
+      # ADMIN_PORT_RANGE_END: "14999"
       LOG_LEVEL: info # debug, info, warn, error
       # Optional: behind a reverse proxy (Nginx, Traefik, Caddy), list the
       # proxy's IP addresses or CIDR ranges so that login rate limiting sees

@@ -190,6 +190,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	public(http.MethodGet, "/api/v1/public/servers/{id}", f(s.handlePublicServerStatus))
 
 	protected(http.MethodGet, "/api/v1/auth/me", f(s.handleMe))
+	protected(http.MethodPatch, "/api/v1/auth/me", f(s.handleUpdateProfile))
 	protected(http.MethodGet, "/api/v1/auth/2fa", f(s.handleTwoFactorStatus))
 	protected(http.MethodPost, "/api/v1/auth/2fa/prepare", f(s.handlePrepareTwoFactor))
 	protected(http.MethodPost, "/api/v1/auth/2fa/enable", f(s.handleEnableTwoFactor))
@@ -210,6 +211,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux, webSocket http.Handler) {
 	protected(http.MethodGet, "/api/v1/servers/{id}/logs", f(s.handleServerLogs))
 	protected(http.MethodPost, "/api/v1/servers/{id}/command", f(s.handleServerCommand))
 	protected(http.MethodPatch, "/api/v1/servers/{id}", f(s.handleUpdateServer))
+	protected(http.MethodGet, "/api/v1/servers/{id}/admin-access", f(s.handleGetAdminAccess))
+	protected(http.MethodPost, "/api/v1/servers/{id}/admin-access/rotate", f(s.handleRotateAdminPassword))
 	protected(http.MethodGet, "/api/v1/servers/{id}/settings", f(s.handleGetSettings))
 	protected(http.MethodPatch, "/api/v1/servers/{id}/settings", f(s.handlePatchSettings))
 	protected(http.MethodGet, "/api/v1/servers/{id}/config/{file}", f(s.handleGetRawConfig))

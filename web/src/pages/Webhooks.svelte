@@ -18,6 +18,7 @@
   import { now } from '../lib/clock';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatDateTime, formatLatency, formatRelative } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
   import { link, serverHref } from '../lib/router.svelte';
   import { servers } from '../lib/servers.svelte';
   import { toasts } from '../lib/toasts.svelte';
@@ -54,9 +55,9 @@
     toggling.add(webhook.id);
     try {
       replace(await updateWebhook(webhook.id, { enabled }));
-      toasts.success(enabled ? 'Webhook enabled' : 'Webhook disabled', webhook.name);
+      toasts.success(enabled ? t('Webhook enabled') : t('Webhook disabled'), webhook.name);
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not change ${webhook.name}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not change {name}', { name: webhook.name }), errorMessage(error));
     } finally {
       toggling.delete(webhook.id);
     }
@@ -68,13 +69,16 @@
     try {
       const result = await testWebhook(webhook.id);
       const detail = `${statusLabel(result.statusCode)} · ${formatLatency(result.durationMs)}`;
-      if (result.ok) toasts.success(`Test delivered to ${webhook.name}`, detail);
+      if (result.ok) toasts.success(t('Test delivered to {name}', { name: webhook.name }), detail);
       else {
-        toasts.error(`Test of ${webhook.name} failed`, result.error ? `${detail} · ${result.error}` : detail);
+        toasts.error(
+          t('Test of {name} failed', { name: webhook.name }),
+          result.error ? `${detail} · ${result.error}` : detail,
+        );
       }
       session.changed();
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not test ${webhook.name}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not test {name}', { name: webhook.name }), errorMessage(error));
     } finally {
       testing.delete(webhook.id);
     }
@@ -86,14 +90,14 @@
     busy = true;
     try {
       await deleteWebhook(target.id);
-      toasts.success('Webhook deleted', target.name);
+      toasts.success(t('Webhook deleted'), target.name);
       session.apply((current) => ({
         ...current,
         webhooks: current.webhooks.filter((webhook) => webhook.id !== target.id),
       }));
       session.changed();
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not delete ${target.name}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not delete {name}', { name: target.name }), errorMessage(error));
     } finally {
       busy = false;
       deleting = null;
@@ -104,30 +108,30 @@
 <div class="space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <p class="max-w-2xl text-sm text-muted">
-      Get notified in Discord, Slack or your own service when something happens on your servers.
+      {t('Get notified in Discord, Slack or your own service when something happens on your servers.')}
     </p>
     <button type="button" class="btn btn-primary" disabled={session.data === null} onclick={() => (editing = { webhook: null })}>
       <Plus class="size-4" />
-      New webhook
+      {t('New webhook')}
     </button>
   </div>
 
   {#if session.error}
-    <Alert title={session.data ? 'The list may be out of date' : 'Could not load the webhooks'}>
+    <Alert title={session.data ? t('The list may be out of date') : t('Could not load the webhooks')}>
       {session.error}
       <button type="button" class="ml-2 underline underline-offset-2" onclick={() => session.load()}>
-        Retry
+        {t('Retry')}
       </button>
     </Alert>
   {/if}
 
-  <Card title="Webhooks" description="Updated live">
+  <Card title={t('Webhooks')} description={t('Updated live')}>
     {#snippet actions()}
       <button
         type="button"
         class="btn btn-secondary !px-2 !py-1.5"
-        aria-label="Refresh the list"
-        title="Refresh"
+        aria-label={t('Refresh the list')}
+        title={t('Refresh')}
         disabled={session.loading}
         onclick={() => session.load()}
       >
@@ -139,15 +143,15 @@
       <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-          Loading webhooks…
+          {t('Loading webhooks…')}
         {:else}
-          The webhooks are not available.
+          {t('The webhooks are not available.')}
         {/if}
       </p>
     {:else if webhooks.length === 0}
       <div class="px-4 py-10 text-center text-sm text-subtle">
         <Bell class="mx-auto mb-2 size-6 text-faint" />
-        No webhook configured yet.
+        {t('No webhook configured yet.')}
       </div>
     {:else}
       <ul class="divide-y divide-line/70">
@@ -172,37 +176,37 @@
                   {:else}
                     <Send class="size-3.5" />
                   {/if}
-                  Test
+                  {t('Test')}
                 </button>
-                <button type="button" class="btn btn-secondary !px-2 !py-1.5" aria-label="Edit {webhook.name}" title="Edit" onclick={() => (editing = { webhook })}>
+                <button type="button" class="btn btn-secondary !px-2 !py-1.5" aria-label={t('Edit {name}', { name: webhook.name })} title={t('Edit')} onclick={() => (editing = { webhook })}>
                   <Pencil class="size-3.5" />
                 </button>
-                <button type="button" class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg" aria-label="Delete {webhook.name}" title="Delete" disabled={busy} onclick={() => (deleting = webhook)}>
+                <button type="button" class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg" aria-label={t('Delete {name}', { name: webhook.name })} title={t('Delete')} disabled={busy} onclick={() => (deleting = webhook)}>
                   <Trash2 class="size-3.5" />
                 </button>
               </div>
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="badge {format.classes}">{format.label}</span>
+              <span class="badge {format.classes}">{t(format.label)}</span>
               {#if webhook.hasSecret}
-                <span class="badge !tone-ok" title="Deliveries are signed">
+                <span class="badge !tone-ok" title={t('Deliveries are signed')}>
                   <ShieldCheck class="size-3" />
                   HMAC
                 </span>
               {/if}
               {#if !webhook.serverId}
-                <span class="badge">All servers</span>
+                <span class="badge">{t('All servers')}</span>
               {:else if scope}
                 <a href={serverHref(scope.id)} use:link class="badge max-w-48 hover:border-accent/50 hover:text-accent-fg">
                   <span class="truncate">{scope.name}</span>
                 </a>
               {:else}
-                <span class="badge !text-subtle">{servers.hydrated ? 'Deleted server' : 'One server'}</span>
+                <span class="badge !text-subtle">{servers.hydrated ? t('Deleted server') : t('One server')}</span>
               {/if}
             </div>
 
-            <ul class="flex flex-wrap gap-1" aria-label="Subscribed events">
+            <ul class="flex flex-wrap gap-1" aria-label={t('Subscribed events')}>
               {#each webhook.events as event (event)}
                 <li class="rounded-pill border border-line bg-canvas px-2 py-0.5 text-xs text-muted" title={event}>
                   {eventLabel(event)}
@@ -211,7 +215,7 @@
             </ul>
 
             <div class="flex flex-wrap items-center gap-2 text-xs text-subtle">
-              Last delivery
+              {t('Last delivery')}
               {#if webhook.lastSentAt}
                 <span class="badge {deliverySucceeded(webhook)
                     ? '!tone-ok'
@@ -222,7 +226,7 @@
                   {formatRelative(webhook.lastSentAt, now())}
                 </time>
               {:else}
-                <span class="badge !text-subtle">Never sent</span>
+                <span class="badge !text-subtle">{t('Never sent')}</span>
               {/if}
             </div>
             {#if webhook.lastError}
@@ -246,14 +250,14 @@
 
 {#if deleting}
   <ConfirmModal
-    title="Delete “{deleting.name}”?"
-    confirmLabel="Delete webhook"
+    title={t('Delete “{name}”?', { name: deleting.name })}
+    confirmLabel={t('Delete webhook')}
     {busy}
     onconfirm={confirmDelete}
     oncancel={() => {
       if (!busy) deleting = null;
     }}
   >
-    <p>No further notifications are sent to it. This cannot be undone.</p>
+    <p>{t('No further notifications are sent to it. This cannot be undone.')}</p>
   </ConfirmModal>
 {/if}

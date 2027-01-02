@@ -1,5 +1,6 @@
 /** UI actions shared by several views. */
 import { formatLatency } from './format';
+import { t } from './i18n.svelte';
 import { toasts } from './toasts.svelte';
 import { ws } from './ws.svelte';
 
@@ -7,8 +8,8 @@ import { ws } from './ws.svelte';
 export async function pingBackend(): Promise<void> {
   try {
     const latency = await ws.ping();
-    toasts.success('Pong received', `Round trip: ${formatLatency(latency)}`);
+    toasts.success(t('Pong received'), t('Round trip: {latency}', { latency: formatLatency(latency) }));
   } catch (error) {
-    toasts.error('Ping failed', error instanceof Error ? error.message : String(error));
+    toasts.error(t('Ping failed'), error instanceof Error ? error.message : String(error));
   }
 }

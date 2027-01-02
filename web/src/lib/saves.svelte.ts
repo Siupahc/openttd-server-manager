@@ -6,6 +6,7 @@ import { untrack } from 'svelte';
 import { listSaves, type SaveFile, type SaveKind } from './api';
 import { errorMessage, isUnauthorized } from './errors';
 import { utf8Length } from './format';
+import { msg, t } from './i18n.svelte';
 import { ws } from './ws.svelte';
 
 export const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
@@ -13,16 +14,17 @@ const MAX_NAME_BYTES = 128;
 
 export type SaveExtension = '.sav' | '.scn';
 
+/** The labels are English: show them with `t()`. */
 export const SAVE_KINDS: Record<SaveKind, { label: string; plural: string; classes: string }> = {
-  manual: { label: 'Manual', plural: 'Manual', classes: '' },
+  manual: { label: msg('Manual'), plural: msg('Manual'), classes: '' },
   autosave: {
-    label: 'Autosave',
-    plural: 'Autosave',
+    label: msg('Autosave'),
+    plural: msg('Autosave'),
     classes: '!tone-special',
   },
   scenario: {
-    label: 'Scenario',
-    plural: 'Scenarios',
+    label: msg('Scenario'),
+    plural: msg('Scenarios'),
     classes: '!tone-info',
   },
 };
@@ -41,16 +43,17 @@ export function splitSaveName(filename: string): { stem: string; extension: Save
 /**
  * Checks a filename without its extension. Mirrors the manager's rules, which
  * remain the authority. `console` adds those of names sent to OpenTTD.
+ * The problem is returned in the language of the UI.
  */
 export function checkSaveStem(stem: string, options: { console?: boolean } = {}): string | undefined {
-  if (!stem) return 'A name is required.';
-  if (/[/\\:";]/.test(stem)) return 'The name must not contain / \\ : " or ;';
-  if (options.console && /['`$%]/.test(stem)) return 'The name must not contain \' ` $ or %';
-  if (/\p{Cc}/u.test(stem)) return 'The name must not contain control characters.';
-  if (stem.startsWith('.')) return 'The name must not start with a dot.';
-  if (stem.trim() !== stem) return 'The name must not start or end with a space.';
+  if (!stem) return t('A name is required.');
+  if (/[/\\:";]/.test(stem)) return t('The name must not contain / \\ : " or ;');
+  if (options.console && /['`$%]/.test(stem)) return t("The name must not contain ' ` $ or %");
+  if (/\p{Cc}/u.test(stem)) return t('The name must not contain control characters.');
+  if (stem.startsWith('.')) return t('The name must not start with a dot.');
+  if (stem.trim() !== stem) return t('The name must not start or end with a space.');
   return utf8Length(stem) + 4 > MAX_NAME_BYTES
-    ? `Use at most ${MAX_NAME_BYTES - 4} bytes.`
+    ? t('Use at most {max} bytes.', { max: MAX_NAME_BYTES - 4 })
     : undefined;
 }
 

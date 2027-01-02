@@ -1,6 +1,7 @@
 <script lang="ts">
   import Info from '@lucide/svelte/icons/info';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import { t } from '../lib/i18n.svelte';
 
   /** Announces a change made elsewhere while the user is editing. */
   let { title, onreload }: { title: string; onreload: () => void } = $props();
@@ -13,10 +14,10 @@
   <Info class="size-4.5 shrink-0" />
   <div class="min-w-0 flex-1 basis-60">
     <p class="font-semibold">{title}</p>
-    <p class="text-xs text-info-fg/80">Your edits are kept. Reloading discards them.</p>
+    <p class="text-xs text-info-fg/80">{t('Your edits are kept. Reloading discards them.')}</p>
   </div>
   <button type="button" class="btn btn-secondary" onclick={onreload}>
     <RefreshCw class="size-4" />
-    Reload
+    {t('Reload')}
   </button>
 </div>

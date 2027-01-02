@@ -7,6 +7,7 @@
   import { ACTIVITY_FILTERS, ActivitySession } from '../lib/activity.svelte';
   import { now } from '../lib/clock';
   import { formatDateTime, formatRelative } from '../lib/format';
+  import { rich, t } from '../lib/i18n.svelte';
   import { link, serverHref } from '../lib/router.svelte';
   import { servers } from '../lib/servers.svelte';
   import Card from './Card.svelte';
@@ -33,20 +34,21 @@
   );
 
   const entries = $derived(session.entries ?? []);
+  const filters = $derived(ACTIVITY_FILTERS.map((option) => ({ ...option, label: t(option.label) })));
 
   onMount(() => session.start());
 </script>
 
 <Card
-  title={global ? 'Recent activity' : 'Activity'}
-  description={global ? 'Across all servers, live' : 'What happened on this server, live'}
+  title={global ? t('Recent activity') : t('Activity')}
+  description={global ? t('Across all servers, live') : t('What happened on this server, live')}
 >
   {#snippet actions()}
     <button
       type="button"
       class="btn btn-secondary !px-2 !py-1.5"
-      aria-label="Refresh the activity"
-      title="Refresh"
+      aria-label={t('Refresh the activity')}
+      title={t('Refresh')}
       disabled={session.loading}
       onclick={() => session.load()}
     >
@@ -57,8 +59,8 @@
   {#if !global}
     <div class="border-b border-line px-4 py-3 sm:px-5">
       <PillGroup
-        label="Kind of activity"
-        options={ACTIVITY_FILTERS}
+        label={t('Kind of activity')}
+        options={filters}
         value={session.filter}
         onselect={(next) => session.select(next)}
       />
@@ -67,8 +69,8 @@
 
   {#if session.error}
     <p class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="alert">
-      <span>Could not load the activity: {session.error}</span>
-      <button type="button" class="underline underline-offset-2" onclick={() => session.load()}>Retry</button>
+      <span>{t('Could not load the activity: {error}', { error: session.error })}</span>
+      <button type="button" class="underline underline-offset-2" onclick={() => session.load()}>{t('Retry')}</button>
     </p>
   {/if}
 
@@ -76,15 +78,15 @@
     <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
       {#if session.loading}
         <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-        Loading activity…
+        {t('Loading activity…')}
       {:else}
-        The activity is not available.
+        {t('The activity is not available.')}
       {/if}
     </p>
   {:else if entries.length === 0}
     <div class="px-4 py-10 text-center text-sm text-subtle">
       <History class="mx-auto mb-2 size-6 text-faint" />
-      {session.filter ? 'Nothing of this kind yet.' : 'Nothing has happened yet.'}
+      {session.filter ? t('Nothing of this kind yet.') : t('Nothing has happened yet.')}
     </div>
   {:else}
     <ol class="divide-y divide-line/70">
@@ -101,14 +103,18 @@
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
               <!-- "Noor left the game" already says who. -->
               {#if !entry.summary.startsWith(`${entry.actor} `)}
-                <span class="break-all">by <span class="text-muted">{entry.actor}</span></span>
+                <span class="break-all">
+                  {#each rich(t('by {actor}')) as part, index (index)}
+                    {#if part.slot === 'actor'}<span class="text-muted">{entry.actor}</span>{:else}{part.text}{/if}
+                  {/each}
+                </span>
               {/if}
               {#if server}
                 <a href={serverHref(server.id)} use:link class="badge max-w-48 hover:border-accent/50 hover:text-accent-fg">
                   <span class="truncate">{server.name}</span>
                 </a>
               {:else if global && entry.serverId && servers.hydrated}
-                <span class="badge !text-subtle">Deleted server</span>
+                <span class="badge !text-subtle">{t('Deleted server')}</span>
               {/if}
               <time class="ml-auto whitespace-nowrap" datetime={entry.createdAt} title={formatDateTime(entry.createdAt)}>
                 {formatRelative(entry.createdAt, now())}
@@ -130,7 +136,7 @@
           {#if session.loadingOlder}
             <LoaderCircle class="size-3.5 animate-spin" />
           {/if}
-          Load older
+          {t('Load older')}
         </button>
       </div>
     {/if}

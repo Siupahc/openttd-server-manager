@@ -3,7 +3,9 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { Snippet } from 'svelte';
   import { showModal } from '../lib/dialog';
+  import { t } from '../lib/i18n.svelte';
 
+  /** `title`, `confirmLabel` and the content come translated. */
   interface Props {
     title: string;
     confirmLabel: string;
@@ -45,7 +47,7 @@
     <div class="space-y-3 text-sm text-muted">{@render children()}</div>
   </div>
   <div class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">
-    <button type="button" class="btn btn-secondary" disabled={busy} onclick={oncancel}>Cancel</button>
+    <button type="button" class="btn btn-secondary" disabled={busy} onclick={oncancel}>{t('Cancel')}</button>
     <button
       type="button"
       class="btn btn-danger"

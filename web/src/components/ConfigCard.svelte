@@ -1,8 +1,9 @@
 <script lang="ts">
   import { patchServerSettings, type ServerView } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
-  import { capitalize, formatDateTime } from '../lib/format';
-  import { autosaveLabel, gameTypeLabel, townNameLabel } from '../lib/server-meta';
+  import { formatDateTime } from '../lib/format';
+  import { i18n, t } from '../lib/i18n.svelte';
+  import { autosaveLabel, gameTypeLabel, landscapeLabel, townNameLabel } from '../lib/server-meta';
   import { servers } from '../lib/servers.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import Card from './Card.svelte';
@@ -19,10 +20,10 @@
   const autoPause = $derived(minActive > 0);
   const autoPauseHint = $derived(
     minActive === 0
-      ? 'Turn on to pause automatically when no players are active.'
+      ? t('Turn on to pause automatically when no players are active.')
       : minActive === 1
-        ? 'Pauses when 0 players are active in companies.'
-        : `Pauses below ${minActive} active players. Turning it off sets it to 0.`,
+        ? t('Pauses when 0 players are active in companies.')
+        : t('Pauses below {count} active players. Turning it off sets it to 0.', { count: minActive }),
   );
 
   /** Applies live on a running server; otherwise it is just saved. */
@@ -35,12 +36,12 @@
       servers.upsert(result.server, since);
       const failure = result.liveErrors?.[AUTO_PAUSE_SETTING];
       if (failure) {
-        toasts.warning('Auto-pause saved, but not applied yet', failure);
+        toasts.warning(t('Auto-pause saved, but not applied yet'), failure);
       } else {
-        toasts.success(enabled ? 'Auto-pause enabled' : 'Auto-pause disabled', server.name);
+        toasts.success(enabled ? t('Auto-pause enabled') : t('Auto-pause disabled'), server.name);
       }
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error('Could not change auto-pause', errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not change auto-pause'), errorMessage(error));
     } finally {
       saving = false;
     }
@@ -48,37 +49,37 @@
 
   const rows = $derived.by((): { label: string; value: string }[] => {
     const config = server.config;
-    const size = (bits: number): string => (bits ? (2 ** bits).toLocaleString('en-US') : '—');
-    const yesNo = (value: boolean): string => (value ? 'Yes' : 'No');
+    const size = (bits: number): string => (bits ? (2 ** bits).toLocaleString(i18n.tag) : '—');
+    const yesNo = (value: boolean): string => (value ? t('Yes') : t('No'));
     return [
-      { label: 'Visibility', value: gameTypeLabel(config.serverGameType) },
-      { label: 'Game port', value: String(server.gamePort) },
-      { label: 'Server password', value: config.hasServerPassword ? 'Set' : 'None' },
-      { label: 'RCON password', value: config.hasRconPassword ? 'Set' : 'None' },
-      { label: 'Max clients', value: String(config.maxClients || '—') },
-      { label: 'Max companies', value: String(config.maxCompanies || '—') },
+      { label: t('Visibility'), value: gameTypeLabel(config.serverGameType) },
+      { label: t('Game port'), value: String(server.gamePort) },
+      { label: t('Server password'), value: config.hasServerPassword ? t('Set') : t('None') },
+      { label: t('RCON password'), value: config.hasRconPassword ? t('Set') : t('None') },
+      { label: t('Max clients'), value: String(config.maxClients || '—') },
+      { label: t('Max companies'), value: String(config.maxCompanies || '—') },
       {
-        label: 'Min active clients',
-        value: config.minActiveClients ? String(config.minActiveClients) : '0 (never pauses)',
+        label: t('Min active clients'),
+        value: config.minActiveClients ? String(config.minActiveClients) : t('0 (never pauses)'),
       },
-      { label: 'Map size', value: `${size(config.mapX)}×${size(config.mapY)}` },
-      { label: 'Landscape', value: config.landscape ? capitalize(config.landscape) : '—' },
-      { label: 'Town names', value: townNameLabel(config.townName) },
-      { label: 'Starting year', value: String(config.startingYear || '—') },
-      { label: 'Autosave', value: autosaveLabel(config.autosave) },
-      { label: 'Startup save', value: server.startupSave || 'None (new random map)' },
-      { label: 'Resume latest autosave', value: yesNo(server.loadLatestAutosave) },
-      { label: 'Start with manager', value: yesNo(server.autoStart) },
-      { label: 'Restart on crash', value: yesNo(server.autoRestart) },
-      { label: 'Created', value: formatDateTime(server.createdAt) },
+      { label: t('Map size'), value: `${size(config.mapX)}×${size(config.mapY)}` },
+      { label: t('Landscape'), value: landscapeLabel(config.landscape) },
+      { label: t('Town names'), value: townNameLabel(config.townName) },
+      { label: t('Starting year'), value: String(config.startingYear || '—') },
+      { label: t('Autosave'), value: autosaveLabel(config.autosave) },
+      { label: t('Startup save'), value: server.startupSave || t('None (new random map)') },
+      { label: t('Resume latest autosave'), value: yesNo(server.loadLatestAutosave) },
+      { label: t('Start with manager'), value: yesNo(server.autoStart) },
+      { label: t('Restart on crash'), value: yesNo(server.autoRestart) },
+      { label: t('Created'), value: formatDateTime(server.createdAt) },
     ];
   });
 </script>
 
-<Card title="Configuration" description="Overview and quick toggles">
+<Card title={t('Configuration')} description={t('Overview and quick toggles')}>
   <div class="flex items-start justify-between gap-4 border-b border-line px-4 py-3 sm:px-5">
     <div class="min-w-0 text-sm">
-      <p id="{id}-auto-pause" class="font-medium text-fg">Auto-pause when empty</p>
+      <p id="{id}-auto-pause" class="font-medium text-fg">{t('Auto-pause when empty')}</p>
       <p id="{id}-auto-pause-help" class="text-xs text-subtle">{autoPauseHint}</p>
     </div>
     <Switch
@@ -98,6 +99,6 @@
     {/each}
   </dl>
   <p class="border-t border-line px-4 py-3 text-xs text-subtle sm:px-5">
-    Change the rest in the Settings and Savegames tabs.
+    {t('Change the rest in the Settings and Savegames tabs.')}
   </p>
 </Card>

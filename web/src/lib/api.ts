@@ -1,4 +1,5 @@
 /** Typed client for the manager's REST API. */
+import { i18n, t } from './i18n.svelte';
 
 export interface ApiErrorEnvelope {
   error: {
@@ -124,7 +125,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     const timedOut = cause instanceof DOMException && cause.name === 'TimeoutError';
     throw new ApiError(
       timedOut ? 'TIMEOUT' : 'NETWORK_ERROR',
-      timedOut ? 'The manager did not respond in time' : 'Could not reach the manager',
+      timedOut ? t('The manager did not respond in time') : t('Could not reach the manager'),
       0,
       { cause },
     );
@@ -145,13 +146,13 @@ function decodeResponse<T>(status: number, text: string): T {
       const { code, message } = parsed.value.error;
       throw new ApiError(code, message, status);
     }
-    throw new ApiError(`HTTP_${status}`, `Request failed with status ${status}`, status);
+    throw new ApiError(`HTTP_${status}`, t('Request failed with status {status}', { status }), status);
   }
 
   if (status === 204) return undefined as T;
 
   if (!parsed.ok) {
-    throw new ApiError('INVALID_RESPONSE', 'The manager returned a non-JSON response', status);
+    throw new ApiError('INVALID_RESPONSE', t('The manager returned a non-JSON response'), status);
   }
   return parsed.value as T;
 }
@@ -183,6 +184,8 @@ export interface User {
   createdAt: string;
   updatedAt: string;
   twoFactorEnabled: boolean;
+  /** The language of the UI the user chose; empty follows the browser. */
+  language: string;
 }
 
 export interface AuthStatus {
@@ -237,6 +240,11 @@ export function logout(): Promise<void> {
 
 export function getMe(): Promise<{ user: User }> {
   return apiFetch<{ user: User }>('/api/v1/auth/me');
+}
+
+/** Changes what users decide about their own account. */
+export function updateProfile(profile: { language?: string }): Promise<{ user: User }> {
+  return apiFetch<{ user: User }>('/api/v1/auth/me', { method: 'PATCH', json: profile });
 }
 
 export interface TwoFactorStatus {
@@ -452,6 +460,10 @@ export interface ServerView {
   publicStatus: boolean;
   /** Hostname or IP, without port, shown in invites; empty uses the panel's host. */
   publicHost: string;
+  /** Whether other tools may be given the admin port and its password; see `getAdminAccess`. */
+  adminAccess: boolean;
+  /** The admin port, inside the container. Only set with `adminAccess`. */
+  adminPort?: number;
   createdAt: string;
   updatedAt: string;
   config: ConfigSummary;
@@ -612,6 +624,8 @@ export interface UpdateServerRequest {
   publicStatus?: boolean;
   /** A bare hostname or IP: no scheme, port or path. Empty clears it. */
   publicHost?: string;
+  /** Lets signed in users read the admin port's password, for other tools. */
+  adminAccess?: boolean;
 }
 
 /** Renaming may be applied live over the admin port. */
@@ -623,6 +637,27 @@ export function updateServer(id: string, request: UpdateServerRequest): Promise<
     json: request,
     timeoutMs: UPDATE_TIMEOUT_MS,
   });
+}
+
+// --- Admin port access ------------------------------------------------------
+
+/** What a tool other than the manager needs to connect to a server's admin port. */
+export interface AdminAccess {
+  /** The admin port inside the container. */
+  port: number;
+  password: string;
+  /** A process is using the password right now. */
+  running: boolean;
+}
+
+/** Fails with 403 unless the server has `adminAccess`. */
+export function getAdminAccess(id: string): Promise<AdminAccess> {
+  return apiFetch<AdminAccess>(serverPath(id, '/admin-access'));
+}
+
+/** Replaces the admin password with a new random one. The server has to be stopped. */
+export function rotateAdminPassword(id: string): Promise<void> {
+  return apiFetch<void>(serverPath(id, '/admin-access/rotate'), { method: 'POST' });
 }
 
 // --- Public status ----------------------------------------------------------
@@ -724,7 +759,10 @@ export interface SettingDef {
   max?: number;
   step?: number;
   allowZero?: boolean;
+  /** Identifier of the unit, in English: compare with this one. */
   unit?: string;
+  /** The unit in the language of the catalog, when that is not English. Show this one. */
+  unitLabel?: string;
   maxBytes?: number;
   options?: SettingEnumOption[];
   sensitive?: boolean;
@@ -767,21 +805,32 @@ export interface RawConfigResponse {
   content: string;
 }
 
+/**
+ * The settings are described in the language of the UI, by the manager. English
+ * is what it answers without being asked.
+ */
+function settingsQuery(params: Record<string, string> = {}): string {
+  const query = new URLSearchParams(params);
+  if (i18n.current !== 'en') query.set('lang', i18n.current);
+  return query.size > 0 ? `?${query}` : '';
+}
+
 /** The settings of a release; without a version, those of the newest vanilla one. */
 export function getSettingsCatalog(version: string): Promise<SettingsCatalogResponse> {
-  const query = version ? `?version=${encodeURIComponent(version)}` : '';
-  return apiFetch<SettingsCatalogResponse>(`/api/v1/settings/catalog${query}`);
+  return apiFetch<SettingsCatalogResponse>(
+    `/api/v1/settings/catalog${settingsQuery(version ? { version } : {})}`,
+  );
 }
 
 export function getServerSettings(id: string): Promise<SettingsResponse> {
-  return apiFetch<SettingsResponse>(serverPath(id, '/settings'));
+  return apiFetch<SettingsResponse>(serverPath(id, `/settings${settingsQuery()}`));
 }
 
 export function patchServerSettings(
   id: string,
   values: Record<string, SettingValue>,
 ): Promise<PatchSettingsResult> {
-  return apiFetch<PatchSettingsResult>(serverPath(id, '/settings'), {
+  return apiFetch<PatchSettingsResult>(serverPath(id, `/settings${settingsQuery()}`), {
     method: 'PATCH',
     json: { values },
     timeoutMs: UPDATE_TIMEOUT_MS,
@@ -886,7 +935,7 @@ function uploadFile<T>(url: string, file: File, { onProgress, signal }: UploadOp
     };
     xhr.onerror = () => {
       settle();
-      reject(new ApiError('NETWORK_ERROR', 'The upload was interrupted', 0));
+      reject(new ApiError('NETWORK_ERROR', t('The upload was interrupted'), 0));
     };
     xhr.onabort = () => {
       settle();

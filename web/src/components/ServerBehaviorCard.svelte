@@ -9,6 +9,7 @@
   import { copyText } from '../lib/clipboard';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { utf8Length } from '../lib/format';
+  import { msg, t } from '../lib/i18n.svelte';
   import { publicStatusHref } from '../lib/router.svelte';
   import { saveMetadata } from '../lib/server-actions';
   import { toasts } from '../lib/toasts.svelte';
@@ -28,18 +29,20 @@
   const TOGGLES = [
     {
       key: 'autoStart',
-      label: 'Auto-start when the manager boots',
-      hint: 'The server is launched together with the container.',
+      label: msg('Auto-start when the manager boots'),
+      hint: msg('The server is launched together with the container.'),
     },
     {
       key: 'autoRestart',
-      label: 'Auto-restart on crash',
-      hint: 'Brings the server back after an unexpected exit.',
+      label: msg('Auto-restart on crash'),
+      hint: msg('Brings the server back after an unexpected exit.'),
     },
     {
       key: 'publicStatus',
-      label: 'Public status page',
-      hint: "Share a read-only page with the server's name, description, address, map, game date, players and companies, without requiring a login. No player IPs or admin controls are exposed.",
+      label: msg('Public status page'),
+      hint: msg(
+        "Share a read-only page with the server's name, description, address, map, game date, players and companies, without requiring a login. No player IPs or admin controls are exposed.",
+      ),
     },
   ] as const;
 
@@ -69,10 +72,10 @@
 
   async function copyLink(): Promise<void> {
     if (!(await copyText(statusUrl))) {
-      toasts.error('Could not copy', `The status page is at ${statusUrl}`);
+      toasts.error(t('Could not copy'), t('The status page is at {url}', { url: statusUrl }));
       return;
     }
-    toasts.success('Link copied', statusUrl);
+    toasts.success(t('Link copied'), statusUrl);
     linkCopied = true;
     clearTimeout(linkTimer);
     linkTimer = setTimeout(() => (linkCopied = false), 1_500);
@@ -114,7 +117,7 @@
     try {
       await saveMetadata(server.id, changes);
       draft = {};
-      toasts.success('Server behavior saved');
+      toasts.success(t('Server behavior saved'));
     } catch (error) {
       if (!isUnauthorized(error)) failure = errorMessage(error);
     } finally {
@@ -123,10 +126,10 @@
   }
 </script>
 
-<Card title="Server behavior" description="How the manager treats this server">
+<Card title={t('Server behavior')} description={t('How the manager treats this server')}>
   <form class="space-y-4 p-4 sm:p-5" novalidate onsubmit={save}>
     <div>
-      <label for="{id}-description" class="mb-1 block text-sm font-medium text-fg-soft">Description</label>
+      <label for="{id}-description" class="mb-1 block text-sm font-medium text-fg-soft">{t('Description')}</label>
       <textarea
         id="{id}-description"
         class="input resize-y"
@@ -137,12 +140,15 @@
         bind:value={() => description, (next: string) => (draft.description = next)}
       ></textarea>
       <p id="{id}-description-help" class="mt-1 text-xs {tooLong ? 'text-danger-fg' : 'text-subtle'}">
-        Shown in this control panel and, if enabled, on the public status page. {descriptionBytes} / {DESCRIPTION_BYTES} bytes.
+        {t('Shown in this control panel and, if enabled, on the public status page. {used} / {limit} bytes.', {
+          used: descriptionBytes,
+          limit: DESCRIPTION_BYTES,
+        })}
       </p>
     </div>
 
     <div>
-      <label for="{id}-public-host" class="mb-1 block text-sm font-medium text-fg-soft">Public hostname or IP</label>
+      <label for="{id}-public-host" class="mb-1 block text-sm font-medium text-fg-soft">{t('Public hostname or IP')}</label>
       <input
         id="{id}-public-host"
         type="text"
@@ -156,15 +162,15 @@
         bind:value={() => publicHost, (next: string) => (draft.publicHost = next)}
       />
       <p id="{id}-public-host-help" class="mt-1 text-xs text-subtle">
-        Used in Copy invite and the public status page, without port. Leave empty to use the panel's hostname.
+        {t("Used in Copy invite and the public status page, without port. Leave empty to use the panel's hostname.")}
       </p>
     </div>
 
     {#each TOGGLES as toggle (toggle.key)}
       <div class="flex items-start justify-between gap-4">
         <div class="min-w-0 text-sm">
-          <p id="{id}-{toggle.key}" class="font-medium text-fg">{toggle.label}</p>
-          <p id="{id}-{toggle.key}-help" class="text-xs text-subtle">{toggle.hint}</p>
+          <p id="{id}-{toggle.key}" class="font-medium text-fg">{t(toggle.label)}</p>
+          <p id="{id}-{toggle.key}-help" class="text-xs text-subtle">{t(toggle.hint)}</p>
         </div>
         <Switch
           labelledby="{id}-{toggle.key}"
@@ -178,7 +184,7 @@
 
     {#if server.publicStatus}
       <div class="sunken space-y-2 rounded-lg p-3">
-        <p class="label text-subtle">Shareable link</p>
+        <p class="label text-subtle">{t('Shareable link')}</p>
         <div class="flex flex-wrap items-center gap-2">
           <code class="min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-fg">{statusUrl}</code>
           <button type="button" class="btn btn-secondary !px-2 !py-1 text-xs" onclick={copyLink}>
@@ -187,7 +193,7 @@
             {:else}
               <Copy class="size-3.5" />
             {/if}
-            Copy link
+            {t('Copy link')}
           </button>
           <a
             class="btn btn-secondary !px-2 !py-1 text-xs"
@@ -196,26 +202,26 @@
             rel="noopener"
           >
             <ExternalLink class="size-3.5" />
-            Open
+            {t('Open')}
           </a>
         </div>
       </div>
     {/if}
 
     {#if failure}
-      <Alert title="Could not save">{failure}</Alert>
+      <Alert title={t('Could not save')}>{failure}</Alert>
     {/if}
 
     {#if dirty}
       <div class="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
-        <button type="button" class="btn btn-secondary" disabled={saving} onclick={discard}>Discard</button>
+        <button type="button" class="btn btn-secondary" disabled={saving} onclick={discard}>{t('Discard')}</button>
         <button type="submit" class="btn btn-primary" disabled={saving || tooLong}>
           {#if saving}
             <LoaderCircle class="size-4 animate-spin" />
           {:else}
             <Save class="size-4" />
           {/if}
-          Save behavior
+          {t('Save behavior')}
         </button>
       </div>
     {/if}

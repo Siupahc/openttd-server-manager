@@ -24,6 +24,7 @@ import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 import Upload from '@lucide/svelte/icons/upload';
 import UserX from '@lucide/svelte/icons/user-x';
 import { capitalize } from './format';
+import { msg, t } from './i18n.svelte';
 import type { IconComponent } from './icons';
 
 export interface ActivityView {
@@ -39,42 +40,50 @@ const SKY = 'text-info-fg';
 const VIOLET = 'text-special-fg';
 const ZINC = 'text-muted';
 
-const VIEWS: Record<string, [IconComponent, string]> = {
-  'server.created': [Plus, EMERALD],
-  'server.deleted': [Trash2, ROSE],
-  'server.started': [Play, EMERALD],
-  'server.stopped': [Square, ZINC],
-  'server.restarted': [RotateCw, SKY],
-  'server.crashed': [TriangleAlert, ROSE],
-  'server.paused': [Pause, AMBER],
-  'server.unpaused': [Play, EMERALD],
-  'config.updated': [SlidersHorizontal, AMBER],
-  'save.created': [Save, VIOLET],
-  'save.uploaded': [Upload, VIOLET],
-  'save.loaded': [FolderOpen, VIOLET],
-  'save.deleted': [Trash2, ROSE],
-  'backup.created': [Archive, VIOLET],
-  'backup.deleted': [Trash2, ROSE],
-  'backup.restored': [ArchiveRestore, AMBER],
-  'version.installed': [Download, EMERALD],
-  'version.deleted': [Trash2, ROSE],
-  'newgrf.uploaded': [Blocks, SKY],
-  'newgrf.deleted': [Trash2, ROSE],
-  'player.joined': [LogIn, EMERALD],
-  'player.left': [LogOut, ZINC],
-  'player.kicked': [UserX, AMBER],
-  'player.banned': [Ban, ROSE],
-  'player.unbanned': [ShieldCheck, EMERALD],
-  'player.moved': [ArrowRightLeft, SKY],
-  'company.founded': [Building2, EMERALD],
-  'company.removed': [Building2, ROSE],
-  'company.reset': [Eraser, AMBER],
+/** Icon, colour and label of each action. The labels are translated in {@link activityView}. */
+const VIEWS: Record<string, [icon: IconComponent, classes: string, label: string]> = {
+  'server.created': [Plus, EMERALD, msg('Server created')],
+  'server.deleted': [Trash2, ROSE, msg('Server deleted')],
+  'server.started': [Play, EMERALD, msg('Server started')],
+  'server.stopped': [Square, ZINC, msg('Server stopped')],
+  'server.restarted': [RotateCw, SKY, msg('Server restarted')],
+  'server.crashed': [TriangleAlert, ROSE, msg('Server crashed')],
+  'server.paused': [Pause, AMBER, msg('Server paused')],
+  'server.unpaused': [Play, EMERALD, msg('Server unpaused')],
+  'config.updated': [SlidersHorizontal, AMBER, msg('Config updated')],
+  'save.created': [Save, VIOLET, msg('Save created')],
+  'save.uploaded': [Upload, VIOLET, msg('Save uploaded')],
+  'save.loaded': [FolderOpen, VIOLET, msg('Save loaded')],
+  'save.deleted': [Trash2, ROSE, msg('Save deleted')],
+  'backup.created': [Archive, VIOLET, msg('Backup created')],
+  'backup.deleted': [Trash2, ROSE, msg('Backup deleted')],
+  'backup.restored': [ArchiveRestore, AMBER, msg('Backup restored')],
+  'version.installed': [Download, EMERALD, msg('OpenTTD version installed')],
+  'version.deleted': [Trash2, ROSE, msg('OpenTTD version deleted')],
+  'newgrf.uploaded': [Blocks, SKY, msg('NewGRF uploaded')],
+  'newgrf.deleted': [Trash2, ROSE, msg('NewGRF deleted')],
+  'player.joined': [LogIn, EMERALD, msg('Player joined')],
+  'player.left': [LogOut, ZINC, msg('Player left')],
+  'player.kicked': [UserX, AMBER, msg('Player kicked')],
+  'player.banned': [Ban, ROSE, msg('Player banned')],
+  'player.unbanned': [ShieldCheck, EMERALD, msg('Player unbanned')],
+  'player.moved': [ArrowRightLeft, SKY, msg('Player moved')],
+  'company.founded': [Building2, EMERALD, msg('Company founded')],
+  'company.removed': [Building2, ROSE, msg('Company removed')],
+  'company.reset': [Eraser, AMBER, msg('Company reset')],
 };
 
-export function activityView(action: string): ActivityView {
-  const [icon, classes] = VIEWS[action] ?? [ActivityIcon, ZINC];
-  const label = capitalize(action.replaceAll('.', ' '))
+/** The name of an action this version does not know, read off its id. */
+function genericLabel(action: string): string {
+  return capitalize(action.replaceAll('.', ' '))
     .replace(/newgrf/i, 'NewGRF')
     .replace(/^Version /, 'OpenTTD version ');
-  return { label, icon, classes };
+}
+
+/** How an action is shown; its `label` is translated. */
+export function activityView(action: string): ActivityView {
+  const known = Object.hasOwn(VIEWS, action) ? VIEWS[action] : undefined;
+  if (!known) return { label: genericLabel(action), icon: ActivityIcon, classes: ZINC };
+  const [icon, classes, label] = known;
+  return { label: t(label), icon, classes };
 }

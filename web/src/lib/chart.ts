@@ -1,13 +1,30 @@
 /** Scales and ticks of the SVG charts. */
+import { msg, t } from './i18n.svelte';
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** Not from `Intl`: the game's own abbreviations are used, and its years go beyond a `Date`. */
+const MONTHS = [
+  msg('Jan'),
+  msg('Feb'),
+  msg('Mar'),
+  msg('Apr'),
+  msg('May'),
+  msg('Jun'),
+  msg('Jul'),
+  msg('Aug'),
+  msg('Sep'),
+  msg('Oct'),
+  msg('Nov'),
+  msg('Dec'),
+];
 
 /** `Mar 1950`, or `5 Mar 1950` with the day. Takes a `YYYY-MM-DD` game date. */
 export function formatGameDate(gameDate: string, withDay = true): string {
   const [year, month, day] = gameDate.split('-').map(Number);
   const name = MONTHS[month - 1];
   if (!name) return gameDate;
-  return withDay ? `${day} ${name} ${year}` : `${name} ${year}`;
+  return withDay
+    ? t('{day} {month} {year}', { day, month: t(name), year })
+    : t('{month} {year}', { month: t(name), year });
 }
 
 /**

@@ -249,6 +249,10 @@ func (i *instance) runtimeLocked() RuntimeState {
 
 func (i *instance) viewLocked() ServerView {
 	version := i.effectiveVersionLocked()
+	adminPort := 0
+	if i.rec.AdminAccess {
+		adminPort = i.rec.AdminPort
+	}
 	return ServerView{
 		ID:                 i.rec.ID,
 		Name:               i.rec.Name,
@@ -263,6 +267,8 @@ func (i *instance) viewLocked() ServerView {
 		Flavor:             string(versions.FlavorOf(version)),
 		PublicStatus:       i.rec.PublicStatus,
 		PublicHost:         i.rec.PublicHost,
+		AdminAccess:        i.rec.AdminAccess,
+		AdminPort:          adminPort,
 		CreatedAt:          i.rec.CreatedAt,
 		UpdatedAt:          i.rec.UpdatedAt,
 		Config:             i.config,

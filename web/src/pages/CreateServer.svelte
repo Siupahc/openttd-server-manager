@@ -24,6 +24,7 @@
   } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { utf8Length } from '../lib/format';
+  import { i18n, rich, t } from '../lib/i18n.svelte';
   import { ID_MINUTES_PER_YEAR, ID_TIMEKEEPING, validateSetting, type DraftValue } from '../lib/settings-meta';
   import { link, router, serverHref } from '../lib/router.svelte';
   import {
@@ -270,42 +271,42 @@
   const portHint = $derived.by(() => {
     const range = portRange ? `${portRange.start}–${portRange.end}` : null;
     if (!gamePort) {
-      return range ? `0 assigns the first free port in ${range}.` : '0 assigns a free port.';
+      return range ? t('0 assigns the first free port in {range}.', { range }) : t('0 assigns a free port.');
     }
-    if (portRange && (gamePort < portRange.start || gamePort > portRange.end)) {
-      return `Outside the configured range ${range}: make sure this port is published.`;
+    if (range && portRange && (gamePort < portRange.start || gamePort > portRange.end)) {
+      return t('Outside the configured range {range}: make sure this port is published.', { range });
     }
-    return range ? `Configured range: ${range}.` : 'Port the game listens on.';
+    return range ? t('Configured range: {range}.', { range }) : t('Port the game listens on.');
   });
 
   function checkInteger(value: number | null, min: number, max: number): string | undefined {
     return value !== null && Number.isInteger(value) && value >= min && value <= max
       ? undefined
-      : `Enter a whole number from ${min} to ${max}.`;
+      : t('Enter a whole number from {min} to {max}.', { min, max });
   }
 
   function checkPassword(value: string): string | undefined {
-    if (utf8Length(value) > PASSWORD_BYTES) return `Use at most ${PASSWORD_BYTES} bytes.`;
-    return value === '*' ? 'OpenTTD reads “*” as no password.' : undefined;
+    if (utf8Length(value) > PASSWORD_BYTES) return t('Use at most {limit} bytes.', { limit: PASSWORD_BYTES });
+    return value === '*' ? t('OpenTTD reads “*” as no password.') : undefined;
   }
 
   const errors = $derived.by((): Partial<Record<Field, string>> => {
     const owner = servers.list.find((server) => server.gamePort === gamePort);
     const all: Record<Field, string | undefined> = {
       name: !name.trim()
-        ? 'A name is required.'
+        ? t('A name is required.')
         : utf8Length(name.trim()) > NAME_BYTES
-          ? `Use at most ${NAME_BYTES} bytes.`
+          ? t('Use at most {limit} bytes.', { limit: NAME_BYTES })
           : undefined,
       description:
         utf8Length(description.trim()) > DESCRIPTION_BYTES
-          ? `Use at most ${DESCRIPTION_BYTES} bytes.`
+          ? t('Use at most {limit} bytes.', { limit: DESCRIPTION_BYTES })
           : undefined,
       serverPassword: checkPassword(serverPassword),
       rconPassword: checkPassword(rconPassword),
       gamePort:
         checkInteger(gamePort, 0, 65_535) ??
-        (owner ? `Already used by “${owner.name}”.` : undefined),
+        (owner ? t('Already used by “{name}”.', { name: owner.name }) : undefined),
       maxClients: checkInteger(maxClients, 2, 255),
       maxCompanies: checkInteger(maxCompanies, 1, 15),
       minActiveClients: checkInteger(minActiveClients, 0, 255),
@@ -315,9 +316,11 @@
       customIndustryNumber: industryDensity === 6 ? checkInteger(customIndustryNumber, 1, 64_000) : undefined,
       customSeaLevel: seaLevel === 4 ? checkInteger(customSeaLevel, 1, 90) : undefined,
       mapY: mapTooLarge
-        ? `Width and height together are limited to 2^${JGRPP_MAX_MAP_TILES_BITS} tiles (256M): pick a smaller height or width.`
+        ? t('Width and height together are limited to 2^{bits} tiles (256M): pick a smaller height or width.', {
+            bits: JGRPP_MAX_MAP_TILES_BITS,
+          })
         : undefined,
-      openttdVersion: versionGone ? 'This version is not installed any more.' : undefined,
+      openttdVersion: versionGone ? t('This version is not installed any more.') : undefined,
     };
     return Object.fromEntries(Object.entries(all).filter(([, message]) => message !== undefined));
   });
@@ -397,7 +400,7 @@
         settings: Object.keys(customSettings).length > 0 ? customSettings : undefined,
       });
       servers.upsert(server, since);
-      toasts.success('Server created', server.name);
+      toasts.success(t('Server created'), server.name);
       // Do not pull the user back if they moved on while waiting.
       if (router.route.name === 'server-create') router.navigate(serverHref(server.id));
     } catch (error) {
@@ -412,26 +415,26 @@
 <form class="mx-auto max-w-3xl space-y-6" novalidate onsubmit={submit}>
   <a href="/" use:link class="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg-strong">
     <ArrowLeft class="size-4" />
-    Dashboard
+    {t('Dashboard')}
   </a>
 
-  <Card title="General" description="How the server presents itself">
+  <Card title={t('General')} description={t('How the server presents itself')}>
     <div class="grid gap-x-4 gap-y-2 p-4 sm:grid-cols-2 sm:p-5">
       <FormField
         id="name"
-        label="Name"
-        hint="{utf8Length(name.trim())} / {NAME_BYTES} bytes"
+        label={t('Name')}
+        hint={t('{used} / {limit} bytes', { used: utf8Length(name.trim()), limit: NAME_BYTES })}
         error={shown('name')}
         class="sm:col-span-2"
       >
-        <input {...control('name')} class="input" required placeholder="My transport empire" bind:value={name} />
+        <input {...control('name')} class="input" required placeholder={t('My transport empire')} bind:value={name} />
       </FormField>
 
       <FormField
         id="description"
-        label="Description"
+        label={t('Description')}
         optional
-        hint="Shown in this control panel and on the public status page, if you enable it later."
+        hint={t('Shown in this control panel and on the public status page, if you enable it later.')}
         error={shown('description')}
         class="sm:col-span-2"
       >
@@ -440,15 +443,15 @@
 
       <FormField
         id="serverGameType"
-        label="Visibility"
+        label={t('Visibility')}
         hint={serverGameType === 'public'
-          ? 'Public servers must be reachable from the internet on their game port.'
+          ? t('Public servers must be reachable from the internet on their game port.')
           : undefined}
         class="sm:col-span-2"
       >
         <select id="serverGameType" class="input" bind:value={serverGameType}>
           {#each GAME_TYPES as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
@@ -456,11 +459,11 @@
       <div class="min-w-0 sm:col-span-2">
         <FormField
           id="openttdVersion"
-          label="OpenTTD version"
+          label={t('OpenTTD version')}
           hint={versions.error
-            ? `Could not list the installed versions: ${versions.error}`
+            ? t('Could not list the installed versions: {error}', { error: versions.error })
             : versions.data === null
-              ? 'Loading the installed versions…'
+              ? t('Loading the installed versions…')
               : undefined}
           error={errors.openttdVersion}
         >
@@ -475,13 +478,16 @@
                 bundledVersion={versions.data?.bundledVersion}
                 defaultLabel={pinnedDefault === '' || openttdVersion === '' ? defaultVersionLabel(versions.data) : null}
                 unlisted={versionGone
-                  ? { value: openttdVersion, label: `${formatVersionLabel(openttdVersion)} (not installed)` }
+                  ? {
+                      value: openttdVersion,
+                      label: t('{version} (not installed)', { version: formatVersionLabel(openttdVersion) }),
+                    }
                   : null}
               />
             </select>
             <span
               class="badge shrink-0 {jgrpp ? '!tone-special' : ''}"
-              title={jgrpp ? "JGR's Patch Pack: bigger maps and more settings" : 'Vanilla OpenTTD'}
+              title={jgrpp ? t("JGR's Patch Pack: bigger maps and more settings") : t('Vanilla OpenTTD')}
             >
               {flavorLabel(selectedFlavor)}
             </span>
@@ -493,17 +499,17 @@
           target="_blank"
           class="inline-flex items-center gap-1 text-xs text-accent-fg underline underline-offset-2"
         >
-          Install more versions
+          {t('Install more versions')}
           <ExternalLink class="size-3.5" />
-          <span class="sr-only">(opens in a new tab)</span>
+          <span class="sr-only">{t('(opens in a new tab)')}</span>
         </a>
       </div>
 
       <FormField
         id="serverPassword"
-        label="Server password"
+        label={t('Server password')}
         optional
-        hint="Required to join. At most {PASSWORD_BYTES} bytes."
+        hint={t('Required to join. At most {limit} bytes.', { limit: PASSWORD_BYTES })}
         error={shown('serverPassword')}
       >
         <PasswordInput
@@ -517,9 +523,9 @@
 
       <FormField
         id="rconPassword"
-        label="RCON password"
+        label={t('RCON password')}
         optional
-        hint="Lets players administer the server in game."
+        hint={t('Lets players administer the server in game.')}
         error={shown('rconPassword')}
       >
         <PasswordInput
@@ -533,24 +539,24 @@
     </div>
   </Card>
 
-  <Card title="Network & limits">
+  <Card title={t('Network & limits')}>
     <div class="grid gap-x-4 gap-y-2 p-4 sm:grid-cols-2 sm:p-5">
-      <FormField id="gamePort" label="Game port" hint={portHint} error={shown('gamePort')}>
+      <FormField id="gamePort" label={t('Game port')} hint={portHint} error={shown('gamePort')}>
         <input {...control('gamePort')} class="input font-mono" type="number" min="0" max="65535" bind:value={gamePort} />
       </FormField>
 
-      <FormField id="maxClients" label="Max clients" hint="2 to 255." error={shown('maxClients')}>
+      <FormField id="maxClients" label={t('Max clients')} hint={t('{min} to {max}.', { min: 2, max: 255 })} error={shown('maxClients')}>
         <input {...control('maxClients')} class="input" type="number" min="2" max="255" bind:value={maxClients} />
       </FormField>
 
-      <FormField id="maxCompanies" label="Max companies" hint="1 to 15." error={shown('maxCompanies')}>
+      <FormField id="maxCompanies" label={t('Max companies')} hint={t('{min} to {max}.', { min: 1, max: 15 })} error={shown('maxCompanies')}>
         <input {...control('maxCompanies')} class="input" type="number" min="1" max="15" bind:value={maxCompanies} />
       </FormField>
 
       <FormField
         id="minActiveClients"
-        label="Min active clients"
-        hint="The game auto-pauses while fewer players are connected. 0 never pauses."
+        label={t('Min active clients')}
+        hint={t('The game auto-pauses while fewer players are connected. 0 never pauses.')}
         error={shown('minActiveClients')}
       >
         <input {...control('minActiveClients')} class="input" type="number" min="0" max="255" bind:value={minActiveClients} />
@@ -558,21 +564,21 @@
     </div>
   </Card>
 
-  <Card title="World generation" description="Used when a new map is generated">
+  <Card title={t('World generation')} description={t('Used when a new map is generated')}>
     <div class="grid gap-x-4 gap-y-2 p-4 sm:grid-cols-2 sm:p-5">
-      <FormField id="landscape" label="Climate">
+      <FormField id="landscape" label={t('Climate')}>
         <select id="landscape" class="input" bind:value={landscape}>
           {#each LANDSCAPES as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
 
-      <FormField id="startingYear" label="Starting year" error={shown('startingYear')}>
+      <FormField id="startingYear" label={t('Starting year')} error={shown('startingYear')}>
         <input {...control('startingYear')} class="input" type="number" min="1" max="5000000" bind:value={startingYear} />
       </FormField>
 
-      <FormField id="mapX" label="Map width" hint="Tiles.">
+      <FormField id="mapX" label={t('Map width')} hint={t('Tiles.')}>
         <select id="mapX" class="input" aria-invalid={mapTooLarge} bind:value={mapX}>
           {#each mapSizes as option (option.value)}
             <option value={option.value}>{option.label}</option>
@@ -582,9 +588,9 @@
 
       <FormField
         id="mapY"
-        label="Map height"
+        label={t('Map height')}
         error={errors.mapY}
-        hint={!jgrpp && mapBits >= 22 ? 'Very large maps need a lot of memory and CPU.' : 'Tiles.'}
+        hint={!jgrpp && mapBits >= 22 ? t('Very large maps need a lot of memory and CPU.') : t('Tiles.')}
       >
         <select id="mapY" class="input" aria-invalid={mapTooLarge} aria-describedby="mapY-help" bind:value={mapY}>
           {#each mapSizes as option (option.value)}
@@ -595,26 +601,32 @@
 
       {#if mapIsHeavy}
         <div class="sm:col-span-2">
-          <Alert tone="warn" title="Large map: {formatTileCount(mapBits)}">
-            {(2 ** mapX).toLocaleString('en-US')}×{(2 ** mapY).toLocaleString('en-US')} tiles needs a lot of RAM
-            (up to 3 GiB or more at 256M tiles) and makes generating and saving the map much slower.
-            Consider the <code class="font-mono">zstd</code> savegame compression under Autosave settings.
+          <Alert tone="warn" title={t('Large map: {size}', { size: formatTileCount(mapBits) })}>
+            {#each rich(
+              t(
+                '{width}×{height} tiles needs a lot of RAM (up to 3 GiB or more at 256M tiles) and makes generating and saving the map much slower. Consider the <code>zstd</code> savegame compression under Autosave settings.',
+                { width: (2 ** mapX).toLocaleString(i18n.tag), height: (2 ** mapY).toLocaleString(i18n.tag) },
+              ),
+            ) as part, index (index)}
+              {#if part.slot === 'code'}<code class="font-mono">{part.text}</code>
+              {:else}{part.text}{/if}
+            {/each}
           </Alert>
         </div>
       {/if}
 
-      <FormField id="terrainType" label="Terrain type">
+      <FormField id="terrainType" label={t('Terrain type')}>
         <select id="terrainType" class="input" bind:value={terrainType}>
           {#each TERRAIN_TYPES as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
 
-      <FormField id="townName" label="Town names" hint="Style of town names generated on new maps.">
+      <FormField id="townName" label={t('Town names')} hint={t('Style of town names generated on new maps.')}>
         <select id="townName" class="input" bind:value={townName}>
           {#each TOWN_NAMES as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
@@ -622,8 +634,8 @@
       {#if terrainType === 5}
         <FormField
           id="customTerrainType"
-          label="Custom max terrain height"
-          hint="Maximum height level (1 to 255)."
+          label={t('Custom max terrain height')}
+          hint={t('Maximum height level (1 to 255).')}
           error={shown('customTerrainType')}
           class="sm:col-span-2"
         >
@@ -638,18 +650,18 @@
         </FormField>
       {/if}
 
-      <FormField id="variety" label="Variety distribution">
+      <FormField id="variety" label={t('Variety distribution')}>
         <select id="variety" class="input" bind:value={variety}>
           {#each VARIETY_OPTIONS as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
 
-      <FormField id="numberTowns" label="No. of towns">
+      <FormField id="numberTowns" label={t('No. of towns')}>
         <select id="numberTowns" class="input" bind:value={numberTowns}>
           {#each TOWN_COUNT_OPTIONS as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
@@ -657,8 +669,8 @@
       {#if numberTowns === 4}
         <FormField
           id="customTownNumber"
-          label="Custom town count"
-          hint="1 to 5,000 towns."
+          label={t('Custom town count')}
+          hint={t('1 to 5,000 towns.')}
           error={shown('customTownNumber')}
           class="sm:col-span-2"
         >
@@ -673,18 +685,18 @@
         </FormField>
       {/if}
 
-      <FormField id="smoothness" label="Smoothness">
+      <FormField id="smoothness" label={t('Smoothness')}>
         <select id="smoothness" class="input" bind:value={smoothness}>
           {#each SMOOTHNESS_OPTIONS as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
 
-      <FormField id="industryDensity" label="No. of industries">
+      <FormField id="industryDensity" label={t('No. of industries')}>
         <select id="industryDensity" class="input" bind:value={industryDensity}>
           {#each INDUSTRY_DENSITY_OPTIONS as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
@@ -692,8 +704,8 @@
       {#if industryDensity === 6}
         <FormField
           id="customIndustryNumber"
-          label="Custom industry count"
-          hint="1 to 64,000 industries."
+          label={t('Custom industry count')}
+          hint={t('1 to 64,000 industries.')}
           error={shown('customIndustryNumber')}
           class="sm:col-span-2"
         >
@@ -708,18 +720,18 @@
         </FormField>
       {/if}
 
-      <FormField id="amountOfRivers" label="Rivers">
+      <FormField id="amountOfRivers" label={t('Rivers')}>
         <select id="amountOfRivers" class="input" bind:value={amountOfRivers}>
           {#each amountOfRiversFor(selectedFlavor) as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
 
-      <FormField id="seaLevel" label="Sea level">
+      <FormField id="seaLevel" label={t('Sea level')}>
         <select id="seaLevel" class="input" bind:value={seaLevel}>
           {#each SEA_LEVEL_OPTIONS as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
@@ -727,8 +739,8 @@
       {#if seaLevel === 4}
         <FormField
           id="customSeaLevel"
-          label="Custom sea level (%)"
-          hint="Percentage of map covered by sea (1 to 90)."
+          label={t('Custom sea level (%)')}
+          hint={t('Percentage of map covered by sea (1 to 90).')}
           error={shown('customSeaLevel')}
           class="sm:col-span-2"
         >
@@ -746,14 +758,14 @@
       <div class="space-y-2 sm:col-span-2">
         <FormField
           id="borderMode"
-          label="Map edges"
+          label={t('Map edges')}
           hint={borderMode === 'random'
-            ? 'Each edge is randomly chosen between water and freeform land.'
-            : 'Click any edge below to toggle between Water and Freeform (land).'}
+            ? t('Each edge is randomly chosen between water and freeform land.')
+            : t('Click any edge below to toggle between Water and Freeform (land).')}
         >
           <select id="borderMode" class="input" bind:value={borderMode}>
-            <option value="manual">Manual</option>
-            <option value="random">Random</option>
+            <option value="manual">{t('Manual')}</option>
+            <option value="random">{t('Random')}</option>
           </select>
         </FormField>
 
@@ -772,19 +784,19 @@
                   ? 'border-info/40 bg-info/10 text-info-fg hover:bg-info/20'
                   : 'border-ok/40 bg-ok/10 text-ok-fg hover:bg-ok/20'}"
             >
-              <span class="font-medium">{edge.label}</span>
+              <span class="font-medium">{t(edge.label)}</span>
               <span class="font-mono text-[11px] uppercase">
-                {borderMode === 'random' ? 'Random' : isWater ? 'Water' : 'Freeform'}
+                {borderMode === 'random' ? t('Random') : isWater ? t('Water') : t('Freeform')}
               </span>
             </button>
           {/each}
         </div>
       </div>
 
-      <FormField id="autosave" label="Autosave" hint="Intervals are in real time." class="sm:col-span-2">
+      <FormField id="autosave" label={t('Autosave')} hint={t('Intervals are in real time.')} class="sm:col-span-2">
         <select id="autosave" class="input" bind:value={autosave}>
           {#each AUTOSAVE_OPTIONS as option (option.value)}
-            <option value={option.value}>{option.label}</option>
+            <option value={option.value}>{t(option.label)}</option>
           {/each}
         </select>
       </FormField>
@@ -803,29 +815,31 @@
     onretry={() => void loadCatalog(selectedVersion)}
   />
 
-  <Card title="Lifecycle">
+  <Card title={t('Lifecycle')}>
     <div class="space-y-3 p-4 sm:p-5">
       <label class="flex cursor-pointer items-start gap-3 text-sm">
         <input type="checkbox" class="checkbox mt-0.5" bind:checked={loadLatestAutosave} />
         <span>
-          <span class="block font-medium text-fg">Always resume latest autosave on start</span>
+          <span class="block font-medium text-fg">{t('Always resume latest autosave on start')}</span>
           <span class="block text-xs text-subtle">
-            Resumes the newest autosave (including the save taken on stop/shutdown), or generates a new map when none exists yet.
+            {t(
+              'Resumes the newest autosave (including the save taken on stop/shutdown), or generates a new map when none exists yet.',
+            )}
           </span>
         </span>
       </label>
       <label class="flex cursor-pointer items-start gap-3 text-sm">
         <input type="checkbox" class="checkbox mt-0.5" bind:checked={autoStart} />
         <span>
-          <span class="block font-medium text-fg">Auto-start when the manager boots</span>
-          <span class="block text-xs text-subtle">The server is launched together with the container.</span>
+          <span class="block font-medium text-fg">{t('Auto-start when the manager boots')}</span>
+          <span class="block text-xs text-subtle">{t('The server is launched together with the container.')}</span>
         </span>
       </label>
       <label class="flex cursor-pointer items-start gap-3 text-sm">
         <input type="checkbox" class="checkbox mt-0.5" bind:checked={autoRestart} />
         <span>
-          <span class="block font-medium text-fg">Auto-restart on crash</span>
-          <span class="block text-xs text-subtle">Brings the server back after an unexpected exit.</span>
+          <span class="block font-medium text-fg">{t('Auto-restart on crash')}</span>
+          <span class="block text-xs text-subtle">{t('Brings the server back after an unexpected exit.')}</span>
         </span>
       </label>
     </div>
@@ -833,20 +847,20 @@
 
   <div class="sticky bottom-3 z-20 space-y-3 rounded-xl border border-line-strong bg-surface/95 p-3 shadow-xl shadow-black/50 backdrop-blur">
     {#if failure}
-      <Alert title="The server could not be created">{failure}</Alert>
+      <Alert title={t('The server could not be created')}>{failure}</Alert>
     {/if}
     <div class="flex flex-wrap items-center justify-end gap-2">
       {#if submitted && (Object.keys(errors).length > 0 || invalidExtraSetting !== undefined)}
-        <p class="mr-auto px-1 text-sm text-danger-fg" role="alert">Fix the highlighted fields to continue.</p>
+        <p class="mr-auto px-1 text-sm text-danger-fg" role="alert">{t('Fix the highlighted fields to continue.')}</p>
       {/if}
-      <a href="/" use:link class="btn btn-secondary">Cancel</a>
+      <a href="/" use:link class="btn btn-secondary">{t('Cancel')}</a>
       <button type="submit" class="btn btn-primary" disabled={submitting || catalogStale}>
         {#if submitting}
           <LoaderCircle class="size-4 animate-spin" />
-          Creating…
+          {t('Creating…')}
         {:else}
           <Plus class="size-4" />
-          Create Server
+          {t('Create Server')}
         {/if}
       </button>
     </div>

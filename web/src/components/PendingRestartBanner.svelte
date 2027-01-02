@@ -3,6 +3,7 @@
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import type { ServerView } from '../lib/api';
+  import { t, tn } from '../lib/i18n.svelte';
   import { lifecycle } from '../lib/lifecycle.svelte';
   import { pendingLabel } from '../lib/settings-meta';
   import DisconnectConfirm from './DisconnectConfirm.svelte';
@@ -29,10 +30,14 @@
   <TriangleAlert class="size-5 shrink-0" />
   <div class="min-w-0 flex-1 basis-60 space-y-1.5">
     <p class="font-semibold">
-      {changes.length === 1 ? '1 change is' : `${changes.length} changes are`} saved but not active yet
+      {tn(
+        '{count} change is saved but not active yet',
+        '{count} changes are saved but not active yet',
+        changes.length,
+      )}
     </p>
     <p class="text-xs text-warn-fg/80">
-      Restart the server to apply them. Map generation settings only affect newly generated maps.
+      {t('Restart the server to apply them. Map generation settings only affect newly generated maps.')}
     </p>
     <ul class="flex flex-wrap gap-1.5">
       {#each changes.slice(0, LISTED) as change (change)}
@@ -42,7 +47,7 @@
       {/each}
       {#if changes.length > LISTED}
         <li class="self-center text-xs" title={changes.slice(LISTED).map(pendingLabel).join(', ')}>
-          +{changes.length - LISTED} more
+          {tn('+{count} more', '+{count} more', changes.length - LISTED)}
         </li>
       {/if}
     </ul>
@@ -55,10 +60,10 @@
   >
     {#if pending === 'restart'}
       <LoaderCircle class="size-4 animate-spin" />
-      Restarting…
+      {t('Restarting…')}
     {:else}
       <RotateCw class="size-4" />
-      Restart now
+      {t('Restart now')}
     {/if}
   </button>
 </div>

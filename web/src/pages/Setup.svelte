@@ -9,6 +9,7 @@
   import { ApiError } from '../lib/api';
   import { auth } from '../lib/auth.svelte';
   import { utf8Length } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
 
   /** The account comes first, then the offer to protect it better. */
   type Step = 'account' | 'offer' | 'two-factor';
@@ -30,16 +31,16 @@
   const errors = $derived.by((): Partial<Record<Field, string>> => {
     const result: Partial<Record<Field, string>> = {};
     if (auth.setupTokenRequired && setupToken.trim() === '') {
-      result.token = 'Enter the one-time setup token from the container logs.';
+      result.token = t('Enter the one-time setup token from the container logs.');
     }
     const name = username.trim();
-    if (name.length < 3 || name.length > 64) result.username = 'Use 3 to 64 characters.';
+    if (name.length < 3 || name.length > 64) result.username = t('Use 3 to 64 characters.');
     else if (!USERNAME_PATTERN.test(name)) {
-      result.username = 'Only letters, digits, “.”, “_” and “-” are allowed.';
+      result.username = t('Only letters, digits, “.”, “_” and “-” are allowed.');
     }
-    if (password.length < 8) result.password = 'Use at least 8 characters.';
-    else if (utf8Length(password) > 128) result.password = 'Use at most 128 bytes.';
-    if (confirm !== password) result.confirm = 'The passwords do not match.';
+    if (password.length < 8) result.password = t('Use at least 8 characters.');
+    else if (utf8Length(password) > 128) result.password = t('Use at most 128 bytes.');
+    if (confirm !== password) result.confirm = t('The passwords do not match.');
     return result;
   });
 
@@ -74,8 +75,8 @@
 
 {#if step === 'account'}
   <AuthLayout
-    title="Create admin account"
-    description="This account controls every server on this manager."
+    title={t('Create admin account')}
+    description={t('This account controls every server on this manager.')}
   >
     <form class="space-y-3" novalidate onsubmit={submit}>
       {#if failure}
@@ -85,8 +86,10 @@
       {#if auth.setupTokenRequired}
         <FormField
           id="setup-token"
-          label="Setup token"
-          hint="Printed in the manager startup logs (docker compose logs openttd-manager)."
+          label={t('Setup token')}
+          hint={t('Printed in the manager startup logs ({command}).', {
+            command: 'docker compose logs openttd-manager',
+          })}
           error={shown('token')}
         >
           <!-- svelte-ignore a11y_autofocus -->
@@ -98,7 +101,7 @@
             spellcheck="false"
             required
             autofocus
-            placeholder="Paste the one-time token from logs"
+            placeholder={t('Paste the one-time token from logs')}
             aria-invalid={shown('token') !== undefined}
             aria-describedby="setup-token-help"
             bind:value={setupToken}
@@ -109,8 +112,8 @@
 
       <FormField
         id="setup-username"
-        label="Username"
-        hint="3–64 characters: letters, digits, . _ -"
+        label={t('Username')}
+        hint={t('3–64 characters: letters, digits, . _ -')}
         error={shown('username')}
       >
         <!-- svelte-ignore a11y_autofocus -->
@@ -129,7 +132,12 @@
         />
       </FormField>
 
-      <FormField id="setup-password" label="Password" hint="At least 8 characters." error={shown('password')}>
+      <FormField
+        id="setup-password"
+        label={t('Password')}
+        hint={t('At least 8 characters.')}
+        error={shown('password')}
+      >
         <PasswordInput
           id="setup-password"
           autocomplete="new-password"
@@ -140,7 +148,7 @@
         />
       </FormField>
 
-      <FormField id="setup-confirm" label="Confirm password" error={shown('confirm')}>
+      <FormField id="setup-confirm" label={t('Confirm password')} error={shown('confirm')}>
         <PasswordInput
           id="setup-confirm"
           autocomplete="new-password"
@@ -154,36 +162,38 @@
       <button type="submit" class="btn btn-primary w-full !py-2" disabled={submitting}>
         {#if submitting}
           <LoaderCircle class="size-4 animate-spin" />
-          Creating account…
+          {t('Creating account…')}
         {:else}
-          Create account
+          {t('Create account')}
         {/if}
       </button>
     </form>
   </AuthLayout>
 {:else}
   <AuthLayout
-    title="Protect your account"
-    description="Two-factor authentication asks for a code from your phone when you sign in."
+    title={t('Protect your account')}
+    description={t('Two-factor authentication asks for a code from your phone when you sign in.')}
   >
     {#if step === 'offer'}
       <div class="space-y-3">
         <p class="text-sm text-muted">
-          This account controls every server. With an authenticator app, a leaked or guessed password
-          is not enough to take it over. It takes a minute.
+          {t(
+            'This account controls every server. With an authenticator app, a leaked or guessed password is not enough to take it over.',
+          )}
+          {t('It takes a minute.')}
         </p>
         <button type="button" class="btn btn-primary w-full !py-2" onclick={() => (step = 'two-factor')}>
           <ShieldCheck class="size-4" />
-          Set up two-factor
+          {t('Set up two-factor')}
         </button>
         <button type="button" class="btn btn-secondary w-full !py-2" onclick={() => auth.finishSetup()}>
-          Skip for now
+          {t('Skip for now')}
         </button>
       </div>
     {:else}
       <TwoFactorSetup
         knownPassword={password}
-        cancelLabel="Skip for now"
+        cancelLabel={t('Skip for now')}
         oncancel={() => auth.finishSetup()}
         ondone={() => auth.finishSetup()}
       />

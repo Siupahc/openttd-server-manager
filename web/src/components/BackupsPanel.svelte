@@ -19,6 +19,7 @@
   import { now } from '../lib/clock';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes, formatDateTime, formatRelative } from '../lib/format';
+  import { msg, rich, t, tn } from '../lib/i18n.svelte';
   import { LiveResource } from '../lib/live.svelte';
   import { isActive } from '../lib/server-meta';
   import { servers } from '../lib/servers.svelte';
@@ -51,7 +52,7 @@
   let restoring = $state<string | null>(null);
   let restoreBusy = $state(false);
 
-  const STOP_FIRST = 'Stop the server before restoring a backup';
+  const STOP_FIRST = msg('Stop the server before restoring a backup');
   const active = $derived(isActive(server.runtime.state));
 
   const backups = $derived(
@@ -67,10 +68,10 @@
     creating = true;
     try {
       const file = await createBackup(server.id, includeAutosaves);
-      toasts.success('Backup created', `${file.name} · ${formatBytes(file.sizeBytes)}`);
+      toasts.success(t('Backup created'), `${file.name} · ${formatBytes(file.sizeBytes)}`);
       session.changed();
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error('Could not create the backup', errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not create the backup'), errorMessage(error));
     } finally {
       creating = false;
     }
@@ -85,10 +86,13 @@
       const result = await restoreBackup(server.id, name);
       servers.upsert(result.server, since);
       const count = result.restoredFiles?.length ?? 0;
-      toasts.success('Backup restored', `${count} ${count === 1 ? 'file' : 'files'} restored from ${name}`);
+      toasts.success(
+        t('Backup restored'),
+        tn('{count} file restored from {name}', '{count} files restored from {name}', count, { name }),
+      );
       session.changed();
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not restore ${name}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not restore {name}', { name }), errorMessage(error));
     } finally {
       restoreBusy = false;
       restoring = null;
@@ -101,10 +105,10 @@
     busy = true;
     try {
       await deleteBackup(server.id, name);
-      toasts.success('Backup deleted', name);
+      toasts.success(t('Backup deleted'), name);
       session.changed();
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not delete ${name}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not delete {name}', { name }), errorMessage(error));
     } finally {
       busy = false;
       deleting = null;
@@ -114,33 +118,37 @@
 
 <div class="space-y-4">
   {#if session.error}
-    <Alert title={session.data ? 'The backups may be out of date' : 'Could not load the backups'}>
+    <Alert title={session.data ? t('The backups may be out of date') : t('Could not load the backups')}>
       {session.error}
       <button type="button" class="ml-2 underline underline-offset-2" onclick={() => session.load()}>
-        Retry
+        {t('Retry')}
       </button>
     </Alert>
   {/if}
 
   <div class="grid items-start gap-4 lg:grid-cols-2">
-    <Card title="Backup now" description="Archive the configuration, savegames and NewGRFs">
+    <Card title={t('Backup now')} description={t('Archive the configuration, savegames and NewGRFs')}>
       <div class="space-y-3 p-4 sm:p-5">
         <label class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
           <input type="checkbox" class="checkbox" disabled={creating} bind:checked={includeAutosaves} />
-          Include autosaves
+          {t('Include autosaves')}
         </label>
         <button type="button" class="btn btn-primary" disabled={creating} onclick={create}>
           {#if creating}
             <LoaderCircle class="size-4 animate-spin" />
-            Creating backup…
+            {t('Creating backup…')}
           {:else}
             <Archive class="size-4" />
-            Backup now
+            {t('Backup now')}
           {/if}
         </button>
         <p class="flex items-start gap-2 text-xs text-subtle">
           <ShieldCheck class="mt-px size-3.5 shrink-0 text-ok-fg" />
-          <span><code class="font-mono">secrets.cfg</code> is never included in backups, so keep your passwords elsewhere.</span>
+          <span>
+            {#each rich(t('<code>secrets.cfg</code> is never included in backups, so keep your passwords elsewhere.')) as part, index (index)}
+              {#if part.slot === 'code'}<code class="font-mono">{part.text}</code>{:else}{part.text}{/if}
+            {/each}
+          </span>
         </p>
       </div>
     </Card>
@@ -156,13 +164,13 @@
     {/if}
   </div>
 
-  <Card title="Archives" description="Updated live">
+  <Card title={t('Archives')} description={t('Updated live')}>
     {#snippet actions()}
       <button
         type="button"
         class="btn btn-secondary !px-2 !py-1.5"
-        aria-label="Refresh the list"
-        title="Refresh"
+        aria-label={t('Refresh the list')}
+        title={t('Refresh')}
         disabled={session.loading}
         onclick={() => session.load()}
       >
@@ -174,19 +182,19 @@
       <p class="flex items-center justify-center gap-2 py-10 text-sm text-subtle" role="status">
         {#if session.loading}
           <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-          Loading backups…
+          {t('Loading backups…')}
         {:else}
-          The backups are not available.
+          {t('The backups are not available.')}
         {/if}
       </p>
     {:else if backups.length === 0}
       <div class="px-4 py-10 text-center text-sm text-subtle">
         <Archive class="mx-auto mb-2 size-6 text-faint" />
-        No backup yet.
+        {t('No backup yet.')}
       </div>
     {:else}
       {#if active}
-        <p class="border-b border-line px-4 py-2 text-xs text-subtle sm:px-5">{STOP_FIRST}.</p>
+        <p class="border-b border-line px-4 py-2 text-xs text-subtle sm:px-5">{t(STOP_FIRST)}.</p>
       {/if}
       <ul class="divide-y divide-line/70">
         {#each backups as file (file.name)}
@@ -204,29 +212,29 @@
                 class="btn btn-secondary !px-2.5 !py-1 text-xs"
                 href={backupDownloadUrl(server.id, file.name)}
                 download={file.name}
-                aria-label="Download {file.name}"
+                aria-label={t('Download {name}', { name: file.name })}
               >
                 <Download class="size-3.5" />
-                Download .tar.gz
+                {t('Download .tar.gz')}
               </a>
               <!-- Disabled buttons do not reliably show their own tooltip. -->
-              <span title={active ? STOP_FIRST : 'Restore this backup'}>
+              <span title={active ? t(STOP_FIRST) : t('Restore this backup')}>
                 <button
                   type="button"
                   class="btn btn-secondary !px-2.5 !py-1 text-xs"
-                  aria-label="Restore {file.name}"
+                  aria-label={t('Restore {name}', { name: file.name })}
                   disabled={active || busy || restoreBusy}
                   onclick={() => (restoring = file.name)}
                 >
                   <ArchiveRestore class="size-3.5" />
-                  Restore
+                  {t('Restore')}
                 </button>
               </span>
               <button
                 type="button"
                 class="btn btn-secondary !px-2 !py-1.5 !text-danger-fg"
-                aria-label="Delete {file.name}"
-                title="Delete"
+                aria-label={t('Delete {name}', { name: file.name })}
+                title={t('Delete')}
                 disabled={busy || restoreBusy}
                 onclick={() => (deleting = file.name)}
               >
@@ -242,22 +250,26 @@
 
 {#if deleting !== null}
   <ConfirmModal
-    title="Delete this backup?"
-    confirmLabel="Delete backup"
+    title={t('Delete this backup?')}
+    confirmLabel={t('Delete backup')}
     {busy}
     onconfirm={confirmDelete}
     oncancel={() => {
       if (!busy) deleting = null;
     }}
   >
-    <p><code class="font-mono break-all text-fg">{deleting}</code> is deleted permanently.</p>
+    <p>
+      {#each rich(t('{file} is deleted permanently.')) as part, index (index)}
+        {#if part.slot === 'file'}<code class="font-mono break-all text-fg">{deleting}</code>{:else}{part.text}{/if}
+      {/each}
+    </p>
   </ConfirmModal>
 {/if}
 
 {#if restoring !== null}
   <ConfirmModal
-    title="Restore this backup?"
-    confirmLabel={restoreBusy ? 'Restoring…' : 'Restore backup'}
+    title={t('Restore this backup?')}
+    confirmLabel={restoreBusy ? t('Restoring…') : t('Restore backup')}
     busy={restoreBusy}
     confirmDisabled={active}
     onconfirm={confirmRestore}
@@ -265,19 +277,27 @@
       if (!restoreBusy) restoring = null;
     }}
   >
-    <p><code class="font-mono break-all text-fg">{restoring}</code> is restored onto this server.</p>
+    <p>
+      {#each rich(t('{file} is restored onto this server.')) as part, index (index)}
+        {#if part.slot === 'file'}<code class="font-mono break-all text-fg">{restoring}</code>{:else}{part.text}{/if}
+      {/each}
+    </p>
     <p class="text-warn-fg">
-      <strong>Replaces</strong> <code class="font-mono">openttd.cfg</code>,
-      <code class="font-mono">private.cfg</code>, <code class="font-mono">save/</code>,
-      <code class="font-mono">scenario/</code> and <code class="font-mono">newgrf/</code> with the
-      contents of this archive.
+      {#each rich(t('<strong>Replaces</strong> <code>openttd.cfg</code>, <code>private.cfg</code>, <code>save/</code>, <code>scenario/</code> and <code>newgrf/</code> with the contents of this archive.')) as part, index (index)}
+        {#if part.slot === 'strong'}<strong>{part.text}</strong>
+        {:else if part.slot === 'code'}<code class="font-mono">{part.text}</code>
+        {:else}{part.text}{/if}
+      {/each}
     </p>
     <p>
-      <strong class="text-fg">Preserves</strong> <code class="font-mono">secrets.cfg</code>
-      (passwords), the allocated ports and the bind addresses.
+      {#each rich(t('<strong>Preserves</strong> <code>secrets.cfg</code> (passwords), the allocated ports and the bind addresses.')) as part, index (index)}
+        {#if part.slot === 'strong'}<strong class="text-fg">{part.text}</strong>
+        {:else if part.slot === 'code'}<code class="font-mono">{part.text}</code>
+        {:else}{part.text}{/if}
+      {/each}
     </p>
     {#if active}
-      <p class="text-danger-fg" role="alert">{STOP_FIRST}.</p>
+      <p class="text-danger-fg" role="alert">{t(STOP_FIRST)}.</p>
     {/if}
   </ConfirmModal>
 {/if}

@@ -162,12 +162,18 @@ type ServerView struct {
 	Flavor string `json:"flavor"`
 	// PublicStatus tells whether GET /api/v1/public/servers/{id} answers without
 	// a login; PublicHost is the hostname or IP shown in invites (may be empty).
-	PublicStatus bool          `json:"publicStatus"`
-	PublicHost   string        `json:"publicHost"`
-	CreatedAt    time.Time     `json:"createdAt"`
-	UpdatedAt    time.Time     `json:"updatedAt"`
-	Config       ConfigSummary `json:"config"`
-	Runtime      RuntimeState  `json:"runtime"`
+	PublicStatus bool   `json:"publicStatus"`
+	PublicHost   string `json:"publicHost"`
+	// AdminAccess tells whether the admin port of the server is meant for other
+	// tools too, such as a metrics exporter: Manager.GetAdminAccess then tells
+	// its password. AdminPort is only set if so; the admin port of every other
+	// server stays internal.
+	AdminAccess bool          `json:"adminAccess"`
+	AdminPort   int           `json:"adminPort,omitempty"`
+	CreatedAt   time.Time     `json:"createdAt"`
+	UpdatedAt   time.Time     `json:"updatedAt"`
+	Config      ConfigSummary `json:"config"`
+	Runtime     RuntimeState  `json:"runtime"`
 }
 
 // CreateRequest describes a new server. Zero values of optional fields select

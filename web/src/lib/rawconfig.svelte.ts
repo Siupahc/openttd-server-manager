@@ -3,6 +3,7 @@ import { untrack } from 'svelte';
 import { ApiError, getRawConfig, putRawConfig, type RawConfigFileName } from './api';
 import { errorMessage, isUnauthorized } from './errors';
 import { utf8Length } from './format';
+import { t } from './i18n.svelte';
 import { servers } from './servers.svelte';
 import { ws } from './ws.svelte';
 
@@ -10,6 +11,7 @@ import { ws } from './ws.svelte';
 export const MAX_RAW_BYTES = 512 * 1024;
 
 export interface RawSaveError {
+  /** Translated when the failure happened. */
   title: string;
   message: string;
 }
@@ -23,10 +25,10 @@ function describeFailure(error: unknown): RawSaveError {
   const status = error instanceof ApiError ? error.status : 0;
   const title =
     status === 400
-      ? 'The file was rejected by validation'
+      ? t('The file was rejected by validation')
       : status === 403
-        ? 'This change is not allowed'
-        : 'The file could not be saved';
+        ? t('This change is not allowed')
+        : t('The file could not be saved');
   return { title, message: errorMessage(error) };
 }
 

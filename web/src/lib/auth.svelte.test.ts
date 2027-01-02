@@ -29,6 +29,7 @@ const user: User = {
   createdAt: '',
   updatedAt: '',
   twoFactorEnabled: false,
+  language: '',
 };
 
 type Answer = { status: number; body?: unknown } | 'offline';

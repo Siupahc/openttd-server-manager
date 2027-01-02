@@ -9,6 +9,7 @@
   import System from '../pages/System.svelte';
   import Webhooks from '../pages/Webhooks.svelte';
   import { focusPageTitle } from '../lib/dialog';
+  import { t } from '../lib/i18n.svelte';
   import { router } from '../lib/router.svelte';
   import { servers } from '../lib/servers.svelte';
   import { system } from '../lib/system.svelte';
@@ -17,7 +18,7 @@
   import Topbar from './Topbar.svelte';
   import UpdateBanner from './UpdateBanner.svelte';
 
-  /** The frame of the signed in application. */
+  /** The frame of the signed in application. `title` comes translated. */
   let { title }: { title: string } = $props();
 
   const COLLAPSED_KEY = 'ottd.sidebar.collapsed';
@@ -98,8 +99,8 @@
 
     {#if lost}
       <div class="mb-4 sm:mb-6">
-        <Alert tone="warn" title="Connection to the manager lost">
-          Servers, players and logs are shown as last received. They update on their own once the manager answers again.
+        <Alert tone="warn" title={t('Connection to the manager lost')}>
+          {t('Servers, players and logs are shown as last received. They update on their own once the manager answers again.')}
         </Alert>
       </div>
     {/if}

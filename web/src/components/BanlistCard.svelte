@@ -7,6 +7,7 @@
   import type { ServerView } from '../lib/api';
   import { checkReason, type BansSession } from '../lib/bans.svelte';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { t, tn } from '../lib/i18n.svelte';
   import { gameBlocker, isActive } from '../lib/server-meta';
   import { toasts } from '../lib/toasts.svelte';
   import Card from './Card.svelte';
@@ -39,7 +40,7 @@
     failure = null;
     try {
       await session.add(address, reason.trim() || undefined);
-      toasts.success('Address banned', address);
+      toasts.success(t('Address banned'), address);
       ip = '';
       reason = '';
     } catch (error) {
@@ -54,25 +55,25 @@
     removing.add(entry);
     try {
       await session.remove(entry);
-      toasts.success('Address unbanned', entry);
+      toasts.success(t('Address unbanned'), entry);
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not unban ${entry}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not unban {address}', { address: entry }), errorMessage(error));
     } finally {
       removing.delete(entry);
     }
   }
 </script>
 
-<Card title="Banned addresses" description="Saved with the server and kept across restarts">
+<Card title={t('Banned addresses')} description={t('Saved with the server and kept across restarts')}>
   {#snippet actions()}
     {#if session.bans !== null}
-      <span class="badge font-mono tabular-nums">{bans.length}<span class="sr-only"> banned</span></span>
+      <span class="badge font-mono tabular-nums">{bans.length}<span class="sr-only"> {tn('banned address', 'banned addresses', bans.length)}</span></span>
     {/if}
     <button
       type="button"
       class="btn btn-secondary !px-2 !py-1.5"
-      aria-label="Refresh the ban list"
-      title="Refresh"
+      aria-label={t('Refresh the ban list')}
+      title={t('Refresh')}
       disabled={session.loading}
       onclick={() => session.load()}
     >
@@ -81,12 +82,12 @@
   {/snippet}
 
   <form class="space-y-2 border-b border-line px-4 py-3 sm:px-5" novalidate onsubmit={add}>
-    <label for="{id}-ip" class="block text-xs font-medium text-fg-soft">Ban IP / CIDR</label>
+    <label for="{id}-ip" class="block text-xs font-medium text-fg-soft">{t('Ban IP / CIDR')}</label>
     <input
       id="{id}-ip"
       type="text"
       class="input !py-1.5 font-mono"
-      placeholder="192.0.2.55 or 192.0.2.0/24"
+      placeholder={t('192.0.2.55 or 192.0.2.0/24')}
       autocomplete="off"
       autocapitalize="off"
       spellcheck="false"
@@ -99,8 +100,8 @@
       <input
         type="text"
         class="input !py-1.5"
-        aria-label="Reason (optional)"
-        placeholder="Reason (optional)"
+        aria-label={t('Reason (optional)')}
+        placeholder={t('Reason (optional)')}
         autocomplete="off"
         aria-invalid={reasonError !== undefined}
         disabled={blocker !== null || adding}
@@ -117,7 +118,7 @@
         {:else}
           <Ban class="size-4" />
         {/if}
-        Ban
+        {t('Ban')}
       </button>
     </div>
     {#if failure || reasonError}
@@ -129,8 +130,8 @@
 
   {#if session.error}
     <p class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg sm:px-5" role="alert">
-      <span>Could not load the ban list: {session.error}</span>
-      <button type="button" class="underline underline-offset-2" onclick={() => session.load()}>Retry</button>
+      <span>{t('Could not load the ban list: {error}', { error: session.error })}</span>
+      <button type="button" class="underline underline-offset-2" onclick={() => session.load()}>{t('Retry')}</button>
     </p>
   {/if}
 
@@ -138,15 +139,15 @@
     <p class="flex items-center justify-center gap-2 py-8 text-sm text-subtle" role="status">
       {#if session.loading}
         <LoaderCircle class="size-4 animate-spin motion-reduce:animate-none" />
-        Loading the ban list…
+        {t('Loading the ban list…')}
       {:else}
-        The ban list is not available.
+        {t('The ban list is not available.')}
       {/if}
     </p>
   {:else if bans.length === 0}
     <div class="px-4 py-8 text-center text-sm text-subtle">
       <ShieldCheck class="mx-auto mb-2 size-6 text-faint" />
-      Nobody is banned
+      {t('Nobody is banned')}
     </div>
   {:else}
     <ul class="max-h-96 divide-y divide-line/70 overflow-y-auto">
@@ -157,14 +158,14 @@
             type="button"
             class="btn btn-secondary !px-2.5 !py-1 text-xs"
             title={blocker ?? undefined}
-            aria-label="Unban {entry}"
+            aria-label={t('Unban {address}', { address: entry })}
             disabled={blocker !== null || removing.has(entry)}
             onclick={() => unban(entry)}
           >
             {#if removing.has(entry)}
               <LoaderCircle class="size-3.5 animate-spin" />
             {/if}
-            Unban
+            {t('Unban')}
           </button>
         </li>
       {/each}

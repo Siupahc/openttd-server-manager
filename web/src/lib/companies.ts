@@ -1,5 +1,6 @@
 /** Reading and naming the companies of a running game. */
 import type { Company, EconomySnapshot, VehicleCounts } from './api';
+import { msg, t } from './i18n.svelte';
 
 export const SPECTATOR_ID = 255;
 export const JOINING_ID = 254;
@@ -45,7 +46,7 @@ export function companyNumber(id: number): string {
 }
 
 export function companyName(company: { name: string }, id: number): string {
-  return company.name || `Company ${companyNumber(id)}`;
+  return company.name || t('Company {number}', { number: companyNumber(id) });
 }
 
 export interface Affiliation {
@@ -59,20 +60,24 @@ export function affiliation(
   companyId: number,
   companies: readonly Pick<Company, 'id' | 'name' | 'colour'>[],
 ): Affiliation {
-  if (companyId === SPECTATOR_ID) return { label: 'Spectator', colour: null };
-  if (companyId === JOINING_ID) return { label: 'Joining', colour: null };
+  if (companyId === SPECTATOR_ID) return { label: t('Spectator'), colour: null };
+  if (companyId === JOINING_ID) return { label: t('Joining'), colour: null };
   const company = companies.find((candidate) => candidate.id === companyId);
   if (company) return { label: companyName(company, companyId), colour: company.colour };
   const known = companyId >= 0 && companyId <= 14;
-  return { label: known ? `Company ${companyNumber(companyId)}` : 'Unknown', colour: null };
+  return {
+    label: known ? t('Company {number}', { number: companyNumber(companyId) }) : t('Unknown'),
+    colour: null,
+  };
 }
 
+/** The labels are marked for translation: pass them to `t()` where they are shown. */
 export const VEHICLE_KINDS: readonly { key: keyof VehicleCounts; label: string; station: string }[] = [
-  { key: 'trains', label: 'Trains', station: 'Rail stations' },
-  { key: 'trucks', label: 'Trucks', station: 'Truck stops' },
-  { key: 'buses', label: 'Buses', station: 'Bus stops' },
-  { key: 'planes', label: 'Planes', station: 'Airports' },
-  { key: 'ships', label: 'Ships', station: 'Docks' },
+  { key: 'trains', label: msg('Trains'), station: msg('Rail stations') },
+  { key: 'trucks', label: msg('Trucks'), station: msg('Truck stops') },
+  { key: 'buses', label: msg('Buses'), station: msg('Bus stops') },
+  { key: 'planes', label: msg('Planes'), station: msg('Airports') },
+  { key: 'ships', label: msg('Ships'), station: msg('Docks') },
 ];
 
 export function totalCount(counts: VehicleCounts): number {

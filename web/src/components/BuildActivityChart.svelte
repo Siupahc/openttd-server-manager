@@ -3,6 +3,7 @@
   import { CATEGORIES } from '../lib/build-activity.svelte';
   import { niceTicks } from '../lib/chart';
   import { formatNumber } from '../lib/format';
+  import { i18n, t, tn } from '../lib/i18n.svelte';
 
   interface Props {
     data: BuildActivity;
@@ -27,13 +28,16 @@
   const MAX_BAR = 24;
   const X_TICK_SPACING = 96;
 
-  const timeOnly = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-  const dayOnly = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
-  const dayAndTime = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
+  /** The date formats of the axis and the tooltip, in the language of the UI. */
+  const formats = $derived({
+    timeOnly: new Intl.DateTimeFormat(i18n.tag, { hour: '2-digit', minute: '2-digit' }),
+    dayOnly: new Intl.DateTimeFormat(i18n.tag, { day: 'numeric', month: 'short' }),
+    dayAndTime: new Intl.DateTimeFormat(i18n.tag, {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
   });
 
   let width = $state(0);
@@ -48,11 +52,20 @@
     width === 0 ? 1 : Math.max(1, Math.ceil((MIN_SLOT * data.bucketCount) / innerWidth)),
   );
   const barCount = $derived(Math.ceil(data.bucketCount / joined));
-  const barLength = $derived.by((): string => {
+  /** Whose actions the bars count, and over how long each. */
+  const legend = $derived.by((): string => {
+    const who = subject ?? t('All players');
     const minutes = data.bucketMinutes * joined;
-    if (minutes === 1) return 'minute';
-    if (minutes % 60 !== 0) return `${minutes} minutes`;
-    return minutes === 60 ? 'hour' : `${minutes / 60} hours`;
+    if (minutes === 1) return t('{subject}, actions per minute', { subject: who });
+    if (minutes % 60 !== 0) {
+      return tn('{subject}, actions per {count} minute', '{subject}, actions per {count} minutes', minutes, {
+        subject: who,
+      });
+    }
+    if (minutes === 60) return t('{subject}, actions per hour', { subject: who });
+    return tn('{subject}, actions per {count} hour', '{subject}, actions per {count} hours', minutes / 60, {
+      subject: who,
+    });
   });
   const slot = $derived(innerWidth / barCount);
   const barWidth = $derived(Math.max(1, Math.min(MAX_BAR, slot - 2)));
@@ -97,11 +110,12 @@
   }
 
   function tickLabel(index: number): string {
-    if (data.range === '30d') return dayOnly.format(startOf(index));
-    return (data.range === '7d' ? dayAndTime : timeOnly).format(startOf(index));
+    if (data.range === '30d') return formats.dayOnly.format(startOf(index));
+    return (data.range === '7d' ? formats.dayAndTime : formats.timeOnly).format(startOf(index));
   }
 
   function period(index: number): string {
+    const { timeOnly, dayOnly, dayAndTime } = formats;
     if (data.bucketMinutes * joined === 1) return dayAndTime.format(startOf(index));
     const [start, end] = [startOf(index), startOf(index + 1)];
     const sameDay = dayOnly.format(start) === dayOnly.format(end);
@@ -148,14 +162,14 @@
 </script>
 
 <div class="space-y-3">
-  <ul class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-soft" aria-label="Kinds of actions">
+  <ul class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-soft" aria-label={t('Kinds of actions')}>
     {#each used as category (category.key)}
       <li class="flex items-center gap-1.5">
         <span class="size-2.5 {category.dot}" aria-hidden="true"></span>
-        {category.label}
+        {t(category.label)}
       </li>
     {/each}
-    <li class="ml-auto max-w-full truncate text-muted">{subject ?? 'All players'}, actions per {barLength}</li>
+    <li class="ml-auto max-w-full truncate text-muted">{legend}</li>
   </ul>
 
   <div class="relative min-w-0" bind:clientWidth={width}>
@@ -168,7 +182,11 @@
         height={HEIGHT}
         class="block touch-pan-y select-none"
         role="img"
-        aria-label="Actions of {subject ?? 'all players'} over time, by kind. Use the arrow keys to read values, or the table below."
+        aria-label={subject === null
+          ? t('Actions of all players over time, by kind. Use the arrow keys to read values, or the table below.')
+          : t('Actions of {player} over time, by kind. Use the arrow keys to read values, or the table below.', {
+              player: subject,
+            })}
         tabindex="0"
         onpointermove={track}
         onpointerdown={track}
@@ -232,13 +250,13 @@
       >
         <p class="font-semibold text-fg-strong">{period(hover.bar.index)}</p>
         <p class="mb-1 text-subtle">
-          {formatNumber(hover.bar.total)} action{hover.bar.total === 1 ? '' : 's'}
+          {tn('{count} action', '{count} actions', hover.bar.total, { count: formatNumber(hover.bar.total) })}
         </p>
         <ul class="space-y-0.5">
           {#each CATEGORIES.filter(({ key }) => hover.bar.counts[key] > 0) as category (category.key)}
             <li class="flex items-center gap-2">
               <span class="size-2 {category.dot}" aria-hidden="true"></span>
-              <span class="flex-1 text-fg-soft">{category.label}</span>
+              <span class="flex-1 text-fg-soft">{t(category.label)}</span>
               <span class="font-mono text-fg-strong tabular-nums">
                 {formatNumber(hover.bar.counts[category.key])}
               </span>
@@ -250,18 +268,18 @@
   </div>
 
   <details class="text-xs" bind:open={tableOpen}>
-    <summary class="w-fit text-muted hover:text-fg-strong">Show as table</summary>
+    <summary class="w-fit text-muted hover:text-fg-strong">{t('Show as table')}</summary>
     {#if tableOpen}
       <div class="mt-2 max-h-64 overflow-auto rounded-lg border border-line">
         <table class="w-full text-right whitespace-nowrap">
-          <caption class="sr-only">Actions by time and kind, newest first</caption>
+          <caption class="sr-only">{t('Actions by time and kind, newest first')}</caption>
           <thead class="sticky top-0 bg-surface text-muted">
             <tr>
-              <th scope="col" class="px-3 py-1.5 text-left font-medium">Time</th>
+              <th scope="col" class="px-3 py-1.5 text-left font-medium">{t('Time')}</th>
               {#each used as category (category.key)}
-                <th scope="col" class="px-3 py-1.5 font-medium">{category.label}</th>
+                <th scope="col" class="px-3 py-1.5 font-medium">{t(category.label)}</th>
               {/each}
-              <th scope="col" class="px-3 py-1.5 font-medium">Total</th>
+              <th scope="col" class="px-3 py-1.5 font-medium">{t('Total')}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-line/70 font-mono tabular-nums">

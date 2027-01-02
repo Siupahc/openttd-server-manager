@@ -2,12 +2,9 @@ package server
 
 import "fmt"
 
-// The admin ports come from a range of their own that must stay unpublished:
-// OpenTTD cannot bind the admin port to loopback only.
-const (
-	AdminPortRangeStart = 14000
-	AdminPortRangeEnd   = 14999
-)
+// The admin ports come from a range of their own (config.Config.AdminPortRange):
+// OpenTTD cannot bind the admin port to loopback only, so that range is only
+// published for the servers whose admin port other tools are to reach.
 
 const maxPort = 65535
 

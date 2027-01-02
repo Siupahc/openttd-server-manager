@@ -5,12 +5,14 @@
  * `<html data-theme>`, the stored preference and the browser chrome colour in
  * step when the user switches.
  */
+import { msg } from './i18n.svelte';
 
 export type ThemeName = 'signal' | 'pixel';
 
 export interface ThemeOption {
   value: ThemeName;
   label: string;
+  /** In English: translate it where it is shown. */
   description: string;
   /** Canvas, surface and accent, for previews. */
   swatches: readonly [string, string, string];
@@ -20,13 +22,13 @@ export const THEMES: readonly ThemeOption[] = [
   {
     value: 'signal',
     label: 'Signal',
-    description: 'Graphite and signal lamps, condensed type, split-flap figures.',
+    description: msg('Graphite and signal lamps, condensed type, split-flap figures.'),
     swatches: ['#0c0d0f', '#131518', '#ff6a13'],
   },
   {
     value: 'pixel',
     label: 'Pixel',
-    description: 'Warm bevelled panels and pixel type, after the classic game look.',
+    description: msg('Warm bevelled panels and pixel type, after the classic game look.'),
     swatches: ['#17120e', '#261e17', '#ff7a1a'],
   },
 ];

@@ -1,0 +1,310 @@
+import type { Messages } from '../../lib/i18n.svelte';
+
+/** The application shell, the dashboard, the public status page, webhooks and the shared building blocks. */
+const messages: Messages = {
+  // App.svelte
+  Loading: 'Načítání',
+  Setup: 'Úvodní nastavení',
+  'Sign in': 'Přihlásit se',
+  'Server error': 'Chyba serveru',
+  'Could not reach the manager': 'Manager není dostupný',
+  Retry: 'Zkusit znovu',
+  'Connecting to the manager…': 'Připojování k manageru…',
+  'Leave without saving?': 'Odejít bez uložení?',
+  'Discard and leave': 'Zahodit a odejít',
+  'What is on this page is not saved and will be lost.': 'Změny na této stránce nejsou uložené a budou ztraceny.',
+
+  // components/AppShell.svelte
+  'Connection to the manager lost': 'Spojení s managerem bylo ztraceno',
+  'Servers, players and logs are shown as last received. They update on their own once the manager answers again.':
+    'Servery, hráči a logy se zobrazují tak, jak byly naposledy přijaty. Jakmile manager znovu odpoví, samy se aktualizují.',
+
+  // components/Sidebar.svelte
+  Dashboard: 'Přehled',
+  NewGRFs: 'NewGRF',
+  Webhooks: 'Webhooky',
+  System: 'Systém',
+  'Close navigation': 'Zavřít navigaci',
+  'Server control panel': 'Ovládací panel serverů',
+  Main: 'Hlavní',
+  Servers: 'Servery',
+  'Create Server': 'Vytvořit server',
+  'No servers yet': 'Zatím žádné servery',
+  'Loading…': 'Načítá se…',
+  'Connected players': 'Připojení hráči',
+  'Signed in as {username}': 'Přihlášený uživatel: {username}',
+  'Log out {username}': 'Odhlásit uživatele {username}',
+  'Log out': 'Odhlásit se',
+  Logout: 'Odhlásit se',
+  Backend: 'Backend',
+  'Theme: {theme} (click to switch)': 'Motiv: {theme} (kliknutím přepnete)',
+  'Switch theme, current theme {theme}': 'Přepnout motiv, aktuální motiv: {theme}',
+  'Expand sidebar': 'Rozbalit postranní panel',
+  'Collapse sidebar': 'Sbalit postranní panel',
+
+  // components/Topbar.svelte
+  'Open navigation': 'Otevřít navigaci',
+
+  // lib/router.svelte.ts
+  'NewGRF Library': 'Knihovna NewGRF',
+  'Webhooks & Notifications': 'Webhooky a oznámení',
+  'System & Diagnostics': 'Systém a diagnostika',
+  'Page not found': 'Stránka nenalezena',
+  'Server status': 'Stav serveru',
+  Server: 'Server',
+
+  // pages/Dashboard.svelte
+  Table: 'Tabulka',
+  Cards: 'Karty',
+  'Waiting for live data': 'Čeká se na živá data',
+  'Last known state': 'Poslední známý stav',
+  'No servers configured': 'Není nastaven žádný server',
+  '{running} running of {total}': 'Běží {running} z {total}',
+  'Active servers': 'Aktivní servery',
+  'Online players': 'Hráči online',
+  'Last known count': 'Poslední známý počet',
+  'On all servers': 'Na všech serverech',
+  'The OpenTTD binary {binary} was not found. Check the {variable} environment variable, then see <page>System & Diagnostics</page>.':
+    'Spustitelný soubor OpenTTD {binary} nebyl nalezen. Zkontrolujte proměnnou prostředí {variable} a pak se podívejte na stránku <page>Systém a diagnostika</page>.',
+  'Server layout': 'Zobrazení serverů',
+  'Waiting for live data…': 'Čeká se na živá data…',
+  'No OpenTTD servers yet': 'Zatím žádné servery OpenTTD',
+  'Your dedicated servers will appear here with their state, players and ports, all updated live.':
+    'Zde se objeví vaše dedikované servery se svým stavem, hráči a porty, vše aktualizované živě.',
+
+  // pages/NotFound.svelte
+  'This track leads nowhere': 'Tahle trať nikam nevede',
+  'There is no page at {path}.': 'Na adrese {path} není žádná stránka.',
+  'Back to Dashboard': 'Zpět na přehled',
+
+  // pages/PublicStatus.svelte
+  '{name} · Server status': '{name} · Stav serveru',
+  'Status page unavailable': 'Stavová stránka není dostupná',
+  Paused: 'Pozastaveno',
+  Running: 'Běží',
+  Starting: 'Spouští se',
+  Stopping: 'Zastavuje se',
+  Offline: 'Offline',
+  Players: 'Hráči',
+  'Game date': 'Datum ve hře',
+  Map: 'Mapa',
+  'Could not copy': 'Kopírování se nezdařilo',
+  'The server address is {address}': 'Adresa serveru je {address}',
+  'Address copied': 'Adresa zkopírována',
+  'Switch theme': 'Přepnout motiv',
+  'Theme: {theme}. Switch theme': 'Motiv: {theme}. Přepnout motiv',
+  Refresh: 'Načíst znovu',
+  'Loading server status…': 'Načítání stavu serveru…',
+  'This server either does not exist or its public status page is disabled.':
+    'Tento server buď neexistuje, nebo má veřejnou stavovou stránku vypnutou.',
+  'Could not load the status': 'Stav se nepodařilo načíst',
+  'Could not refresh': 'Opětovné načtení se nezdařilo',
+  'Copy {address}': 'Kopírovat {address}',
+  'Server address {address}, copy it': 'Adresa serveru {address}, zkopírovat',
+  'You need the password to join': 'K připojení potřebujete heslo',
+  'Password required': 'Vyžadováno heslo',
+  'Players online': 'Hráči online',
+  '{count} connected': ['{count} připojený', '{count} připojení', '{count} připojených'],
+  'The server is offline.': 'Server je offline.',
+  'Nobody is online right now.': 'Právě teď není nikdo online.',
+  Companies: 'Společnosti',
+  '{count} in the game': '{count} ve hře',
+  'No companies yet.': 'Zatím žádné společnosti.',
+  'Computer player': 'Počítačový hráč',
+  'Company {number}': 'Společnost {number}',
+  'period {year}': 'období {year}',
+  'since {year}': 'od roku {year}',
+  'This company is protected by a password': 'Tato společnost je chráněna heslem',
+  Password: 'Heslo',
+  AI: 'AI',
+  'Company value': 'Hodnota společnosti',
+  Online: 'Online',
+  Vehicles: 'Vozidla',
+  Stations: 'Stanice',
+  Performance: 'Hodnocení výkonu',
+  'Updated {time} · Use Refresh for the latest status.':
+    'Aktualizováno {time} · Nejnovější stav zobrazíte tlačítkem Načíst znovu.',
+
+  // pages/Webhooks.svelte
+  'Webhook enabled': 'Webhook zapnut',
+  'Webhook disabled': 'Webhook vypnut',
+  'Could not change {name}': 'Nepodařilo se změnit {name}',
+  'Test delivered to {name}': 'Test webhooku {name} byl doručen',
+  'Test of {name} failed': 'Test webhooku {name} selhal',
+  'Could not test {name}': 'Nepodařilo se otestovat {name}',
+  'Webhook deleted': 'Webhook smazán',
+  'Could not delete {name}': 'Nepodařilo se smazat {name}',
+  'Get notified in Discord, Slack or your own service when something happens on your servers.':
+    'Nechte si posílat oznámení na Discord, Slack nebo do vlastní služby, kdykoli se na vašich serverech něco stane.',
+  'New webhook': 'Nový webhook',
+  'The list may be out of date': 'Seznam nemusí být aktuální',
+  'Could not load the webhooks': 'Webhooky se nepodařilo načíst',
+  'Updated live': 'Aktualizuje se živě',
+  'Refresh the list': 'Aktualizovat seznam',
+  'Loading webhooks…': 'Načítání webhooků…',
+  'The webhooks are not available.': 'Webhooky nejsou dostupné.',
+  'No webhook configured yet.': 'Zatím není nastaven žádný webhook.',
+  Test: 'Otestovat',
+  'Edit {name}': 'Upravit {name}',
+  Edit: 'Upravit',
+  'Delete {name}': 'Smazat {name}',
+  Delete: 'Smazat',
+  'Deliveries are signed': 'Doručované zprávy jsou podepsané',
+  'All servers': 'Všechny servery',
+  'Deleted server': 'Smazaný server',
+  'One server': 'Jeden server',
+  'Subscribed events': 'Odebírané události',
+  'Last delivery': 'Poslední doručení',
+  'Never sent': 'Zatím neodesláno',
+  'Delete “{name}”?': 'Smazat „{name}“?',
+  'Delete webhook': 'Smazat webhook',
+  'No further notifications are sent to it. This cannot be undone.':
+    'Nebudou se na něj odesílat žádná další oznámení. Tuto akci nelze vrátit zpět.',
+
+  // components/WebhookModal.svelte
+  'Select at least one event.': 'Vyberte alespoň jednu událost.',
+  'Webhook updated': 'Webhook upraven',
+  'Webhook created': 'Webhook vytvořen',
+  'Edit webhook': 'Upravit webhook',
+  Name: 'Název',
+  Format: 'Formát',
+  'Payload format': 'Formát zprávy',
+  'HMAC secret': 'Tajný klíč HMAC',
+  'Leave empty to keep the current secret.': 'Ponechte prázdné, chcete-li zachovat současný tajný klíč.',
+  'Signs each delivery so the receiver can verify it.':
+    'Podepisuje každou doručovanou zprávu, aby ji příjemce mohl ověřit.',
+  Unchanged: 'Beze změny',
+  'Remove the current secret': 'Odebrat současný tajný klíč',
+  'Saving with this format removes the HMAC secret.': 'Uložením s tímto formátem se tajný klíč HMAC odebere.',
+  Scope: 'Rozsah',
+  'Unknown server ({id})': 'Neznámý server ({id})',
+  Events: 'Události',
+  'All events': 'Všechny události',
+  Enabled: 'Zapnuto',
+  'Could not save the webhook': 'Webhook se nepodařilo uložit',
+  Cancel: 'Zrušit',
+  'Save changes': 'Uložit změny',
+  'Create webhook': 'Vytvořit webhook',
+
+  // lib/webhooks.ts
+  Generic: 'Obecný',
+  Configuration: 'Konfigurace',
+  Savegames: 'Uložené hry',
+  Backups: 'Zálohy',
+  'All server events': 'Všechny události serverů',
+  'All config events': 'Všechny události konfigurace',
+  'All player events': 'Všechny události hráčů',
+  'All company events': 'Všechny události společností',
+  'All save events': 'Všechny události uložených her',
+  'All backup events': 'Všechny události záloh',
+  'All newgrf events': 'Všechny události NewGRF',
+  'All version events': 'Všechny události verzí',
+  'All {group} events': 'Všechny události skupiny {group}',
+  'Server created': 'Server vytvořen',
+  'Server deleted': 'Server smazán',
+  'Server started': 'Server spuštěn',
+  'Server stopped': 'Server zastaven',
+  'Server restarted': 'Server restartován',
+  'Server crashed': 'Server spadl',
+  'Server paused': 'Server pozastaven',
+  'Server unpaused': 'Server pokračuje',
+  'Config updated': 'Konfigurace změněna',
+  'Player joined': 'Hráč se připojil',
+  'Player left': 'Hráč odešel',
+  'Player kicked': 'Hráč vyhozen',
+  'Player banned': 'Hráč zablokován',
+  'Player unbanned': 'Hráč odblokován',
+  'Player moved': 'Hráč přesunut',
+  'Company founded': 'Společnost založena',
+  'Company removed': 'Společnost zanikla',
+  'Company reset': 'Společnost smazána',
+  'Save created': 'Uložená hra vytvořena',
+  'Save uploaded': 'Uložená hra nahrána',
+  'Save loaded': 'Uložená hra načtena',
+  'Save deleted': 'Uložená hra smazána',
+  'Backup created': 'Záloha vytvořena',
+  'Backup deleted': 'Záloha smazána',
+  'Backup restored': 'Záloha obnovena',
+  'NewGRF uploaded': 'NewGRF nahráno',
+  'NewGRF deleted': 'NewGRF smazáno',
+  'Version installed': 'Verze nainstalována',
+  'Version deleted': 'Verze smazána',
+  'No response': 'Bez odpovědi',
+  'A name is required.': 'Zadejte název.',
+  'The name must not contain control characters.': 'Název nesmí obsahovat řídicí znaky.',
+  'Use at most 80 characters.': 'Použijte nejvýše 80 znaků.',
+  'A URL is required.': 'Zadejte URL.',
+  'The URL is too long.': 'URL je příliš dlouhá.',
+  'Enter a full URL, such as https://example.com/hook.': 'Zadejte celou URL, například https://example.com/hook.',
+  'Use an http or https URL.': 'Použijte URL s protokolem http nebo https.',
+  'The URL must not contain a username or password.': 'URL nesmí obsahovat uživatelské jméno ani heslo.',
+  'The secret must not contain control characters.': 'Tajný klíč nesmí obsahovat řídicí znaky.',
+  'Use at most 256 bytes.': 'Použijte nejvýše 256 bajtů.',
+
+  // components/ServerCard.svelte
+  'A password is required to join': 'K připojení je potřeba heslo',
+  'Server visibility': 'Viditelnost serveru',
+  '{count} company': ['{count} společnost', '{count} společnosti', '{count} společností'],
+  Console: 'Konzole',
+
+  // components/ServerTable.svelte
+  Signal: 'Signál',
+  Port: 'Port',
+  Status: 'Stav',
+  Actions: 'Akce',
+  'Open console': 'Otevřít konzoli',
+  'Open {name}': 'Otevřít {name}',
+
+  // components/ConnectionBadge.svelte
+  'Live connection: {status}': 'Živé spojení: {status}',
+
+  // components/CopyCommand.svelte
+  'Command copied': 'Příkaz zkopírován',
+  'Select the command and copy it by hand.': 'Označte příkaz a zkopírujte jej ručně.',
+  'Copy the command': 'Kopírovat příkaz',
+  Copy: 'Kopírovat',
+
+  // components/CopyInviteButton.svelte
+  'Could not copy the invite': 'Pozvánku se nepodařilo zkopírovat',
+  'Select the text of the server and copy it by hand.': 'Označte údaje o serveru a zkopírujte je ručně.',
+  'Invite copied': 'Pozvánka zkopírována',
+  'Copy the address, version and status link, ready to paste into a chat':
+    'Zkopíruje adresu, verzi a odkaz na stav serveru, připravené ke vložení do chatu',
+  'Copy invite': 'Kopírovat pozvánku',
+
+  // lib/invite.ts
+  'Connect: {address}': 'Připojení: {address}',
+  'Version: {version}': 'Verze: {version}',
+  'Password: Required': 'Heslo: vyžadováno',
+  'Status: {url}': 'Stav: {url}',
+
+  // components/DeleteServerButton.svelte
+  'Force stop and delete': 'Vynutit zastavení a smazat',
+  'Delete server': 'Smazat server',
+  'This permanently deletes the server, including its <data>configuration and savegames</data>. It cannot be undone.':
+    'Tím server trvale smažete, a to včetně jeho <data>konfigurace a uložených her</data>. Tuto akci nelze vrátit zpět.',
+  'The server is active. Force stop it and delete it; connected players are dropped.':
+    'Server je aktivní. Vynutit jeho zastavení a smazat jej; připojení hráči budou odpojeni.',
+
+  // components/ToastContainer.svelte
+  'Dismiss notification': 'Zavřít oznámení',
+
+  // components/FormField.svelte
+  '(optional)': '(volitelné)',
+
+  // lib/ws.svelte.ts
+  'Disconnected by client': 'Odpojeno klientem',
+  'WebSocket is not connected': 'WebSocket není připojen',
+  'Ping timed out': 'Vypršel časový limit pingu',
+  'Connection attempt timed out': 'Vypršel časový limit pokusu o připojení',
+  'Connection closed (code {code}: {reason})': 'Spojení bylo ukončeno (kód {code}: {reason})',
+  'Connection closed (code {code})': 'Spojení bylo ukončeno (kód {code})',
+  'Ignored a malformed message': 'Poškozená zpráva byla ignorována',
+
+  // lib/actions.ts
+  'Pong received': 'Pong přijat',
+  'Round trip: {latency}': 'Odezva: {latency}',
+  'Ping failed': 'Ping selhal',
+};
+
+export default messages;

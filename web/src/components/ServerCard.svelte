@@ -3,6 +3,7 @@
   import Lock from '@lucide/svelte/icons/lock';
   import SquareTerminal from '@lucide/svelte/icons/square-terminal';
   import type { ServerView } from '../lib/api';
+  import { t, tn } from '../lib/i18n.svelte';
   import { link, serverHref } from '../lib/router.svelte';
   import { gameTypeLabel, isActive, mapLabel } from '../lib/server-meta';
   import { theme } from '../lib/theme.svelte';
@@ -50,24 +51,24 @@
         <span class="badge !tone-special" title="{serverVersionLabel(server)} (JGR's Patch Pack)">JGRPP</span>
       {/if}
       {#if server.config.hasServerPassword}
-        <span class="badge" title="A password is required to join">
+        <span class="badge" title={t('A password is required to join')}>
           <Lock class="size-3" />
-          Password
+          {t('Password')}
         </span>
       {/if}
-      <span class="badge" title="Server visibility">{gameTypeLabel(server.config.serverGameType)}</span>
+      <span class="badge" title={t('Server visibility')}>{gameTypeLabel(server.config.serverGameType)}</span>
       {#if companyCount > 0}
         <span class="badge">
           <Building2 class="size-3" />
-          {companyCount === 1 ? '1 company' : `${companyCount} companies`}
+          {tn('{count} company', '{count} companies', companyCount)}
         </span>
       {/if}
     </div>
 
     <dl class="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-sm">
-      <dt class="label order-1 text-subtle">Players</dt>
-      <dt class="label order-2 text-subtle">Game date</dt>
-      <dt class="label order-3 text-subtle">Map</dt>
+      <dt class="label order-1 text-subtle">{t('Players')}</dt>
+      <dt class="label order-2 text-subtle">{t('Game date')}</dt>
+      <dt class="label order-3 text-subtle">{t('Map')}</dt>
       <dd class="order-4 font-mono text-fg tabular-nums">
         {server.runtime.playerCount} / {server.config.maxClients || '—'}
         <CapacityCells used={server.runtime.playerCount} total={server.config.maxClients} />
@@ -92,7 +93,7 @@
     <LifecycleControls {server} />
     <a {href} use:link class="btn btn-secondary ml-auto">
       <SquareTerminal class="size-4" />
-      Console
+      {t('Console')}
     </a>
     <DeleteServerButton {server} compact />
   </div>

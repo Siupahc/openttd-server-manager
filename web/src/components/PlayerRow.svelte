@@ -6,6 +6,7 @@
   import { movePlayer, type Player, type ServerView } from '../lib/api';
   import { affiliation, companyName, companyNumber, SPECTATOR_ID } from '../lib/companies';
   import { errorMessage, isUnauthorized } from '../lib/errors';
+  import { t } from '../lib/i18n.svelte';
   import { toasts } from '../lib/toasts.svelte';
   import CompanyTag from './CompanyTag.svelte';
 
@@ -27,14 +28,17 @@
   const destinations = $derived.by((): { value: string; label: string; disabled: boolean }[] => {
     const options = companies
       .filter((company) => company.id !== player.companyId)
-      .map((company) => ({
-        value: String(company.id),
-        label: `${companyNumber(company.id)} ${companyName(company, company.id)}${company.isAI ? ' (AI)' : ''}`,
-        // OpenTTD refuses to move players into a company run by an AI.
-        disabled: company.isAI,
-      }));
+      .map((company) => {
+        const label = `${companyNumber(company.id)} ${companyName(company, company.id)}`;
+        return {
+          value: String(company.id),
+          label: company.isAI ? t('{company} (AI)', { company: label }) : label,
+          // OpenTTD refuses to move players into a company run by an AI.
+          disabled: company.isAI,
+        };
+      });
     if (player.companyId !== SPECTATOR_ID) {
-      options.unshift({ value: String(SPECTATOR_ID), label: 'Spectators', disabled: false });
+      options.unshift({ value: String(SPECTATOR_ID), label: t('Spectators'), disabled: false });
     }
     return options;
   });
@@ -47,15 +51,19 @@
     event.preventDefault();
     if (!selected || moving || blocker) return;
     const target = Number(selected);
-    const label = target === SPECTATOR_ID ? 'the spectators' : affiliation(target, companies).label;
     const { name, clientId } = player;
     moving = true;
     try {
       await movePlayer(server.id, clientId, target);
-      toasts.success('Player moved', `${name} → ${label}`);
+      toasts.success(
+        t('Player moved'),
+        target === SPECTATOR_ID
+          ? t('{name} → the spectators', { name })
+          : `${name} → ${affiliation(target, companies).label}`,
+      );
       choice = '';
     } catch (error) {
-      if (!isUnauthorized(error)) toasts.error(`Could not move ${name}`, errorMessage(error));
+      if (!isUnauthorized(error)) toasts.error(t('Could not move {name}', { name }), errorMessage(error));
     } finally {
       moving = false;
     }
@@ -69,8 +77,8 @@
       <CompanyTag companyId={player.companyId} {companies} />
     </div>
     <p class="font-mono text-xs break-all text-subtle">
-      #{player.clientId} · {player.hostname || 'address unknown'}{player.joinDate
-        ? ` · joined ${player.joinDate}`
+      #{player.clientId} · {player.hostname || t('address unknown')}{player.joinDate
+        ? ` · ${t('joined {date}', { date: player.joinDate })}`
         : ''}
     </p>
   </div>
@@ -79,13 +87,13 @@
     <form class="flex items-center gap-1.5" onsubmit={move}>
       <select
         class="input !w-40 !py-1 text-xs"
-        aria-label="Move {player.name} to"
+        aria-label={t('Move {name} to', { name: player.name })}
         title={blocker ?? undefined}
         disabled={blocker !== null || moving || destinations.length === 0}
         value={selected}
         onchange={(event) => (choice = event.currentTarget.value)}
       >
-        <option value="" disabled>Move to…</option>
+        <option value="" disabled>{t('Move to…')}</option>
         {#each destinations as option (option.value)}
           <option value={option.value} disabled={option.disabled}>{option.label}</option>
         {/each}
@@ -93,7 +101,7 @@
       <button
         type="submit"
         class="btn btn-secondary !px-2.5 !py-1 text-xs"
-        title={blocker ?? 'Move the player to the chosen destination'}
+        title={blocker ?? t('Move the player to the chosen destination')}
         disabled={blocker !== null || moving || !selected}
       >
         {#if moving}
@@ -101,28 +109,28 @@
         {:else}
           <ArrowRightLeft class="size-3.5" />
         {/if}
-        Move
+        {t('Move')}
       </button>
     </form>
     <button
       type="button"
       class="btn btn-secondary !px-2.5 !py-1 text-xs !text-warn-fg"
-      title={blocker ?? 'Disconnect this player'}
+      title={blocker ?? t('Disconnect this player')}
       disabled={blocker !== null}
       onclick={onkick}
     >
       <UserX class="size-3.5" />
-      Kick
+      {t('Kick')}
     </button>
     <button
       type="button"
       class="btn btn-secondary !px-2.5 !py-1 text-xs !text-danger-fg"
-      title={blocker ?? "Ban this player's address"}
+      title={blocker ?? t("Ban this player's address")}
       disabled={blocker !== null}
       onclick={onban}
     >
       <Ban class="size-3.5" />
-      Ban
+      {t('Ban')}
     </button>
   </div>
 </li>

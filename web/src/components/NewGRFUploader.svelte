@@ -3,6 +3,7 @@
   import { ApiError, uploadNewGRF } from '../lib/api';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatBytes } from '../lib/format';
+  import { t, tn } from '../lib/i18n.svelte';
   import { isNewGRFFilename, MAX_NEWGRF_BYTES } from '../lib/newgrfs';
   import { toasts } from '../lib/toasts.svelte';
   import Alert from './Alert.svelte';
@@ -25,9 +26,15 @@
   let failure = $state.raw<Failure | null>(null);
 
   function reject(file: File): string | undefined {
-    if (!isNewGRFFilename(file.name)) return `“${file.name}” is not a .grf file or .tar archive.`;
+    if (!isNewGRFFilename(file.name)) {
+      return t('“{name}” is not a .grf file or .tar archive.', { name: file.name });
+    }
     if (file.size > MAX_NEWGRF_BYTES) {
-      return `“${file.name}” is ${formatBytes(file.size)}; the limit is ${formatBytes(MAX_NEWGRF_BYTES)}.`;
+      return t('“{name}” is {size}; the limit is {limit}.', {
+        name: file.name,
+        size: formatBytes(file.size),
+        limit: formatBytes(MAX_NEWGRF_BYTES),
+      });
     }
     return undefined;
   }
@@ -50,16 +57,18 @@
         onProgress: (value) => (percent = value),
       });
       toasts.success(
-        'Upload complete',
-        items.length === 1 ? items[0].name || file.name : `${items.length} NewGRFs in ${file.name}`,
+        t('Upload complete'),
+        items.length === 1
+          ? items[0].name || file.name
+          : tn('{count} NewGRF in {file}', '{count} NewGRFs in {file}', items.length, { file: file.name }),
       );
       onuploaded();
     } catch (error) {
-      if (controller.signal.aborted) toasts.info('Upload cancelled', file.name);
+      if (controller.signal.aborted) toasts.info(t('Upload cancelled'), file.name);
       else if (!isUnauthorized(error)) {
         const status = error instanceof ApiError ? error.status : 0;
         failure = {
-          message: status === 413 ? `“${file.name}” is too large.` : errorMessage(error),
+          message: status === 413 ? t('“{name}” is too large.', { name: file.name }) : errorMessage(error),
           conflict: status === 409 && !replace ? file : undefined,
         };
       }
@@ -71,7 +80,7 @@
   function receive(files: FileList | null | undefined): void {
     if (!files || files.length === 0 || upload) return;
     if (files.length > 1) {
-      failure = { message: 'Upload one file at a time.' };
+      failure = { message: t('Upload one file at a time.') };
       return;
     }
     void send(files[0], overwrite);
@@ -107,7 +116,10 @@
   }
 </script>
 
-<Card title="Upload" description="NewGRF files (.grf) and archives (.tar), up to {formatBytes(MAX_NEWGRF_BYTES)}">
+<Card
+  title={t('Upload')}
+  description={t('NewGRF files (.grf) and archives (.tar), up to {size}', { size: formatBytes(MAX_NEWGRF_BYTES) })}
+>
   <div class="space-y-3 p-4 sm:p-5">
     {#if upload}
       <div class="space-y-2 rounded-lg border border-line-strong bg-canvas p-3">
@@ -117,7 +129,7 @@
         </div>
         <div
           role="progressbar"
-          aria-label="Uploading {upload.name}"
+          aria-label={t('Uploading {name}', { name: upload.name })}
           aria-valuemin="0"
           aria-valuemax="100"
           aria-valuenow={percent}
@@ -127,10 +139,10 @@
         </div>
         <div class="flex items-center justify-between gap-3">
           <p class="text-xs text-subtle" role="status">
-            {percent < 100 ? 'Uploading…' : 'Checking the file…'}
+            {percent < 100 ? t('Uploading…') : t('Checking the file…')}
           </p>
           <button type="button" class="btn btn-secondary !px-2.5 !py-1 text-xs" onclick={() => upload?.controller.abort()}>
-            Cancel
+            {t('Cancel')}
           </button>
         </div>
       </div>
@@ -146,25 +158,25 @@
       >
         <CloudUpload class="size-6 {dragging ? 'text-accent-fg' : 'text-subtle'}" />
         <span class="text-sm font-medium text-fg">
-          {dragging ? 'Drop to upload' : 'Drop a file here, or click to browse'}
+          {dragging ? t('Drop to upload') : t('Drop a file here, or click to browse')}
         </span>
-        <span class="text-xs text-subtle">.grf or .tar</span>
+        <span class="text-xs text-subtle">{t('.grf or .tar')}</span>
         <input type="file" class="sr-only" accept=".grf,.tar" onchange={pick} />
       </label>
     {/if}
 
     <label for="{id}-overwrite" class="flex cursor-pointer items-center gap-2 text-sm text-fg-soft">
       <input id="{id}-overwrite" type="checkbox" class="checkbox" disabled={upload !== null} bind:checked={overwrite} />
-      Overwrite existing file
+      {t('Overwrite existing file')}
     </label>
 
     {#if failure}
       {@const conflict = failure.conflict}
-      <Alert title="Upload rejected">
+      <Alert title={t('Upload rejected')}>
         <p>{failure.message}</p>
         {#if conflict}
           <button type="button" class="btn btn-secondary mt-2" onclick={() => send(conflict, true)}>
-            Overwrite and retry
+            {t('Overwrite and retry')}
           </button>
         {/if}
       </Alert>

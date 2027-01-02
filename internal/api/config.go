@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"openttd-server-manager/internal/auth"
 	"openttd-server-manager/internal/openttd/settings"
 	"openttd-server-manager/internal/server"
 )
@@ -46,12 +47,43 @@ func (s *Server) handleUpdateServer(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, view)
 }
 
+// handleGetAdminAccess tells the admin port of a server and its password, to a
+// signed in user and only for a server that allows it.
+func (s *Server) handleGetAdminAccess(w http.ResponseWriter, r *http.Request) {
+	access, err := s.servers.GetAdminAccess(r.PathValue("id"))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	WriteJSON(w, http.StatusOK, access)
+}
+
+func (s *Server) handleRotateAdminPassword(w http.ResponseWriter, r *http.Request) {
+	if err := s.servers.RotateAdminPassword(r.Context(), r.PathValue("id")); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	writeNoContent(w)
+}
+
+// settingsLanguage is the language the settings of a request are described in:
+// the one ?lang= names, else the one the user chose for the UI. A language the
+// catalogs do not exist in gets them in English.
+func settingsLanguage(r *http.Request) string {
+	if language := r.URL.Query().Get("lang"); language != "" {
+		return language
+	}
+	user, _ := auth.UserFromContext(r.Context())
+	return user.Language
+}
+
 // handleGetSettingsCatalog serves the settings of the release ?version= names,
 // such as 15.3 or jgrpp-0.74.0; see settings.BuildOf for others. Without it, they
 // are those of the newest vanilla release, or with ?flavor=jgrpp of the newest
-// JGRPP one.
+// JGRPP one. See settingsLanguage for their language.
 func (s *Server) handleGetSettingsCatalog(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
+	language := settingsLanguage(r)
 	build := settings.BuildOf(query.Get("version"))
 	if !query.Has("version") {
 		flavor := settings.Flavor(query.Get("flavor"))
@@ -64,8 +96,8 @@ func (s *Server) handleGetSettingsCatalog(w http.ResponseWriter, r *http.Request
 	WriteJSON(w, http.StatusOK, SettingsCatalogResponse{
 		Flavor:     build.Flavor(),
 		Version:    build.Version(),
-		Categories: settings.CategoriesFor(build),
-		Catalog:    settings.CatalogFor(build),
+		Categories: settings.LocalizeCategories(settings.CategoriesFor(build), language),
+		Catalog:    settings.LocalizeCatalog(settings.CatalogFor(build), build.Flavor(), language),
 	})
 }
 
@@ -75,7 +107,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, response)
+	WriteJSON(w, http.StatusOK, response.Localized(settingsLanguage(r)))
 }
 
 func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +124,7 @@ func (s *Server) handlePatchSettings(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	result.Settings = result.Settings.Localized(settingsLanguage(r))
 	WriteJSON(w, http.StatusOK, result)
 }
 

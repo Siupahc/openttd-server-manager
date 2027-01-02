@@ -158,6 +158,15 @@ func (f *fakeServers) GetSettings(id string) (server.SettingsResponse, error) {
 	return server.SettingsResponse{Values: map[string]any{"network.max_clients": 25}}, err
 }
 
+func (f *fakeServers) GetAdminAccess(id string) (server.AdminAccess, error) {
+	err := f.record("admin access %s", id)
+	return server.AdminAccess{Port: 14000, Password: "admin-secret"}, err
+}
+
+func (f *fakeServers) RotateAdminPassword(_ context.Context, id string) error {
+	return f.record("rotate admin password %s", id)
+}
+
 func (f *fakeServers) PatchSettings(_ context.Context, id string, patch map[string]any) (server.PatchSettingsResult, error) {
 	f.patch = patch
 	err := f.record("patch %s", id)
@@ -455,7 +464,7 @@ func TestMethodNotAllowedListsMethods(t *testing.T) {
 		"/api/health":               "GET, HEAD",
 		"/api/ws":                   "GET, HEAD",
 		"/api/v1/auth/status":       "GET, HEAD",
-		"/api/v1/auth/me":           "GET, HEAD",
+		"/api/v1/auth/me":           "GET, HEAD, PATCH",
 		"/api/v1/auth/setup":        "POST",
 		"/api/v1/auth/login":        "POST",
 		"/api/v1/auth/logout":       "POST",

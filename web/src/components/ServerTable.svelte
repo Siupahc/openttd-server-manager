@@ -2,6 +2,7 @@
   import SquareTerminal from '@lucide/svelte/icons/square-terminal';
   import type { ServerView } from '../lib/api';
   import { capitalize } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
   import { link, serverHref } from '../lib/router.svelte';
   import { gameTypeLabel, mapLabel, serverStateView } from '../lib/server-meta';
   import { servers as store } from '../lib/servers.svelte';
@@ -25,14 +26,14 @@
   <table class="w-full border-collapse text-sm">
     <thead>
       <tr class="border-b border-line bg-(--row) text-left text-subtle [--row:color-mix(in_oklab,var(--color-canvas)_40%,var(--color-surface))]">
-        <th class="w-10 px-3 py-2.5"><span class="sr-only">Signal</span></th>
-        <th class="label px-3 py-2.5">Server</th>
-        <th class="label px-3 py-2.5">Port</th>
-        <th class="label px-3 py-2.5">Map</th>
-        <th class="label px-3 py-2.5">Players</th>
-        <th class="label px-3 py-2.5">Game date</th>
-        <th class="label px-3 py-2.5">Status</th>
-        <th class="sticky right-0 bg-(--row) px-3 py-2.5"><span class="sr-only">Actions</span></th>
+        <th class="w-10 px-3 py-2.5"><span class="sr-only">{t('Signal')}</span></th>
+        <th class="label px-3 py-2.5">{t('Server')}</th>
+        <th class="label px-3 py-2.5">{t('Port')}</th>
+        <th class="label px-3 py-2.5">{t('Map')}</th>
+        <th class="label px-3 py-2.5">{t('Players')}</th>
+        <th class="label px-3 py-2.5">{t('Game date')}</th>
+        <th class="label px-3 py-2.5">{t('Status')}</th>
+        <th class="sticky right-0 bg-(--row) px-3 py-2.5"><span class="sr-only">{t('Actions')}</span></th>
       </tr>
     </thead>
     <tbody class="divide-y divide-line">
@@ -58,7 +59,7 @@
             </a>
             <p class="truncate text-xs text-subtle" title={server.description || undefined}>
               {capitalize(gameTypeLabel(server.config.serverGameType))}{server.config.hasServerPassword
-                ? ' · Password'
+                ? ` · ${t('Password')}`
                 : ''}{server.description ? ` · ${server.description}` : ''}
             </p>
             {#if server.runtime.lastError}
@@ -88,7 +89,7 @@
           <td class="sticky right-0 bg-(--row) px-3 py-3">
             <div class="flex items-center justify-end gap-1.5">
               <LifecycleControls {server} compact />
-              <a {href} use:link class="btn btn-secondary !px-2" title="Open console" aria-label="Open {server.name}">
+              <a {href} use:link class="btn btn-secondary !px-2" title={t('Open console')} aria-label={t('Open {name}', { name: server.name })}>
                 <SquareTerminal class="size-4" />
               </a>
               <DeleteServerButton {server} compact />

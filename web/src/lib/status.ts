@@ -1,5 +1,6 @@
-/** Presentation of runtime states, shared by badges and cards. */
+/** Presentation of runtime states, shared by badges and cards. The labels are translated. */
 import type { ApiError, SystemInfo } from './api';
+import { t } from './i18n.svelte';
 import type { ConnectionState } from './ws.svelte';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'danger' | 'neutral';
@@ -12,20 +13,20 @@ export interface StatusView {
 export function connectionView(state: ConnectionState): StatusView {
   switch (state) {
     case 'connected':
-      return { label: 'Live', tone: 'ok' };
+      return { label: t('Live'), tone: 'ok' };
     case 'connecting':
-      return { label: 'Connecting', tone: 'warn' };
+      return { label: t('Connecting'), tone: 'warn' };
     case 'reconnecting':
-      return { label: 'Reconnecting', tone: 'warn' };
+      return { label: t('Reconnecting'), tone: 'warn' };
     case 'disconnected':
-      return { label: 'Offline', tone: 'danger' };
+      return { label: t('Offline'), tone: 'danger' };
   }
 }
 
 export function openttdView(info: SystemInfo | null, error: ApiError | null): StatusView {
-  if (error) return { label: 'Unknown', tone: 'warn' };
-  if (!info) return { label: 'Checking…', tone: 'neutral' };
+  if (error) return { label: t('Unknown'), tone: 'warn' };
+  if (!info) return { label: t('Checking…'), tone: 'neutral' };
   return info.openttdAvailable
-    ? { label: 'Available', tone: 'ok' }
-    : { label: 'Not found', tone: 'danger' };
+    ? { label: t('Available'), tone: 'ok' }
+    : { label: t('Not found'), tone: 'danger' };
 }

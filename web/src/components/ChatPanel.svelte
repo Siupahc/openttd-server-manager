@@ -8,6 +8,7 @@
   import { affiliation, companyName, companyNumber, JOINING_ID, SPECTATOR_ID } from '../lib/companies';
   import { errorMessage, isUnauthorized } from '../lib/errors';
   import { formatDateTime, formatTime, utf8Length } from '../lib/format';
+  import { t } from '../lib/i18n.svelte';
   import { gameBlocker } from '../lib/server-meta';
   import { ws } from '../lib/ws.svelte';
   import Card from './Card.svelte';
@@ -43,7 +44,7 @@
   const players = $derived(server.runtime.players);
   const companies = $derived(server.runtime.companies);
   const blocker = $derived(
-    ws.isConnected ? gameBlocker(server) : 'Waiting for the connection to the manager…',
+    ws.isConnected ? gameBlocker(server) : t('Waiting for the connection to the manager…'),
   );
 
   const company = $derived(companies.find((candidate) => candidate.id === companyTarget));
@@ -52,12 +53,12 @@
   );
   const targetProblem = $derived.by((): string | null => {
     if (scope === 'company') {
-      if (!company) return 'Choose a company.';
-      return company.playerCount === 0 ? 'Nobody is in this company, so nobody will read it.' : null;
+      if (!company) return t('Choose a company.');
+      return company.playerCount === 0 ? t('Nobody is in this company, so nobody will read it.') : null;
     }
     if (scope === 'client') {
-      if (!playerTarget) return 'Choose a player.';
-      return targetOnline ? null : `${playerTarget.name} is no longer connected.`;
+      if (!playerTarget) return t('Choose a player.');
+      return targetOnline ? null : t('{name} is no longer connected.', { name: playerTarget.name });
     }
     return null;
   });
@@ -151,40 +152,44 @@
   function scopeView(message: ChatMessage): { label: string; classes: string } {
     switch (message.scope) {
       case 'broadcast':
-        return { label: 'All', classes: '' };
+        // Not 'All': other views use that text for filters, which Czech words differently.
+        return { label: t('Everyone'), classes: '' };
       case 'company': {
         const target = message.targetId;
+        if (!message.targetName && target === undefined) {
+          return { label: t('Team: unknown'), classes: '!tone-info' };
+        }
         const fallback =
-          target === undefined
-            ? 'unknown'
-            : target === SPECTATOR_ID
-              ? 'Spectators'
-              : `Company ${companyNumber(target)}`;
+          target === SPECTATOR_ID
+            ? t('Spectators')
+            : t('Company {number}', { number: companyNumber(target ?? 0) });
         return {
-          label: `Team: ${message.targetName || fallback}`,
+          label: t('Team: {name}', { name: message.targetName || fallback }),
           classes: '!tone-info',
         };
       }
       case 'client':
         return {
-          label: `Whisper → ${message.targetName || `client #${message.targetId ?? '?'}`}`,
+          label: t('Whisper → {name}', {
+            name: message.targetName || t('client #{id}', { id: message.targetId ?? '?' }),
+          }),
           classes: '!tone-special',
         };
       case 'server':
-        return { label: 'Server notice', classes: '' };
+        return { label: t('Server notice'), classes: '' };
     }
   }
 </script>
 
-<Card title="Chat" description="In-game chat, live in both directions">
+<Card title={t('Chat')} description={t('In-game chat, live in both directions')}>
   {#if session.error}
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-b border-warn/20 bg-warn/10 px-4 py-2 text-xs text-warn-fg"
       role="alert"
     >
-      <span>Could not load the chat history: {session.error}</span>
+      <span>{t('Could not load the chat history: {error}', { error: session.error })}</span>
       <button type="button" class="underline underline-offset-2" onclick={() => session.load()}>
-        Retry
+        {t('Retry')}
       </button>
     </div>
   {/if}
@@ -197,7 +202,7 @@
       onscroll={trackScroll}
       class="log-view overflow-y-auto py-2 text-sm"
       role="log"
-      aria-label="Chat of {server.name}"
+      aria-label={t('Chat of {name}', { name: server.name })}
       tabindex="0"
     >
       {#each messages as message (message.id)}
@@ -217,7 +222,7 @@
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
               {#if message.senderType === 'admin'}
-                <span class="badge !border-accent/30 !bg-accent/10 !text-accent-fg">Admin</span>
+                <span class="badge !border-accent/30 !bg-accent/10 !text-accent-fg">{t('Admin')}</span>
                 <span class="min-w-0 font-medium break-all text-accent-fg">{message.senderName}</span>
               {:else if message.senderType === 'player'}
                 <span class="inline-flex min-w-0 items-center gap-1.5">
@@ -226,7 +231,7 @@
                     <button
                       type="button"
                       class="min-w-0 font-medium break-all text-fg-strong underline-offset-2 hover:text-special-fg hover:underline"
-                      title="Whisper to {message.senderName}"
+                      title={t('Whisper to {name}', { name: message.senderName })}
                       onclick={() => whisper(message.clientId ?? 0, message.senderName)}
                     >
                       {message.senderName}
@@ -239,7 +244,7 @@
                   <span class="max-w-48 truncate text-xs text-subtle">{senderCompany(message)}</span>
                 {/if}
               {:else}
-                <span class="badge !text-muted">System</span>
+                <span class="badge !text-muted">{t('System')}</span>
               {/if}
               <span class="badge max-w-full !whitespace-normal break-all {to.classes}">{to.label}</span>
             </div>
@@ -256,10 +261,10 @@
         <div class="px-4 py-12 text-center text-sm text-subtle">
           {#if session.messages === null && session.loading}
             <LoaderCircle class="mx-auto mb-2 size-6 animate-spin motion-reduce:animate-none" />
-            Loading the chat…
+            {t('Loading the chat…')}
           {:else}
             <MessagesSquare class="mx-auto mb-2 size-6 text-faint" />
-            No message yet.
+            {t('No message yet.')}
           {/if}
         </div>
       {/each}
@@ -272,7 +277,7 @@
         onclick={jumpToLatest}
       >
         <ArrowDown class="size-3.5" />
-        Jump to latest
+        {t('Jump to latest')}
       </button>
     {/if}
   </div>
@@ -283,13 +288,13 @@
         class="rounded-lg border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn-fg"
         role="status"
       >
-        {blocker} Messages cannot be sent or received right now.
+        {blocker} {t('Messages cannot be sent or received right now.')}
       </p>
     {/if}
 
     <form class="space-y-2" onsubmit={submit}>
       <div class="flex flex-wrap items-center gap-2">
-        <label for="{id}-scope" class="text-xs text-subtle">To</label>
+        <label for="{id}-scope" class="text-xs text-subtle">{t('To')}</label>
         <select
           id="{id}-scope"
           class="input !w-auto !py-1 text-xs"
@@ -297,42 +302,44 @@
           bind:value={scope}
           onchange={() => (failure = null)}
         >
-          <option value="broadcast">Broadcast (All)</option>
-          <option value="company">Company</option>
-          <option value="client">Player (Whisper)</option>
+          <option value="broadcast">{t('Broadcast (All)')}</option>
+          <option value="company">{t('Company')}</option>
+          <option value="client">{t('Player (Whisper)')}</option>
         </select>
 
         {#if scope === 'company'}
           <select
             class="input !w-auto max-w-full !py-1 text-xs"
-            aria-label="Company to write to"
+            aria-label={t('Company to write to')}
             disabled={blocker !== null}
             bind:value={companyTarget}
             onchange={() => (failure = null)}
           >
             <option value={null} disabled>
-              {companies.length === 0 ? 'No active company' : 'Choose a company…'}
+              {companies.length === 0 ? t('No active company') : t('Choose a company…')}
             </option>
             {#each companies as candidate (candidate.id)}
               <option value={candidate.id}>
-                {companyNumber(candidate.id)}
-                {companyName(candidate, candidate.id)} ({candidate.playerCount} online)
+                {t('{company} ({count} online)', {
+                  company: `${companyNumber(candidate.id)} ${companyName(candidate, candidate.id)}`,
+                  count: candidate.playerCount,
+                })}
               </option>
             {/each}
           </select>
         {:else if scope === 'client'}
           <select
             class="input !w-auto max-w-full !py-1 text-xs"
-            aria-label="Player to whisper to"
+            aria-label={t('Player to whisper to')}
             disabled={blocker !== null}
             value={playerTarget ? String(playerTarget.clientId) : ''}
             onchange={(event) => choosePlayer(event.currentTarget.value)}
           >
             <option value="" disabled>
-              {players.length === 0 ? 'No player online' : 'Choose a player…'}
+              {players.length === 0 ? t('No player online') : t('Choose a player…')}
             </option>
             {#if playerTarget && !targetOnline}
-              <option value={String(playerTarget.clientId)} disabled>{playerTarget.name} (left)</option>
+              <option value={String(playerTarget.clientId)} disabled>{t('{name} (left)', { name: playerTarget.name })}</option>
             {/if}
             {#each players as player (player.clientId)}
               <option value={String(player.clientId)}>{player.name} (#{player.clientId})</option>
@@ -347,12 +354,12 @@
 
       <div class="flex items-center gap-2">
         <label class="min-w-0 flex-1">
-          <span class="sr-only">Chat message</span>
+          <span class="sr-only">{t('Chat message')}</span>
           <input
             bind:this={input}
             type="text"
             class="input"
-            placeholder={blocker ?? 'Write a message…'}
+            placeholder={blocker ?? t('Write a message…')}
             maxlength={MAX_CHAT_BYTES}
             autocomplete="off"
             aria-invalid={tooLong}
@@ -368,7 +375,7 @@
           {:else}
             <SendHorizontal class="size-4" />
           {/if}
-          <span class="sr-only sm:not-sr-only">Send</span>
+          <span class="sr-only sm:not-sr-only">{t('Send')}</span>
         </button>
       </div>
     </form>
@@ -378,11 +385,11 @@
         <p class="min-w-0 flex-1 break-words text-danger-fg" role="alert">{failure}</p>
       {:else}
         <p class="min-w-0 flex-1 text-subtle">
-          Click a player's name to whisper. Team chat between players stays private to their company.
+          {t("Click a player's name to whisper. Team chat between players stays private to their company.")}
         </p>
       {/if}
       <span class="font-mono tabular-nums {tooLong ? 'text-danger-fg' : 'text-subtle'}">
-        {bytes} / {MAX_CHAT_BYTES} bytes
+        {t('{used} / {limit} bytes', { used: bytes, limit: MAX_CHAT_BYTES })}
       </span>
     </div>
   </div>

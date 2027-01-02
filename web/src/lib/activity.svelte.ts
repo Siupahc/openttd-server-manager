@@ -5,6 +5,7 @@
 import { untrack } from 'svelte';
 import { listActivity, type ActivityEntry } from './api';
 import { errorMessage, isUnauthorized } from './errors';
+import { msg } from './i18n.svelte';
 import { ws } from './ws.svelte';
 
 /** An action group prefix, or empty for everything. */
@@ -18,15 +19,16 @@ export type ActivityFilter =
   | 'backup.'
   | 'newgrf.';
 
+/** The labels are marked for translation: pass them to `t()` where they are shown. */
 export const ACTIVITY_FILTERS: readonly { value: ActivityFilter; label: string }[] = [
-  { value: '', label: 'All' },
-  { value: 'server.', label: 'Lifecycle' },
-  { value: 'player.', label: 'Players' },
-  { value: 'company.', label: 'Companies' },
-  { value: 'config.', label: 'Config' },
-  { value: 'save.', label: 'Saves' },
-  { value: 'backup.', label: 'Backups' },
-  { value: 'newgrf.', label: 'NewGRFs' },
+  { value: '', label: msg('All') },
+  { value: 'server.', label: msg('Lifecycle') },
+  { value: 'player.', label: msg('Players') },
+  { value: 'company.', label: msg('Companies') },
+  { value: 'config.', label: msg('Config') },
+  { value: 'save.', label: msg('Saves') },
+  { value: 'backup.', label: msg('Backups') },
+  { value: 'newgrf.', label: msg('NewGRFs') },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

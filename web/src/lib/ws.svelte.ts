@@ -6,6 +6,7 @@
  * on the client's internal state.
  */
 import { untrack } from 'svelte';
+import { t } from './i18n.svelte';
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 
@@ -170,10 +171,11 @@ export class WsClient {
       window.removeEventListener('online', this.#retryNow);
       document.removeEventListener('visibilitychange', this.#retryWhenVisible);
       this.#clearReconnectTimer();
-      this.#releaseSocket('Disconnected by client');
+      const detail = t('Disconnected by client');
+      this.#releaseSocket(detail);
       this.#reconnectAttempt = 0;
       this.#status = 'disconnected';
-      this.#record('local', 'ws.disconnected', { detail: 'Disconnected by client' });
+      this.#record('local', 'ws.disconnected', { detail });
     });
   }
 
@@ -198,10 +200,10 @@ export class WsClient {
           const socket = this.#socket;
           const sentAt = performance.now();
           if (!socket || !this.send({ type: 'ping' })) {
-            reject(new Error('WebSocket is not connected'));
+            reject(new Error(t('WebSocket is not connected')));
             return;
           }
-          const timer = setTimeout(() => this.#connectionLost(socket, 'Ping timed out'), timeoutMs);
+          const timer = setTimeout(() => this.#connectionLost(socket, t('Ping timed out')), timeoutMs);
           // The protocol has no correlation id; pongs arrive in ping order.
           this.#pendingPings.push({ sentAt, timer, resolve, reject });
         }),
@@ -261,7 +263,7 @@ export class WsClient {
     }
     this.#socket = socket;
     this.#connectTimer = setTimeout(
-      () => this.#connectionLost(socket, 'Connection attempt timed out'),
+      () => this.#connectionLost(socket, t('Connection attempt timed out')),
       CONNECT_TIMEOUT_MS,
     );
 
@@ -277,8 +279,13 @@ export class WsClient {
     };
     socket.onmessage = (event: MessageEvent<unknown>) => this.#receive(event.data);
     socket.onclose = (event) => {
-      const reason = event.reason ? `: ${event.reason}` : '';
-      this.#connectionLost(socket, `Connection closed (code ${event.code}${reason})`);
+      const { code, reason } = event;
+      this.#connectionLost(
+        socket,
+        reason
+          ? t('Connection closed (code {code}: {reason})', { code, reason })
+          : t('Connection closed (code {code})', { code }),
+      );
     };
   }
 
@@ -338,7 +345,7 @@ export class WsClient {
       message = undefined;
     }
     if (!isServerMessage(message)) {
-      this.#record('local', 'ws.invalid_message', { detail: 'Ignored a malformed message', raw });
+      this.#record('local', 'ws.invalid_message', { detail: t('Ignored a malformed message'), raw });
       return;
     }
 

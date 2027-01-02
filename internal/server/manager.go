@@ -278,7 +278,7 @@ func NewManager(opts Options) (*Manager, error) {
 		serversDir:     serversDir,
 		binary:         binary,
 		games:          portRange{opts.Config.PortRangeStart, opts.Config.PortRangeEnd},
-		admins:         portRange{AdminPortRangeStart, AdminPortRangeEnd},
+		admins:         adminPorts(opts.Config),
 		timing:         timing,
 		stats:          recorder,
 		logCapacity:    opts.LogCapacity,
@@ -293,6 +293,11 @@ func NewManager(opts Options) (*Manager, error) {
 		cancel:         cancel,
 		servers:        make(map[string]*instance),
 	}, nil
+}
+
+func adminPorts(cfg config.Config) portRange {
+	start, end := cfg.AdminPortRange()
+	return portRange{start, end}
 }
 
 func (m *Manager) isClosing() bool {

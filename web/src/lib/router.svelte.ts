@@ -1,4 +1,5 @@
 /** Minimal History API router. */
+import { msg } from './i18n.svelte';
 
 /** Whether a page holds edits that leaving it would lose. */
 type LeaveGuard = () => boolean;
@@ -9,6 +10,7 @@ interface NavigateOptions {
   force?: boolean;
 }
 
+/** `title` is English: translate it with `t()` where it is shown. */
 export type Route =
   | { name: 'dashboard'; title: string }
   | { name: 'server-create'; title: string }
@@ -22,14 +24,14 @@ export type Route =
 export type RouteName = Route['name'];
 
 const STATIC_ROUTES: ReadonlyMap<string, Route> = new Map<string, Route>([
-  ['/', { name: 'dashboard', title: 'Dashboard' }],
-  ['/servers/new', { name: 'server-create', title: 'Create Server' }],
-  ['/newgrfs', { name: 'newgrfs', title: 'NewGRF Library' }],
-  ['/webhooks', { name: 'webhooks', title: 'Webhooks & Notifications' }],
-  ['/system', { name: 'system', title: 'System & Diagnostics' }],
+  ['/', { name: 'dashboard', title: msg('Dashboard') }],
+  ['/servers/new', { name: 'server-create', title: msg('Create Server') }],
+  ['/newgrfs', { name: 'newgrfs', title: msg('NewGRF Library') }],
+  ['/webhooks', { name: 'webhooks', title: msg('Webhooks & Notifications') }],
+  ['/system', { name: 'system', title: msg('System & Diagnostics') }],
 ]);
 
-const NOT_FOUND: Route = { name: 'not-found', title: 'Page not found' };
+const NOT_FOUND: Route = { name: 'not-found', title: msg('Page not found') };
 
 const SERVER_PATH = /^\/servers\/([^/]+)$/;
 const PUBLIC_STATUS_PATH = /^\/status\/([^/]+)$/;
@@ -48,11 +50,11 @@ function matchRoute(path: string): Route {
   const publicSegment = PUBLIC_STATUS_PATH.exec(path)?.[1];
   if (publicSegment !== undefined) {
     const id = decodeSegment(publicSegment);
-    return id === null ? NOT_FOUND : { name: 'public-status', title: 'Server status', params: { id } };
+    return id === null ? NOT_FOUND : { name: 'public-status', title: msg('Server status'), params: { id } };
   }
   const segment = SERVER_PATH.exec(path)?.[1];
   const id = segment === undefined ? null : decodeSegment(segment);
-  return id === null ? NOT_FOUND : { name: 'server-detail', title: 'Server', params: { id } };
+  return id === null ? NOT_FOUND : { name: 'server-detail', title: msg('Server'), params: { id } };
 }
 
 export function serverHref(id: string): string {

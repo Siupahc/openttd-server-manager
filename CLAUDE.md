@@ -4,7 +4,7 @@
 
 OpenTTD Server Manager is a self-hosted web control panel (inspired by Crafty Controller) for deploying and managing multiple OpenTTD dedicated servers from a single Docker container.
 
-- **UI Language**: English.
+- **UI Language**: English (the source language) and Czech, chosen per user. See principle 6.
 - **Target Deployment**: Single Docker container (`docker-compose.yml`) with one persistent `/data` volume, running the Go manager binary + embedded Svelte SPA + supervised OpenTTD server processes.
 - **Target Architectures**: `linux/amd64` and `linux/arm64` (e.g., Raspberry Pi), both fully supported.
 - **OpenTTD Flavors**: each server runs either vanilla OpenTTD (`vanilla`, 16.0 is bundled) or JGR's Patch Pack (`jgrpp`), chosen by its pinned version. See principle 5.
@@ -65,10 +65,10 @@ web/
    - Shared assets (e.g., OpenGFX baseset) live in `<DATA_DIR>/shared/` or system baseset paths.
    - Always launch OpenTTD with `-x` (do not overwrite config files on exit) so the manager stays the single source of truth for configuration.
    - **Explicit pinning**: an image update must never change the release of an existing server. At startup, `versions.Manager.SeedBundled` copies the release bundled in the image (`OPENTTD_BUNDLED_DIR`, `/opt/openttd`) into `<DATA_DIR>/shared/openttd/<version>/` when it is the release of `OPENTTD_BIN` (`main.go` probes both), before `LoadExisting` pins every server that has no version (`""`) to it. `Create` pins new servers to it, `UpdateServer` refuses to unpin one, and `Install` restores it from the bundle offline. A newer image adds its release beside the old one, existing servers keep theirs, new ones get the new one. Deleting a release with `force` leaves its servers pinned to it, unable to start until it is reinstalled or they are moved. Without a seeded default (development, unit tests), `""` still means the default binary.
-   - OpenTTD binds both game and admin ports using `[server_bind_addresses]` in `private.cfg` (`0.0.0.0` and `::`, so IPv4 and IPv6), so allocate each instance's `server_admin_port` in a dedicated **unpublished** internal range (e.g. `14000–14999`, outside `PORT_RANGE_START..PORT_RANGE_END`), generate a strong 32-char `admin_password` (OpenTTD's max length) in `secrets.cfg` (`0600`), and authenticate via `AdminJoinSecure` (X25519 PAKE + encrypted session).
+   - OpenTTD binds both game and admin ports using `[server_bind_addresses]` in `private.cfg` (`0.0.0.0` and `::`, so IPv4 and IPv6), so allocate each instance's `server_admin_port` in a dedicated range that the image does not publish (`ADMIN_PORT_RANGE_START..ADMIN_PORT_RANGE_END`, `14000–14999` by default, outside `PORT_RANGE_START..PORT_RANGE_END`), generate a strong 32-char `admin_password` (OpenTTD's max length) in `secrets.cfg` (`0600`), and authenticate via `AdminJoinSecure` (X25519 PAKE + encrypted session).
 4. **Security**:
    - Validate and sanitize all file paths (prevent path traversal on saves/configs/uploads).
-   - Never expose `secrets.cfg` passwords or internal admin ports over unauthenticated routes or logs.
+   - Never expose `secrets.cfg` passwords or internal admin ports over unauthenticated routes or logs. The admin port and its password are only told to signed in users, for servers with `adminAccess` (principle 7).
    - Use parameterized SQL queries exclusively.
    - Two-factor authentication (TOTP, `internal/auth/twofactor.go`) is optional. A login without the code is answered with `TWO_FACTOR_REQUIRED` only once the password is right, each code works once, and wrong app codes are limited per account (recovery codes are not, so that the owner cannot be kept out). Never log or return the secret or recovery codes other than when they are created. Wrong passwords or codes sent by a signed in user are a `403`: the SPA takes any `401` for an expired session.
    - `openttd-manager reset-2fa <username>` (`cmd/server/command.go`) turns it off from the host. Any other argument is an error, so that a typo never starts a second manager.
@@ -147,6 +147,14 @@ Standard client message types: `subscribe`, `unsubscribe`, `ping`, `console.comm
 - Tailwind CSS v4 utility classes, dark-mode-first design, crisp dashboard aesthetics (clean borders, clear status indicators, high contrast).
 - Two themes, **Signal** (default) and **Pixel**, chosen per browser (`lib/theme.svelte.ts`, `data-theme` on `<html>`). Colours, fonts and radii are semantic tokens defined in `src/app.css`: use `bg-canvas/surface/raised`, `border-line/line-strong`, `text-fg-strong/fg/fg-soft/muted/subtle/faint`, `accent`, and the `ok/warn/danger/info/special` tones (`text-ok-fg`, `bg-ok/10`, or the `tone-*` utilities). Never use Tailwind's raw palette (`zinc-*`, `orange-*`, …) or hex colours in components (OpenTTD company colours excepted). Use the shared classes (`surface`, `btn`, `badge`, `input`, `tab`, `label`, `title`) and the `signal:` / `pixel:` variants for theme-specific touches, and check both themes.
 - Verify with `npm run check` and `npm run build` in `web/`.
+6. **Languages**:
+   - **Frontend**: gettext-style, the English text is the key. `t('Save changes')`, `tn(one, other, count)` and `msg()` (a marker for module-level constants) live in `web/src/lib/i18n.svelte.ts`; the dictionaries are in `web/src/locales/<locale>/`. Read `web/src/locales/README.md` before adding or changing UI text: every literal needs a translation and `web/src/locales/translations.test.ts` fails otherwise. Format dates and numbers through `web/src/lib/format.ts`, which follows the language.
+   - **The user's language** is `users.language` (`auth.Languages`; empty follows the browser), changed with `PATCH /api/v1/auth/me`. To add a language: add it to `auth.Languages`, to `LOCALES` and `DICTIONARIES` in `i18n.svelte.ts`, and generate its settings locale.
+   - **Settings catalogs** stay English in the Go sources. `internal/openttd/settings/locales/<code>.json` holds their translation, applied by `LocalizeCatalog`/`LocalizeCategories` (API: `?lang=`, else the user's language). The file is **generated**: `go run ./internal/openttd/settings/genlocale -openttd <OpenTTD source> -jgrpp <JGRPP source> -lang czech -code cs` pairs every setting with the strings of the game's own language files, then lays `locales/<code>.manual.json` over them (texts the game has no string for, and corrections). Edit the manual file, never the generated one; `-check` fails if anything is left untranslated.
+   - Backend error messages and activity log entries are English. The frontend translates the static ones (`MANAGER_MESSAGES` in `web/src/lib/errors.ts`, `activity-meta.ts`).
+7. **Admin port access for other tools**:
+   - Admin ports come from `ADMIN_PORT_RANGE_START..ADMIN_PORT_RANGE_END`, which must not overlap the game ports, and are never published by the image itself.
+   - A server only tells its admin port (`ServerView.adminPort`) and password (`GET /api/v1/servers/{id}/admin-access`) once `adminAccess` is switched on for it; `POST .../admin-access/rotate` replaces the password of a stopped server. Keep the password out of `ServerView`, WebSocket events and logs.
 
 ## Environment Variables
 
@@ -157,6 +165,8 @@ Standard client message types: `subscribe`, `unsubscribe`, `ping`, `console.comm
 | `OPENTTD_BIN` | `openttd` | Path or name of OpenTTD binary |
 | `PORT_RANGE_START` | `3979` | First game port auto-assigned to managed servers |
 | `PORT_RANGE_END` | `3999` | Last game port auto-assigned to managed servers |
+| `ADMIN_PORT_RANGE_START` | `14000` | First admin port auto-assigned to managed servers |
+| `ADMIN_PORT_RANGE_END` | `14999` | Last admin port auto-assigned to managed servers; the range must not overlap the game ports |
 | `LOG_LEVEL` | `info` | Log level (`debug`, `info`, `warn`, `error`) |
 | `ADMIN_USER` | *(empty)* | Optional bootstrap admin username |
 | `ADMIN_PASSWORD` | *(empty)* | Optional bootstrap admin password |

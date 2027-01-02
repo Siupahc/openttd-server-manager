@@ -94,7 +94,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := Migrate(t.Context(), conn); err != nil {
 		t.Fatalf("Migrate after reopen: %v", err)
 	}
-	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks,004_openttd_version,005_public_status,006_stats,007_two_factor" {
+	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks,004_openttd_version,005_public_status,006_stats,007_two_factor,008_user_language,009_admin_access" {
 		t.Errorf("applied versions = %q", got)
 	}
 	for _, table := range []string{"users", "sessions", "servers", "activity_log", "backup_schedules", "webhooks"} {
@@ -123,7 +123,7 @@ func TestMigrateAddsActivityLog(t *testing.T) {
 	if got := queryString(t, conn, "SELECT COUNT(*) FROM users WHERE totp_secret = '' AND totp_pending_secret = ''"); got != "1" {
 		t.Errorf("users without two-factor authentication after upgrade = %s, want 1", got)
 	}
-	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks,004_openttd_version,005_public_status,006_stats,007_two_factor" {
+	if got := queryString(t, conn, appliedVersions); got != "001_initial,002_activity_log,003_backups_webhooks,004_openttd_version,005_public_status,006_stats,007_two_factor,008_user_language,009_admin_access" {
 		t.Errorf("applied versions = %q", got)
 	}
 	if got := queryString(t, conn, "SELECT COUNT(*) FROM servers"); got != "1" {
